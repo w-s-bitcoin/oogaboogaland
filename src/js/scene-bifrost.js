@@ -33,7 +33,7 @@
   // `entrance` stands just inside the way in and looks across the mechanism at the far windows.
   const VIEW_NAMES = { entrance: "Overview", core: "Core", dsb: "DSB", poker: "Ember Den", sky: "Sky" };
   const PRESETS = {
-    entrance: view(0, 3.2, -2, 0, 0.12, 13),
+    entrance: view(0, 3.2, -2, 0, 0.12, HALL.r + 0.5),
     core: view(0, 3.4, 0, 0.5, 0.16, 9.5),
     dsb: toward(WINDOWS.findIndex((w) => w.id === "dsb")),
     poker: toward(WINDOWS.findIndex((w) => w.id === "poker")),
@@ -49,7 +49,7 @@
     horizon: [0.07, 0.06, 0.18], zenith: [0.006, 0.008, 0.03], stars: 1, moon: { x: MOON[0], y: MOON[1], z: MOON[2] },
     starMatrix: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),
     light: { x: MOON[0], y: MOON[1], z: MOON[2] }, sun: [0.05, 0.05, 0.08], direct: [0.42, 0.5, 0.68], directStrength: 0.32, ambientFloor: 0.3,
-    shadowCenter: { x: 0, y: 3, z: 0 }, shadowExtent: 18,
+    shadowCenter: { x: 0, y: 3, z: 0 }, shadowExtent: HALL.r + 5.5,
     lights: new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8), lightCount: 0, bloomStrength: 0.8
   };
   // The mechanism charges as someone nears an open world's window: how fast it follows, the seconds between bursts, and
@@ -765,7 +765,7 @@
       else if (!leaving && action.startsWith("mode-")) pilot.modeAction(action);
     });
     fx = fxMod.create({ root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, tickerAt: { x: 0, y: 7, z: 0 } });
-    dust = BL.dressing.motes({ count: 160, span: 14, low: 0.5, high: 9 });
+    dust = BL.dressing.motes({ count: 160, span: HALL.r + HALL.thick, low: 0.5, high: 9 });
     addChild(root, dust.node);
     scene = build(looks);
     // The visitor's Ooga: `character=` on a page that opens here, else the one handed over, else their own or assigned

@@ -27,8 +27,8 @@
   const FIELD = "#3f8cff", FIELD_LT = "#bfe3ff", FIELD_DK = "#0b1a44", PASSAGE = "#10245e", CLOTH = "#1a2130";
 
   // The hall: its radius to the wall's inner face, the wall's height to the dome, the dome's crown, and the wall's
-  // thickness in blocks of `unit`.
-  const HALL = { r: 12.5, wall: 8.25, apex: 13, thick: 1.5, unit: 0.75 };
+  // thickness in blocks of `unit`. Scale the radius for half as much floor again at the same doorway height.
+  const HALL = { r: 12.5 * Math.sqrt(1.5), wall: 8.25, apex: 13, thick: 1.5, unit: 0.75 };
   // The way in: an arched opening `halfW` either side, its round top springing at `spring`, and the tunnel out along
   // +z to the field, which stands `field` from the middle of the hall. The island's gate will join it there.
   const ENTRY = { halfW: 2, spring: 2.4, field: HALL.r + 7, beyond: 1.2 };
@@ -60,13 +60,18 @@
   // beforehand. A world left by another of its scenes too names it in `via`, so the
   // traveller comes back out of its window all the same.
   const WINDOWS = [
+    { id: "southwest", kind: "mirror" },
+    { id: "west", kind: "mirror" },
     { id: "keep", kind: "travel", scene: "keep", via: ["keephalls"], name: "Valhodl", label: "VALHODL", tint: "#a56bff", stand: KEEP_STAND, lazy: true, art: "valhodl" },
     { id: "dsb", kind: "travel", scene: "dsb", name: "DSB Land", label: "DSB", tint: "#3f8cff", stand: DSB_STAND },
     { id: "poker", kind: "travel", scene: "poker", name: "The Ember Den", label: "EMBER DEN", instant: true, look: () => pokerLook() },
-    { id: "east", kind: "mirror" }
+    { id: "east", kind: "mirror" },
+    { id: "east-side", kind: "mirror" },
+    { id: "southeast", kind: "mirror" }
   ];
-  const SLOTS = [-1.95, -2.75, 2.75, 1.95];
-  if (WINDOWS.length !== SLOTS.length) throw new Error("₿IFRÖST has a window without a slot");
+  // The tunnel takes the first equal share of the wall at zero. Follow the windows round from its left.
+  const SLOT_STEP = TAU / (WINDOWS.length + 1);
+  const SLOTS = WINDOWS.map((_, i) => (i < WINDOWS.length / 2 ? -1 - i : WINDOWS.length - i) * SLOT_STEP);
   // A window's frame: on the wall's face at its bearing, turned so local +z looks into the hall and x runs across.
   const frameOf = (i) => {
     const b = SLOTS[i];
@@ -395,7 +400,9 @@
     [6.1, 7.75, 36, ["#6d645b", "#665d55", "#736a60"]],
     [7.75, 9.4, 44, ["#5f574f", "#685f56", "#5a524b"]],
     [9.55, 11.2, 52, ["#4f4842", "#57504a", "#4b453f"]],
-    [11.2, HALL.r + 0.8, 60, ["#5b534c", "#534c46", "#615951"]]
+    [11.2, 12.85, 60, ["#5b534c", "#534c46", "#615951"]],
+    [12.85, 14.5, 68, ["#4f4842", "#57504a", "#4b453f"]],
+    [14.5, HALL.r + 0.8, 76, ["#5b534c", "#534c46", "#615951"]]
   ];
   const BANDS = [[4.3, 4.45, BRONZE], [5.95, 6.1, BRASS], [9.4, 9.55, BRONZE]];
   const floor = () => {
@@ -999,9 +1006,10 @@
   // The court's lamp posts round the dais, as the concept rings it, clear of the ways to the windows and the tunnel;
   // benches of timber round the middle of the hall facing in; and stone planters of bushes flanking each window. The
   // scene stands a bush on each planter and on each pilaster's capital.
-  const COURT = [25, 70, 135, 180, -135, -70, -25].map((d) => d * Math.PI / 180), COURT_R = 3.8;
-  const BENCHES = [75, 135, -135, -75].map((d) => d * Math.PI / 180), BENCH_R = 7.4;
-  const PLANTERS = SLOTS.flatMap((b) => [b - 0.32, b + 0.32]), PLANTER_R = 11, PLANTER_TOP = 0.62;
+  const COURT = [20, 60, 140, -140, -60, -20].map((d) => d * Math.PI / 180), COURT_R = 3.8;
+  const BENCHES = [60, 140, -140, -60].map((d) => d * Math.PI / 180), BENCH_R = 7.4;
+  const PLANTER_R = HALL.r - 1.8, PLANTER_TOP = 0.62, flank = Math.asin(3.6 / PLANTER_R);
+  const PLANTERS = SLOTS.flatMap((b) => [b - flank, b + flank]);
   const courtPosts = cached(() => merge(...COURT.flatMap((a) => {
     const x = Math.sin(a) * COURT_R, z = Math.cos(a) * COURT_R;
     return [
@@ -1040,7 +1048,7 @@
   // what the walkers step round: [kind, x, z, turns, variant, radius].
   const DRESS = [
     ["runeStone", -3.4, HALL.r - 1.6, 0, 0, 0.6], ["runeStone", 3.4, HALL.r - 1.6, 0, 1, 0.6],
-    ["crate", -6.2, 10.2, 1, 0, 0.6], ["barrel", -7.2, 9.4, 0, 1, 0.45], ["crate", 6.4, 10, 0, 1, 0.6]
+    ["crate", -3.1, HALL.r - 3.4, 1, 0, 0.6], ["barrel", -4.2, HALL.r - 4.3, 0, 1, 0.45], ["crate", 3.2, HALL.r - 3.5, 0, 1, 0.6]
   ];
   const dressing = cached(() => {
     const set = BL.dressing.set();

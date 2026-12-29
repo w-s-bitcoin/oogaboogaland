@@ -76,7 +76,9 @@ const dt = 1/60;
 let samples = 0;
 {
   const win = host(), sdk = createOogaSDK(THREE,win);
-  const rig = sdk.open(input,options());
+  const opts = options();
+  opts.canvas.setPointerCapture = noop;
+  const rig = sdk.open(input,opts);
   rig.enter(visitor);
   scene.add(rig.pose);
   const send = (k,down) => { key(win,k,down); key(native.win,k,down); };
@@ -99,7 +101,19 @@ let samples = 0;
       samples++;
     }
   };
+  // Regression: a null camera up vector broke picking on pointerdown, before the pilot saw a drag.
+  const drag = (pointerType,dx,dy) => {
+    const pointer = (type,clientX,clientY) => opts.canvas.dispatchEvent(Object.assign(new Event(type,{cancelable:true}), {
+      pointerType, pointerId:1, isPrimary:true, clientX, clientY, button:0, buttons:type==="pointerup" ? 0 : 1
+    }));
+    pointer("pointerdown",300,320);
+    pointer("pointermove",300+dx,320+dy);
+    pointer("pointerup",300+dx,320+dy);
+    native.pilot.hooks.onOrbit(dx,dy);
+    frames(15);
+  };
   frames(45);
+  drag("mouse",120,-40);
   send("w",true); frames(20); send("Shift",true); frames(18);
   send(" ",true); frames(3); send(" ",false);
   assert.ok(rig.cave.hop>0,"Space jumps");
@@ -109,6 +123,7 @@ let samples = 0;
   frames(70);
   assert.equal(rig.pilot.view,"first-person");
   assert.ok(rig.cave.parts.head.cameraHidden);
+  drag("touch",-85,25);
   rig.enter(closed);
   assert.equal(rig.pilot.view,"first-person");
   rig.enter(visitor);

@@ -14,9 +14,10 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, r
   BL.characters.add(reader.entry(data));
   roster.push({ name });
   const root = BL.scene.createNode(), camera = BL.scene.createCamera({fov:48,near:0.5,far:900});
+  const up = {x:0,y:1,z:0};
   const view = BL.math.mat4.create();
   const renderer = {size:{width,height}, ray(px,py,c,out) {
-    BL.math.mat4.lookAt(view,c.position,c.target,c.up);
+    BL.math.mat4.lookAt(view,c.position,c.target,c.up || up);
     return BL.math.mat4.rayFromView(out,view,this.size.width,this.size.height,c.fov,c.position,px,py,c.orthoMix,c.orthoHeight);
   }};
   const noop = () => {};
@@ -175,7 +176,6 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, r
       camera.near,camera.far,camera.orthoMix,camera.orthoHeight);
     target.projectionMatrixInverse.copy(target.projectionMatrix).invert();
   }
-  const up = {x:0,y:1,z:0};
   function dispose() {
     pilot.dispose();
     crew.dispose();

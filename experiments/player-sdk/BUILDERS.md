@@ -147,6 +147,22 @@ python3 -m http.server 8159 --bind 127.0.0.1 --directory untracked/breakwater/pl
 
 The second contract command verifies 0.188.0 even if you built only Breakwater. It fetches the pinned archive if needed. Open [₿IFRÖST](http://127.0.0.1:8159/) and use **Menu → Map → Places → Independent lands**. Check both entries appear once and verify the source links. Walk, drag, switch views, interact, return and reenter. Check the stick and actions at phone width and after resizing. Try a permitted pet and make sure a disabled feature stays off after a look change. Rebuild without `--land` to restore the default listing.
 
+## Local travel consent
+
+Use `node experiments/breakwater/build.mjs --travel --land=../bell-tower/ooga/connected` to start the optional [local host](http://127.0.0.1:8160/x/). The normal static build on port 8159 keeps its original behavior. The preview has one local identity from the selected character file. Use a public fixture you have permission to share.
+
+The chamber asks before starting the game. In `ready(v)`, inspect `v.arrival`. A direct `connectOogaLand` adapter receives the same value in the second argument to `open`.
+
+| Mode | What your game receives |
+| --- | --- |
+| No travel service | `arrival` is null. The existing offline preview still sends the local look. |
+| `guest` | The land ID, a standard Guest Ooga and the camera view. No personal look, player ID or live subscriptions. |
+| `local` | The land ID, a player ID (`subject`) specific to this land and server run, the public handle and initial character revision. Normal appearance updates follow for this visit. |
+
+The [loopback service](../breakwater/travel-server.mjs) pins the release, route and starting revision. The host exchanges a 30-second single-use code with an S256 proof before creating the frame. The code and verifier stay out of the game, browser history and persistent storage. Cancel, Back and withdrawal stop the visit. A fresh visit needs a fresh decision.
+
+This demonstrates consent with a fixture. Anyone running the preview can choose its identity. A land must never use this client-side description as proof of account ownership or entitlement. A production integration still needs a reviewed sign-in service, isolated hosting, server-side membership and revocation. Ordinary Map links share no visitor data.
+
 ## Sound and navigation during a visit
 
 The host fades out the chamber's Web Audio when the visit starts. It restores the current OBL mix on return, cancellation or failure. The visitor's saved preferences stay intact. The land owns its own audio. Start it from a player gesture and release it in `dispose`. The pilot does not forward OBL's sound settings or voice.

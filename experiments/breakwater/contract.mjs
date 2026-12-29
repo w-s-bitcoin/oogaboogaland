@@ -1,5 +1,7 @@
 // Contract: play the same inputs through the engine scripts directly and through the Three adapter.
 import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { localAdmissions } from "./travel-server.mjs";
 import { readFileSync } from "node:fs";
 import { getEventListeners, once } from "node:events";
 import { runInNewContext } from "node:vm";
@@ -23,6 +25,34 @@ console.log("Three.js",version);
 const bundled = readFileSync(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url));
 const character=args.find(s=>!s.startsWith("--"));
 const input = character ? readFileSync(character) : bundled;
+// Contract: the fixture authorizes one exact release and publication per visit.
+{
+  const body=JSON.parse(input), revision=createHash("sha256").update(JSON.stringify(body)).digest("hex");
+  const coast={id:"coast",file:"coast.html",path:"/x/coast"};
+  const port={id:"harbor",file:"port.html",slug:"port",path:"/x/port"};
+  const verifier=randomBytes(32).toString("base64url");
+  const challenge=createHash("sha256").update(verifier).digest("base64url");
+  let time=0;
+  const admit=localAdmissions([coast,port],body,()=>time);
+  const request=dest=>admit("request",{revision,challenge,...dest});
+  const exchange=(dest,code)=>admit("exchange",{verifier,code,...dest});
+  assert.equal(request({...coast,revision:"old"}),null);
+  assert.equal(request({...coast,file:port.file}),null);
+  assert.equal(request({...coast,path:port.path}),null);
+  const {code}=request(coast);
+  assert.equal(exchange(port,code),null);
+  assert.equal(exchange({...coast,verifier:randomBytes(32).toString("base64url")},code),null);
+  const arrival=exchange(coast,code);
+  assert.equal(arrival.handle,body.character.handle);
+  assert.equal(arrival.revision,revision);
+  assert.equal(exchange(coast,code),null);
+  assert.equal(exchange(coast,request(coast).code).subject,arrival.subject);
+  assert.notEqual(exchange(port,request(port).code).subject,arrival.subject);
+  const late=request(coast);
+  time+=30000;
+  assert.equal(exchange(coast,late.code),null);
+}
+console.log("Local travel, release binding, proof, single use, expiry and separate land IDs passed");
 const noop = () => {};
 function element() {
   return Object.assign(new EventTarget(), {
@@ -869,8 +899,10 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
     return (await reply)[0];
   }
   try {
-    const entry={view,width:1280,height:720};
+    const entry={view,width:1280,height:720,arrival:{id:"coast",mode:"local",subject:"local-visitor"}};
     assert.deepEqual(await send({op:"look",packet:first,entry}),{op:"applied",sequence:1});
+    assert.deepEqual(visit.arrival,entry.arrival);
+    assert.ok(Object.isFrozen(visit.arrival));
     assert.equal(other.pilot.view,"first-person");
     assert.equal(other.companion,"crocodile");
     assert.deepEqual(other.hat,first.appearance.equipment.selection);
@@ -1090,6 +1122,52 @@ console.log("Game loop, guided walk, dialogue, mobile sizing, live look and retu
   assert.equal(hum.value,.4);
 }
 console.log("Land routes, chamber audio handoff, late sounds, timeout and saved mute passed");
+
+// Contract: consent precedes framing. A cancelled answer cannot authorize a
+// later visit and a guest has neither character data nor a subscription.
+{
+  const page=host(), child={}, dialog={append:noop,showModal:noop,close:noop};
+  let approve, cancel, frames=0, watched=0, stopped=0;
+  const BL=page.BL={caveDirectory:{registry:{entries:[]}},characters:{get:()=>({})},
+    hud:{toast:noop},sound:{holdOutput:()=>noop}};
+  const pilot={player:{traits:{name:"Visitor"},weapon:{parked:{held:2}},pet:{drive:true}},
+    viewState:()=>({view:"orbit"}),setActive:noop};
+  const document={
+    getElementById:id=>id==="land-visit" ? dialog : element(),
+    createElement:()=>{frames++;return {contentWindow:child,remove:noop};}
+  };
+  const read=file=>readFileSync(new URL("../player-sdk/"+file+".js",import.meta.url),"utf8");
+  runInNewContext([read("land-host"),"installOogaLands(window.BL,[release],[],'',ask);"].join("\n"),{
+    window:page,document,release:{id:"coast",name:"Coast",file:"coast.html"},innerWidth:800,innerHeight:600,
+    setTimeout:noop,clearTimeout:noop,oogaView,adoptOogaView,
+    landRoutes:()=>({enter:noop,closed:noop}),
+    ask(bl,v,yes,no){approve=yes;cancel=no;return noop;},
+    watchOoga(bl,name,send){watched++;send({sequence:1,digest:"new"});return ()=>{stopped++;};}
+  });
+  const enter=BL.landHost.entries(pilot)[0].visit;
+  const sent=[], port={postMessage:m=>sent.push(structuredClone(m)),close:noop};
+  const connect=()=>page.dispatchEvent(Object.assign(new Event("message"),{
+    source:child,origin:"null",data:"ooga.land.1",ports:[port]
+  }));
+  enter();
+  const late=approve;
+  cancel();
+  enter();
+  late({mode:"local",revision:"old"});
+  assert.equal(frames,0);
+  approve({mode:"guest",id:"coast"});
+  connect();
+  assert.equal(watched,0);
+  assert.deepEqual(sent,[{op:"look",entry:{view:{view:"orbit"},width:800,height:600,
+    arrival:{mode:"guest",id:"coast"}},packet:{sequence:1,bytes:null,
+    defaultOoga:{handle:"Guest",github:"guest"},appearance:{}}}]);
+  cancel();
+  enter();
+  approve({mode:"local",revision:"old"});
+  connect();
+  assert.deepEqual([BL.landHost.away,sent.length,watched,stopped],[false,1,1,1]);
+}
+console.log("Consent cancellation, guest privacy and revision change before transfer passed");
 
 // Contract: only one versioned local entry per ID can be installed, and a
 // listing cannot supply a path, URL or additional capability to the host.

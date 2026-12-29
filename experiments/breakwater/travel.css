@@ -1,0 +1,14 @@
+#land-consent { width:min(430px,calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto; }
+#land-consent .panel-head { align-items:center; margin-bottom:12px; }
+#land-consent h2 { overflow-wrap:anywhere; margin:0; font-size:18px; }
+#land-consent .slab { padding:12px; }
+#land-consent p { margin:0; font:14px/1.45 var(--ui-font); overflow-wrap:anywhere; }
+#land-consent p+p { margin-top:10px; }
+#land-consent #land-operator { color:var(--ui-gold-bright); font-weight:650; }
+#land-consent #land-notice { margin:12px 0; }
+#land-options { display:grid; gap:var(--ui-gap); }
+#land-options button { min-height:44px; justify-content:center; }
+@media (max-height:520px) and (min-width:580px) {
+  #land-consent { width:min(700px,calc(100vw - 32px)); }
+  #land-options { grid-template-columns:1.3fr 1fr .75fr; }
+}

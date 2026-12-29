@@ -54,7 +54,8 @@ function connectOogaLand({open, resize, start, changed, dispose}, host=window) {
         if (!rig) {
           const entry=m.entry;
           size(entry);
-          rig=open(bytes,{appearance,expectedDigest:digest,defaultOoga});
+          rig=open(bytes,{appearance,expectedDigest:digest,defaultOoga,
+            arrival:entry.arrival ? Object.freeze(entry.arrival) : null});
           if (entry.held===1 || entry.held===2) rig.crew.selectWeapon(entry.held,rig.cave);
           rig.step(0);
           adoptOogaView(rig.pilot,entry.view);

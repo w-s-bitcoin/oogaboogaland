@@ -11,7 +11,7 @@ function attachOogaGame(THREE, {
   const root=el("land-root"), bar=el("ooga-actions"), view=el("ooga-view");
   const listeners=new AbortController(), signal=listeners.signal;
   const position=new THREE.Vector3(), velocity=new THREE.Vector3();
-  let player, width, height, last, raf, held=false, closed=false;
+  let player, width, height, last, raf, arrival=null, held=false, closed=false;
   let route=null, waypoint=0, stuck=0;
   const visit={
     position, velocity, signal, step, stop, walk,
@@ -20,6 +20,7 @@ function attachOogaGame(THREE, {
       return player.attach(point,object);
     },
     get player() { return player; },
+    get arrival() { return arrival; },
     get actions() { return player?.actions; },
     get walking() { return !!route; },
     get paused() { return held; },
@@ -101,6 +102,7 @@ function attachOogaGame(THREE, {
       player?.resize(w,h);
     },
     open(bytes,look) {
+      arrival=look.arrival;
       player=sdk.open(bytes,{...options,...look,canvas,width,height,jump:el("jump")});
       scene.add(player.pose);
       return player;

@@ -1,5 +1,5 @@
 // OBL side. A route may select a reviewed slug. Only the host supplies the frame and visitor.
-function installOogaLands(BL, releases, omitted=[], start="") {
+function installOogaLands(BL, releases, omitted=[], start="", ask=null) {
   const replaced=new Set(omitted);
   const installed=releases.filter(release=>{
     const site=BL.caveDirectory.registry.entries.find(row=>row.id===release.id);
@@ -35,11 +35,12 @@ function installOogaLands(BL, releases, omitted=[], start="") {
     note.hidden=true;
     visit.stop?.();
     visit.port?.close();
-    visit.frame.remove();
-    visit.releaseSound();
-    dialog.close();
+    visit.dismiss?.();
+    visit.frame?.remove();
+    visit.releaseSound?.();
+    if (visit.frame) dialog.close();
     visit.pilot.setActive(true);
-    if (!adoptOogaView(visit.pilot,view)) adoptOogaView(visit.pilot,visit.entry.view);
+    if (!adoptOogaView(visit.pilot,view)) adoptOogaView(visit.pilot,visit.view);
     document.getElementById("scene").focus({preventScroll:true});
     routes.closed(departing);
   }
@@ -60,9 +61,27 @@ function installOogaLands(BL, releases, omitted=[], start="") {
   function visit(pilot,release) {
     if (active) return;
     const handle=pilot?.player?.traits.name;
+    if (!pilot) return;
+    // Suspending the pilot releases pet control. Snapshot it before the prompt.
+    const v=active={pilot,handle,release,view:oogaView(pilot),ready:false,leaving:false};
+    document.exitPointerLock?.();
+    pilot.setActive(false);
+    try {
+      // Enter history before asking. Back cancels even a still pending visit.
+      routes.enter(release);
+      if (ask) v.dismiss=ask(BL,v,arrival=>open(v,arrival),leave);
+      else open(v,null);
+    } catch { fail(); }
+  }
+  function open(v,arrival) {
+    if (v!==active || v.frame) return;
+    v.dismiss?.();
+    v.dismiss=null;
+    const {pilot,handle,release}=v, guest=arrival?.mode==="guest";
     const row=BL.characters.get(handle);
-    if (!handle || !row || row.filtered || row.withdrawn || BL.characters.visibility?.blocked(handle)) {
+    if (!guest && (!handle || !row || row.filtered || row.withdrawn || BL.characters.visibility?.blocked(handle))) {
       shelf.previous?.clear();
+      close();
       BL.hud.toast("Choose an available Ooga before visiting this land.");
       return;
     }
@@ -72,21 +91,27 @@ function installOogaLands(BL, releases, omitted=[], start="") {
     frame.referrerPolicy="no-referrer";
     frame.allow="camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'; fullscreen 'none'";
     frame.src="/"+release.file;
-    const entry={view:oogaView(pilot),held:pilot.player.weapon.parked?.held};
-    document.exitPointerLock?.();
-    pilot.setActive(false);
-    active={pilot,handle,frame,entry,release,releaseSound:BL.sound.holdOutput(),timer:setTimeout(fail,30000),ready:false,leaving:false};
+    const entry=v.entry={view:v.view};
+    if (arrival) entry.arrival=arrival;
+    if (guest) {
+      if (v.view) {
+        entry.view={...v.view};
+        delete entry.view.control;
+      }
+    } else entry.held=pilot.player.weapon.parked?.held;
+    v.frame=frame;
+    v.releaseSound=BL.sound.holdOutput();
+    v.timer=setTimeout(fail,30000);
     status.textContent="Opening "+release.name+"…";
     status.hidden=false;
     try {
-      routes.enter(release);
       dialog.append(frame);
       dialog.showModal();
     } catch { fail(); }
   }
   window.addEventListener("message",event=>{
     const v=active;
-    if (!v || v.port || event.source!==v.frame.contentWindow || event.origin!=="null" ||
+    if (!v?.frame || v.port || event.source!==v.frame.contentWindow || event.origin!=="null" ||
         event.data!=="ooga.land.1" || event.ports.length!==1) return;
     const port=v.port=event.ports[0];
     v.entry.width=innerWidth;
@@ -103,7 +128,17 @@ function installOogaLands(BL, releases, omitted=[], start="") {
       status.hidden=true;
       v.frame.focus();
     };
+    const arrival=v.entry.arrival;
+    if (arrival?.mode==="guest") {
+      // No equipment or publication subscriptions, even after live look changes.
+      v.latest=1;
+      v.choice={kind:"current"};
+      port.postMessage({op:"look",entry:v.entry,packet:{sequence:1,bytes:null,
+        defaultOoga:{handle:"Guest",github:"guest"},appearance:{}}});
+      return;
+    }
     v.stop=watchOoga(BL,v.handle,(packet,choice)=>{
+      if (arrival && !v.latest && packet.digest!==arrival.revision) { fail(); return; }
       v.latest=packet.sequence;
       v.choice=choice;
       port.postMessage({op:"look",packet,entry:packet.sequence===1 ? v.entry : null});
@@ -111,6 +146,7 @@ function installOogaLands(BL, releases, omitted=[], start="") {
       close();
       BL.hud.toast("This Ooga is no longer available. You’re back in ₿IFRÖST.");
     },v.release,shelf);
+    if (active!==v) v.stop();
   });
   window.addEventListener("resize",()=>{
     active?.port?.postMessage({op:"resize",width:innerWidth,height:innerHeight});

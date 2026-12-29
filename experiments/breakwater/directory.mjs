@@ -8,15 +8,15 @@ import {versionSource} from "../player-sdk/assemble.mjs";
 const read=path=>readFileSync(new URL(path,import.meta.url),"utf8");
 const hash=text=>"'sha256-"+createHash("sha256").update(text).digest("base64")+"'";
 const data=value=>Buffer.from(JSON.stringify(value)).toString("base64");
-export function buildDirectory(out,player,{pets,movements},releases) {
+export function buildDirectory(out,player,{pets,movements},releases,travel=false) {
   const handle=JSON.parse(player).character.handle;
   // The local identity is an explicit fixture. OBL boots with its live services off.
   const route="debug=1&scene=bifrost&net=0&chain=0&pos=0&welcome=0&nosim=1&character="+encodeURIComponent(handle);
   const setup='const landStart=location.hash.slice(1);history.replaceState(null,"",(location.pathname==="/" ? "/index.html" : location.pathname)+"?'+route+'");';
   const code=[versionSource,read("../player-sdk/crossing.js"),read("../player-sdk/land-routes.js"),
-    read("../player-sdk/land-host.js"),read("directory.js")].join("\n");
-  const css=read("directory.css");
-  const fixture=read("directory.html").replace("BODY_DATA",player.toString("base64"))
+    read("../player-sdk/land-host.js"),travel ? read("travel.js") : "",read("directory.js")].join("\n");
+  const css=read("directory.css")+(travel ? read("travel.css") : "");
+  const fixture=(travel ? read("travel.html") : "")+read("directory.html").replace("BODY_DATA",player.toString("base64"))
     .replace("PROFILE_DATA",data({pets,movements})).replace("LAND_DATA",data(releases));
   const page=read("../../oogaboogaland.html")
     .replace("script-src ","script-src "+hash(setup)+" "+hash(code)+" ")

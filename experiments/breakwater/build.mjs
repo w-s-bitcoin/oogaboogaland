@@ -96,10 +96,12 @@ const page = template
 const html=page.replace("PLAYER_DATA",player.toString("base64"))
   .replace("LOOKS_DATA",Buffer.from(JSON.stringify(looks)).toString("base64"))
   .replace("GUEST_DATA",Buffer.from(JSON.stringify(data)).toString("base64"));
-mkdirSync(resolve(out, "play"), { recursive: true });
-const play=resolve(out,"play");
+// Keep the local travel authority and its catalog separate from static previews.
+const travel=process.argv.includes("--travel");
+const target=travel ? resolve(out,"travel") : out, play=resolve(target,"play");
+mkdirSync(play, { recursive: true });
 const extra=process.argv.slice(2).filter(p=>p.startsWith("--land="));
-if (process.argv.includes("--bifrost") || extra.length) {
+if (travel || process.argv.includes("--bifrost") || extra.length) {
   // A visit starts empty. Only the host knows which character is coming.
   const body=template.slice(template.indexOf("<body>")+6,template.indexOf("<script>/* SCRIPT */"))
     .replace("<!-- COAST -->","").replace("PLAYER_DATA","").replace("GUEST_DATA","").replace("LOOKS_DATA","e30=");
@@ -112,8 +114,12 @@ if (process.argv.includes("--bifrost") || extra.length) {
   });
   // The fork's default branch does not contain the example.
   releases[0].sourcePath="/tree/codex/three-land/experiments/breakwater";
-  buildDirectory(out,player,looks,releases);
+  buildDirectory(target,player,looks,releases,travel);
   console.log("Installed",releases.map(row=>row.name).join(", "));
+  if (travel) {
+    const {serveTravel}=await import("./travel-server.mjs");
+    serveTravel(play,releases,JSON.parse(player));
+  }
 } else writeFileSync(resolve(play,"index.html"),html);
 writeFileSync(resolve(play,"breakwater.html"),html);
 console.log("Player SHA-256", hash(player, "sha256", "hex"));

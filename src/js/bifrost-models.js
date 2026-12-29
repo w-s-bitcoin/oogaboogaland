@@ -580,14 +580,21 @@
     rims.set(key, geo);
     return geo;
   };
-  // A label's board hangs from the wall on two brass rods, `w` wide, its middle at y 0, the rods climbing `up` and back
-  // `back` to the wall.
-  const hangers = BL.models.scopedMap();
-  const hanger = (w, up, back) => {
-    const key = `${w.toFixed(2)}|${up}|${back}`;
-    if (!hangers.has(key)) hangers.set(key, merge(...[-w / 2 + 0.12, w / 2 - 0.12].map((x) => FM.beam(x, 0.3, -0.02, x, up, -back, 0.04, BRASS))));
-    return hangers.get(key);
-  };
+  // The island's cave lettering, raised on a dark board hung from the wall by two brass rods.
+  // Keep the same letter height across the hall, shrinking only a name too long for its arch.
+  const windowSign = variants((i) => {
+    const text = WINDOWS[i].label, cell = Math.min(0.1, 2 * (WINDOW.halfW + FRAME.band) / BL.poolModels.carveCells(text));
+    const line = BL.poolModels.carve(text, { cell, joined: true, color: BL.hubModels.SIGN_INK, emissive: 1 });
+    const w = line.width + 0.44, z = FRAME.front + 0.2;
+    const board = merge(
+      ...[-w / 2 + 0.12, w / 2 - 0.12].map((x) => FM.beam(x, 0.3, -0.02, x, 1.35, -z, 0.04, BRASS)),
+      bevelBox({ w, h: 0.9, d: 0.16, color: "#998e7c", emissive: 0.45, bevel: 0.03, offset: { z: 0.03 } }),
+      box({ w: w - 0.1, h: 0.8, d: 0.04, color: "#0d0b0a", offset: { z: 0.11 } }),
+      // Leave just the tips of the strokes proud so the gaps stay open when looking up from nearby.
+      moved(line.geometry, cell - line.width / 2, 2 * cell, -0.05)
+    );
+    return noShadow(moved(board, 0, WINDOW_TOP + FRAME.band + 1.15, z));
+  });
   const passage = cached(() => {
     const { halfW, spring, depth, flare, rise } = WINDOW, geo = geometry(), glow = [], near = halfW + 0.05, far = halfW + flare, h0 = spring + halfW + 0.05, h1 = h0 + rise;
     // The walls and roof look in, toward the passage's middle; the floor is a slate quad of its own, faintly lit.
@@ -1496,7 +1503,7 @@
 
   BL.bifrostModels = {
     HALL, ENTRY, WINDOW, WINDOW_TOP, FRAME, CORE, WINDOWS, SLOTS, PILLARS, PILLAR_R, NAME, MIRROR_Z, COURT, BENCHES, BENCH_R, PLANTERS, PLANTER_R, PLANTER_TOP,
-    frameOf, inArch, lookOf, hall, pillars, tunnel, entryField, archStone, archGlow, RIM_STEPS, portalRim, hanger, passage, pictureQuad, standIn, mirror, name,
+    frameOf, inArch, lookOf, hall, pillars, tunnel, entryField, archStone, archGlow, RIM_STEPS, portalRim, windowSign, passage, pictureQuad, standIn, mirror, name,
     SKY, TWINKLE_EMISSIVE, sky, starship, coreBase, coreGlyph, coreRings, coreBeam, shockwave, CHARGE_STEPS, charged, courtPosts, bench, planter, lighting, dressing, fieldSheet, fieldSparkles, archRing, banner,
     supportAt, clearAt, walkable, word, GLYPHS, gateWindow,
     PALETTE: { STONE, STONE_DK, STONE_LT, BRONZE, BRONZE_DK, BRASS, GOLD, GOLD_DK, TIMBER, TIMBER_DK, FIELD, FIELD_LT, FIELD_DK, PASSAGE, CLOTH },

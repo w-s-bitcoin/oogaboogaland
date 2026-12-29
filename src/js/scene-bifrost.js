@@ -16,7 +16,7 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const { math, models, contributors, hud: hudMod, interact: interactMod, pilot: pilotMod, fx: fxMod } = BL;
-  const BM = BL.bifrostModels, FM = BL.factoryModels;
+  const BM = BL.bifrostModels;
   const { clamp } = math;
   const { createNode, addChild, removeChild, createCamera, stepTweens, tweenCount, traverseVisible } = BL.scene;
   const { HALL, ENTRY, WINDOW, WINDOW_TOP, CORE, WINDOWS, SLOTS, NAME, MIRROR_Z } = BM;
@@ -579,11 +579,7 @@
       const node = createNode({ position: { x: f.x, y: 0, z: f.z }, rotation: { x: 0, y: f.ry, z: 0 } }), stone = createNode({ geometry: BM.archStone() });
       const neon = createNode({ geometry: BM.archGlow(), sightHidden: true });
       addChild(node, stone, neon);
-      if (kind === "travel") {
-        const label = FM.label(row.label, "", { height: 1.1 }), board = createNode({ position: { x: 0, y: WINDOW_TOP + BM.FRAME.band + 1.15, z: BM.FRAME.front + 0.2 } });
-        addChild(board, createNode({ geometry: BM.hanger(label.width, 1.35, BM.FRAME.front + 0.2) }), createNode({ geometry: label.back }), createNode({ geometry: label.face }));
-        addChild(node, board);
-      }
+      if (kind === "travel") addChild(node, createNode({ geometry: BM.windowSign(i) }));
       addChild(root, node);
       const w = { row, kind, look: open ? open.look : null, node, neon, ribs: null, rim: null, rims: null, tint: null, charge: null, sparkles: null, sn: Math.sin(f.bearing), c: Math.cos(f.bearing), phase: null, body: null, face: null, picture: null, live: null, held: false, light: -1, near: 0, hum: Math.random() * 0.3, transform: null, yaw: 0, crossings: 0 };
       if (kind === "travel") {

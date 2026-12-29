@@ -8,15 +8,23 @@ function decode(bytes) {
   if (error) throw new Error(error);
   return data;
 }
-function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, equipment = false, jetpack = false, spare = false, appearance = {}, expectedDigest, reloadPolicy, rules = {pets:true,weapons:"visitor"}, hint = () => {}, onStrike = () => {} }) {
-  const data = decode(bytes), name = data.character.handle;
+// An uncustomized Ooga uses the same generated traits and model as the island.
+// Only the host can request it explicitly. Bad bytes still fail validation.
+function generated(identity) {
+  const valid=s=>typeof s==="string" && /^[A-Za-z0-9-]{1,39}$/.test(s);
+  if (!valid(identity?.handle) || !valid(identity.github)) throw new Error("Invalid default Ooga");
+  return {handle:identity.handle,github:identity.github,generated:true,joined:1,lastCommit:1};
+}
+function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, equipment = false, jetpack = false, spare = false, appearance = {}, expectedDigest, defaultOoga, reloadPolicy, rules = {pets:true,weapons:"visitor"}, hint = () => {}, onStrike = () => {} }) {
+  const data = bytes===null ? undefined : decode(bytes);
   if (roster.length) throw new Error("Create a fresh player instance for a different visitor");
   // The registry applies an archived fit only to its exact pre-profile bake.
   // Compute the digest here, never take it from the visiting character.
-  const digest = BL.lifehash.hash(JSON.stringify(data));
+  const digest = data ? BL.lifehash.hash(JSON.stringify(data)) : null;
   if (expectedDigest !== undefined && digest !== expectedDigest) throw new Error("Character digest mismatch");
   let look = appearanceOf(appearance,{equipment:checkEquipment({}),away:false}), lookDirty = true;
-  BL.characters.add(entryFor(data,digest));
+  const entry=data ? entryFor(data,digest) : generated(defaultOoga), name=entry.handle;
+  BL.characters.add(entry);
   // The offline host replaces the room's two side feeds. The crew still samples the native clips.
   BL.characterLive.movements = baked => baked===BL.characters.get(name).baked ? look.movements : undefined;
   BL.characterLive.pet = baked => baked===BL.characters.get(name).baked ? look.pet : undefined;
@@ -112,23 +120,23 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
     lookDirty = true;
     return true;
   }
-  async function revise(bytes, sequence, expectedDigest, changes = {}) {
+  async function revise(bytes, sequence, expectedDigest, changes = {}, defaultOoga) {
     if (!canUpdate(sequence)) return false;
-    let next, nextLook;
+    let next, nextLook, who;
     try {
-      next = decode(bytes);
+      if (bytes===null) who=generated(defaultOoga);
+      else { next = decode(bytes); who=next.character; }
       nextLook = appearanceOf(changes,look);
     } catch { return false; }
-    const who = next.character;
     if (who.handle !== name || (who.github || who.handle).toLowerCase() !== owner) return false;
     newest = sequence;
-    const digest = await reader.sha256(JSON.stringify(next));
+    const digest = next ? await reader.sha256(JSON.stringify(next)) : null;
     if (listeners.signal.aborted || sequence !== newest ||
         expectedDigest !== undefined && digest !== expectedDigest) return false;
     // Stage the model exactly as a hosted OBL publication does. On a failed build
     // the engine restores the last good registry entry before notifying the crew.
-    if (BL.characters.get(name).digest !== digest) {
-      BL.characterLive.hosted(entryFor(next,digest),next,digest);
+    if ((BL.characters.get(name).digest ?? null) !== digest) {
+      BL.characterLive.hosted(next ? entryFor(next,digest) : who,next,digest);
       if (BL.characters.get(name).baked !== next) return false;
     }
     look = nextLook;
@@ -296,7 +304,8 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
     shared.fx.clearParticles();
     display.dispose();
   }
-  return { pose, camera, pilot, crew, cave, state, attach:display.attach, handle:name, get version() { return cave.traits.baked.body; },
+  return { pose, camera, pilot, crew, cave, state, attach:display.attach, handle:name, get version() { return cave.traits.baked?.body || reader.BODY; },
+    get isDefault() { return !cave.traits.baked; },
     get companion() { return !cave.pet || cave.petAway ? "none" : cave.pet.python ? "python-ground-v1" : (look.pet || look.equipment.wardrobe?.pet)?.species || "pet"; },
     get signatureKey() { return BL.crew.signatureOf(cave) ? BL.crew.signatureKey(cave) : null; },
     get signatureLabel() { return policy.abilities ? BL.crew.SIGNATURES[BL.crew.signatureOf(cave)] : null; },

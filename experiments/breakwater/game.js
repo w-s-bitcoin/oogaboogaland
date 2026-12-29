@@ -148,7 +148,7 @@
     const hat=rig.hat ? sdk.hats.find(item=>item.id===rig.hat.item) : null;
     $("summary").textContent = rig.handle + (hat ? " · "+hat.label : "") + (pet ? " · "+pet : "") + (rig.movements ? " · Custom motion" : "");
   }
-  function load(bytes,appearance,expectedDigest) {
+  function load(bytes,appearance,expectedDigest,defaultOoga) {
     const previousView=rig?.pilot.viewState();
     lantern.putAway();
     rig?.dispose();
@@ -156,7 +156,7 @@
     mallet = bellMallet(sdk);
     bananas ||= practicePile();
     rig = sdk.open(bytes,{
-      expectedDigest,
+      expectedDigest,defaultOoga,
       appearance:appearance || picker.init(sdk,bytes===original,bytes===guest),
       rules:rulesForLand(), equipment:true, jetpack:true, spare:true, reloadPolicy,
       canvas, jump:$("jump"), width:innerWidth, height:innerHeight, hint,
@@ -436,8 +436,8 @@
   if (linked) {
     connectOogaLand({
       resize,
-      open(bytes,{appearance,expectedDigest}) {
-        load(bytes,appearance,expectedDigest);
+      open(bytes,{appearance,expectedDigest,defaultOoga}) {
+        load(bytes,appearance,expectedDigest,defaultOoga);
         return rig;
       },
       start() {

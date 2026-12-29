@@ -3,6 +3,7 @@
 import {createHash} from "node:crypto";
 import {mkdirSync,readFileSync,writeFileSync} from "node:fs";
 import {resolve} from "node:path";
+import {versionSource} from "../player-sdk/assemble.mjs";
 
 const read=path=>readFileSync(new URL(path,import.meta.url),"utf8");
 const hash=text=>"'sha256-"+createHash("sha256").update(text).digest("base64")+"'";
@@ -12,7 +13,7 @@ export function buildDirectory(out,player,{pets,movements},releases) {
   // The local identity is an explicit fixture. OBL boots with its live services off.
   const route="debug=1&scene=bifrost&net=0&chain=0&pos=0&welcome=0&nosim=1&character="+encodeURIComponent(handle);
   const setup='const landStart=location.hash.slice(1);history.replaceState(null,"",(location.pathname==="/" ? "/index.html" : location.pathname)+"?'+route+'");';
-  const code=[read("../player-sdk/crossing.js"),read("../player-sdk/land-routes.js"),
+  const code=[versionSource,read("../player-sdk/crossing.js"),read("../player-sdk/land-routes.js"),
     read("../player-sdk/land-host.js"),read("directory.js")].join("\n");
   const css=read("directory.css");
   const fixture=read("directory.html").replace("BODY_DATA",player.toString("base64"))

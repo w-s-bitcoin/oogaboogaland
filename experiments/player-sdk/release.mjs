@@ -5,6 +5,7 @@ import { lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Script } from "node:vm";
 import { controls } from "./build.mjs";
+import { characterVersions } from "./character-versions.mjs";
 import { checkVersion, defaultThree } from "./versions.mjs";
 import { aimMarkup, aimStyles, equipmentMarkup } from "./assemble.mjs";
 
@@ -14,12 +15,14 @@ const slug=value=>typeof value==="string" && value.length<=48 && /^[a-z0-9]+(?:-
 const text=(s,max)=>typeof s==="string" && s && s===s.trim() && s.length<=max && !/[\u0000-\u001f\u007f]/.test(s);
 export function validateLand(row) {
   const versioned=row && Object.hasOwn(row,"three"), named=row && Object.hasOwn(row,"slug");
-  if (!row || Object.keys(row).length!==5+Number(versioned)+Number(named) || row.protocol!==1 ||
+  const bodies=row && Object.hasOwn(row,"bodies");
+  if (!row || Object.keys(row).length!==5+Number(versioned)+Number(named)+Number(bodies) || row.protocol!==1 ||
       !slug(row.id) || row.id.startsWith("world-") || (named && !slug(row.slug)) ||
       !text(row.name,64) || !text(row.description,240) ||
       !text(row.repository,140) || !/^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9._-]*$/i.test(row.repository))
-    throw new Error("Invalid land.json. Expected protocol 1, id, name, description and repository, with optional slug and three.");
+    throw new Error("Invalid land.json. Expected protocol 1, id, name, description and repository, with optional slug, three and bodies.");
   if (versioned) checkVersion(row.three);
+  if (bodies) characterVersions.declare(row.bodies);
   return row;
 }
 

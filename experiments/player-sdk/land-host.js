@@ -9,13 +9,30 @@ function installOogaLands(BL, releases, omitted=[], start="") {
   });
   const dialog=document.getElementById("land-visit"), back=document.getElementById("land-back");
   const status=document.getElementById("land-loading");
+  const note=document.getElementById("land-appearance"), shelf={};
   const routes=landRoutes(BL,installed,start,leave);
   let active=null;
+  function explain(visit) {
+    const {kind,version,reason}=visit.choice;
+    const look=kind==="previous" ? "your last compatible look" : "your default Ooga";
+    const line=kind==="current" ? "" : kind==="upgrade" ? "Your Ooga was updated for this land." :
+      reason==="missing" ? "No custom look available. Showing "+look+"." :
+      reason==="invalid" ? "Couldn’t load your latest look. Showing "+look+"." :
+      "This land uses "+version+". Showing "+look+".";
+    if (back.title===line) return;
+    clearTimeout(visit.notice);
+    back.title=note.textContent=line;
+    note.hidden=!line;
+    if (line) visit.notice=setTimeout(()=>{note.hidden=true;},7000);
+  }
   function close(view,departing=false) {
     const visit=active;
     if (!visit) return;
     active=null;
     clearTimeout(visit.timer);
+    clearTimeout(visit.notice);
+    back.title=note.textContent="";
+    note.hidden=true;
     visit.stop?.();
     visit.port?.close();
     visit.frame.remove();
@@ -43,8 +60,10 @@ function installOogaLands(BL, releases, omitted=[], start="") {
   function visit(pilot,release) {
     if (active) return;
     const handle=pilot?.player?.traits.name;
-    if (!handle || !BL.characters.get(handle)?.baked) {
-      BL.hud.toast("Choose a published Ooga before visiting this land.");
+    const row=BL.characters.get(handle);
+    if (!handle || !row || row.filtered || row.withdrawn || BL.characters.visibility?.blocked(handle)) {
+      shelf.previous?.clear();
+      BL.hud.toast("Choose an available Ooga before visiting this land.");
       return;
     }
     const frame=document.createElement("iframe");
@@ -56,7 +75,7 @@ function installOogaLands(BL, releases, omitted=[], start="") {
     const entry={view:oogaView(pilot),held:pilot.player.weapon.parked?.held};
     document.exitPointerLock?.();
     pilot.setActive(false);
-    active={pilot,handle,frame,entry,releaseSound:BL.sound.holdOutput(),timer:setTimeout(fail,30000),ready:false,leaving:false};
+    active={pilot,handle,frame,entry,release,releaseSound:BL.sound.holdOutput(),timer:setTimeout(fail,30000),ready:false,leaving:false};
     status.textContent="Opening "+release.name+"…";
     status.hidden=false;
     try {
@@ -76,21 +95,27 @@ function installOogaLands(BL, releases, omitted=[], start="") {
       if (active!==v) return;
       if (m?.op==="failed") { fail(); return; }
       if (m?.op==="return") { close(m.view); return; }
-      if (v.ready || m?.op!=="applied" || !v.latest || m.sequence!==v.latest) return;
+      if (m?.op!=="applied" || !v.latest || m.sequence!==v.latest) return;
+      explain(v);
+      if (v.ready) return;
       clearTimeout(v.timer);
       v.ready=true;
       status.hidden=true;
       v.frame.focus();
     };
-    v.stop=watchOoga(BL,v.handle,packet=>{
+    v.stop=watchOoga(BL,v.handle,(packet,choice)=>{
       v.latest=packet.sequence;
+      v.choice=choice;
       port.postMessage({op:"look",packet,entry:packet.sequence===1 ? v.entry : null});
-    },fail);
+    },()=>{
+      close();
+      BL.hud.toast("This Ooga is no longer available. You’re back in ₿IFRÖST.");
+    },v.release,shelf);
   });
   window.addEventListener("resize",()=>{
     active?.port?.postMessage({op:"resize",width:innerWidth,height:innerHeight});
   });
-  const depart=()=>close(null,true);
+  const depart=()=>{ close(null,true); shelf.previous?.clear(); };
   window.addEventListener("pagehide",depart);
   BL.landHost=Object.freeze({
     get away() { return !!active; }, close:depart, playable:routes.playable,

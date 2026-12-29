@@ -3,11 +3,12 @@
 function connectOogaLand({open, resize, start, changed, dispose}, host=window) {
   if (host.parent===host || host.origin!=="null") throw new Error("Open this land through ₿IFRÖST");
   const {port1:port,port2}=new MessageChannel();
-  let rig, revision=0, pending=null, applying=false, closed=false;
+  let rig, revision=0, pending=null, applying=false, closed=false, firstFrame;
   function close() {
     if (closed) return;
     closed=true;
     pending=null;
+    if (firstFrame!==undefined) host.cancelAnimationFrame(firstFrame);
     port.close();
     host.removeEventListener("pagehide",close);
     try { dispose?.(); } finally { rig?.dispose(); }
@@ -37,26 +38,33 @@ function connectOogaLand({open, resize, start, changed, dispose}, host=window) {
       revision=packet.sequence;
       // Bound the queue while a body is being verified. A later outfit-only
       // snapshot still needs the most recent pending body.
-      if (!packet.bytes && pending?.bytes) {
+      if (packet.bytes===undefined && pending?.bytes!==undefined) {
         packet.bytes=pending.bytes;
         packet.digest=pending.digest;
+        packet.defaultOoga=pending.defaultOoga;
       }
       pending=packet;
       if (applying) return;
       applying=true;
       while (pending && !closed) {
-        const {bytes,digest,sequence,appearance}=pending;
+        const {bytes,digest,sequence,appearance,defaultOoga}=pending;
         pending=null;
         if (!rig) {
           const entry=m.entry;
           size(entry);
-          rig=open(bytes,{appearance,expectedDigest:digest});
+          rig=open(bytes,{appearance,expectedDigest:digest,defaultOoga});
           if (entry.held===1 || entry.held===2) rig.crew.selectWeapon(entry.held,rig.cave);
           rig.step(0);
           adoptOogaView(rig.pilot,entry.view);
           start(rig);
+          // Let the game draw once before the host removes its loading screen
+          // and starts the visitor's fallback notice.
+          if (closed) return;
+          await new Promise(resolve=>{firstFrame=host.requestAnimationFrame(resolve);});
+          firstFrame=undefined;
+          if (closed) return;
         } else {
-          const ok=bytes ? await rig.revise(bytes,sequence,digest,appearance) : rig.updateAppearance(appearance,sequence);
+          const ok=bytes!==undefined ? await rig.revise(bytes,sequence,digest,appearance,defaultOoga) : rig.updateAppearance(appearance,sequence);
           if (closed) return;
           if (!ok) throw new Error("Invalid publication");
           rig.step(0);

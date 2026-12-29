@@ -30,6 +30,16 @@ The chamber owns the active look. [watchOoga](crossing.js) listens for character
 
 [connectOogaLand](visitor.js) receives updates through the visit’s private channel. An update with a new body is checked against its digest and owner. A land applies its rules to the latest appearance. Returning closes the frame and subscriptions, keeping the OBL chamber and restoring the visitor’s camera. Reentry starts fresh. The host accepts only the view and eligible pet control on return.
 
+## Body compatibility
+
+The host and SDK share [one resolver](character-versions.mjs). `hero-1` is the only installed body version. A connected game can omit `bodies` in [land.json](BUILDERS.md) to accept the SDK defaults. Three.js versions and body versions are independent.
+
+The host passes `characterVersions.resolve(shelf, land)` a current revision with a `body` ID and an optional `previous` Map keyed by body ID. The result gives the `kind`, chosen `version`, `revision` and `reason`. A compatible revision wins. For a newer one the host can use the newest compatible previous revision. Older ones need every SDK upgrade step through the newest supported version. Missing steps, missing history and explicit default policies use the island’s generated Ooga. Unsupported bytes never enter the land.
+
+The local host keeps one good revision per supported body version for one visitor in memory. Reentry can reuse it while the registry entry and account match. Reloading clears it. A malformed update retains the last good compatible look if available, including its pet selection and movements. Equipment and pet travel status still update live. Withdrawal, moderation or a change of owner or account ends the visit and clears the history. The guest’s private channel receives only the selected body or an explicit default instruction and the active public look. It receives no revision history. The host displays an explanation and keeps it in the return button’s tooltip.
+
+Existing connected games using `attachOogaGame` need no player code changes. With `connectOogaLand`, forward the whole second argument to `sdk.open(bytes, {...options,...look})`, including `defaultOoga`. An explicit `null` with this host-supplied identity selects the generated model. Missing bytes on a later appearance packet leave the body alone. Raw imports still use the strict validator. A file cannot request the identity of a fallback visitor. The renderer exposes `player.version` and `player.isDefault`.
+
 ## Developer fitting room
 
 Use [the standalone studio](http://127.0.0.1:8159/breakwater.html#studio) to try the land rules, a local mallet or a different Ooga. **Return** opens the studio again. Escape closes it. Backtick toggles the scene meter.

@@ -23,13 +23,18 @@ Keep the listing ID and repository. A matching local installation replaces that 
   "name": "Bell Tower",
   "description": "Walk across the village square and ring the tower bell.",
   "repository": "your-handle/bell-tower",
-  "three": "0.188.0"
+  "three": "0.188.0",
+  "bodies": { "oldest": "hero-1", "newest": "hero-1", "older": "upgrade", "newer": "previous" }
 }
 ```
 
 The optional `slug` sets the shareable path. The example opens at `/x/tower`. Without a slug, the ID supplies the path, as in `/x/breakwater`. Keep the slug stable across releases. IDs and slugs use up to 48 lower-case letters, digits and single internal hyphens. The prefix `world-` is reserved for IDs. The installer rejects duplicate IDs and duplicate paths, including collisions with default paths.
 
 The optional `three` defaults to **0.180.0** (Breakwater). **0.188.0** is the other supported release. The installer rejects ranges, URLs, unknown keys and unsupported protocols. Keep the ordinary HTTPS URL and release status in the [cave connection record](../../docs/cave-connections.md).
+
+The optional `bodies` declaration above matches the SDK defaults. Only `hero-1` renders today. Both endpoints are required if you declare a range. For an older look choose `upgrade` or `default`. For a newer look choose `previous` or `default`. The host resolves the body before entering the game. It shows the visitor a notice if their look changes. The land keeps the same player and attachment bindings on updates. Use `v.player.isDefault` and `v.player.version` to inspect the displayed body.
+
+This field belongs to the local pilot’s `land.json`. List supported versions in release notes. The public schema 1 `cave-connection.json` still rejects extra fields.
 
 Each game receives one verified `THREE` in its own frame. Use it for every scene object and camera. If your own build uses esbuild with bare `three` imports, put `module.exports = THREE;` in a local `three-global.cjs` and use `alias: {three: "./three-global.cjs"}` in the connected build. Resolve any addons separately from the matching version. Never bundle a second Three.js or load scripts from a CDN.
 

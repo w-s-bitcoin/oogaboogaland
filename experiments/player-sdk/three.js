@@ -212,7 +212,7 @@ function drawPlayer(root, pose, cave) {
   return { sync, clear, dispose, attach:props.attach };
 }
 const sdk = Object.freeze({ apiVersion:1, maxBytes:reader.LIMITS.bytes, open, attachmentPoints,
-  bodies:Object.freeze({oldest:"hero-1",newest:"hero-1",older:"default",newer:"default"}),
+  bodies:characterVersions.defaults, resolve:characterVersions.resolve,
   hats:hats.items, pets:catalog.PET_SPECIES, items:catalog.slotItems, checkEquipment, parseOutfits,
   inspect(bytes) { return decode(bytes).character.handle; },
   bananaGeometry() { return geometry(BL.models.bananaGeometry()); },

@@ -1,12 +1,13 @@
 // Contract: play the same inputs through the engine scripts directly and through the Three adapter.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { once } from "node:events";
+import { getEventListeners, once } from "node:events";
 import { runInNewContext } from "node:vm";
 import { fileURLToPath } from "node:url";
 import { loadThree } from "../player-sdk/runtime.mjs";
 import { installLands, validateLand } from "../player-sdk/release.mjs";
 import { modules } from "../player-sdk/assemble.mjs";
+import { createBodyVersions, characterVersions } from "../player-sdk/character-versions.mjs";
 import { createOogaSDK, attachOogaGame, watchOoga, oogaView, adoptOogaView } from "../../untracked/breakwater/ooga-three-1.mjs";
 import { checkVersion, defaultThree } from "../player-sdk/versions.mjs";
 
@@ -688,16 +689,43 @@ console.log("Personal clips, pinned hats, Studio outfits, auras and companion ch
 }
 console.log("Flames, gills, ground sigils, veil opacity and landing passed");
 
+// Rule: the same shelf must produce the same body in every land. A future
+// registry here only exercises selection. Neither renderer advertises it.
+{
+  const old={body:"hero-1"}, mid={body:"hero-2"}, next={body:"hero-3"};
+  const previous=new Map([[old.body,old],[mid.body,mid]]);
+  const registry=createBodyVersions([
+    {id:old.body,upgrade:r=>({body:mid.body,from:r})},
+    {id:mid.body,upgrade:r=>({body:next.body,from:r})},
+    {id:next.body,upgrade:null}
+  ]);
+  const land={bodies:{oldest:old.body,newest:mid.body}};
+  const choose=(current,bodies=land.bodies)=>registry.resolve({current,previous},{bodies});
+  assert.equal(choose(old).revision,old);
+  assert.equal(choose({body:"hero-10"}).revision,mid);
+  assert.equal(choose(next,{...land.bodies,newer:"default"}).kind,"default");
+  assert.equal(choose(next,{oldest:old.body,newest:old.body}).revision,old);
+  assert.equal(choose(old,{oldest:mid.body,newest:next.body}).revision.from.from,old);
+  assert.equal(choose(old,{oldest:mid.body,newest:next.body,older:"default"}).kind,"default");
+  const gap=createBodyVersions([{id:old.body,upgrade:null},{id:mid.body,upgrade:null}]);
+  assert.equal(gap.resolve({current:old},{bodies:{oldest:mid.body,newest:mid.body}}).kind,"default");
+  assert.equal(registry.resolve({current:next,previous,withdrawn:true},land).kind,"withdrawn");
+  assert.equal(characterVersions.resolve({current:mid}).kind,"default");
+  assert.equal(characterVersions.resolve({}).reason,"missing");
+  assert.equal(characterVersions.resolve({current:{body:"hero-01"}}).reason,"invalid");
+}
+
 // Contract: carry the host's current selection and camera into a fresh land.
 // A notification about the same look, a private field or a different visitor
 // changes nothing. Withdrawal stops both subscriptions.
 {
   const sdk=createOogaSDK(THREE,host()), baked=JSON.parse(input);
-  const row={handle:baked.character.handle,baked,digest:BL.lifehash.hash(JSON.stringify(baked))};
+  const row={handle:baked.character.handle,github:baked.character.github,baked,digest:BL.lifehash.hash(JSON.stringify(baked))};
   const listeners=new Set(), subscribe=fn=>{ listeners.add(fn); return ()=>listeners.delete(fn); };
   const emit=()=>{ for (const fn of listeners) fn(row.handle); };
   const record={selection:straw(sdk),size:110,wardrobe:null,revision:5,declined:"private"};
   const source={
+    characterBaked:BL.characterBaked,lifehash:BL.lifehash,
     net:{state:{me:{id:1}}},characters:{get:()=>row},characterWardrobe:BL.characterWardrobe,
     equipment:{state:{loaded:false,record},subscribe},
     characterLive:{subscribe,movements:()=>movements,pet:()=>({item:"custom",species:"crocodile",size:125})}
@@ -735,6 +763,8 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
   const view=oogaView(rig.pilot);
   assert.equal(view.view,"first-person");
   const frame=host(), origin="http://127.0.0.1:8159";
+  frame.requestAnimationFrame=setImmediate;
+  frame.cancelAnimationFrame=clearImmediate;
   const elements=new Map(), get=frame.document.getElementById;
   for (const id of ["land-root","ooga-actions","ooga-action","ooga-view","jump"]) elements.set(id,element());
   frame.document.getElementById=id=>elements.get(id) || get(id);
@@ -790,6 +820,48 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
     assert.ok(visit.walk([{x:25,z:5}]));
     key(frame,"w",true); visit.step(dt); key(frame,"w",false);
     assert.ok(!visit.walking);
+    // A newer publication retains the same body. An incompatible look
+    // without history starts as a generated visitor and can recover in place.
+    const held=other.cave.root;
+    row.baked={body:"hero-2",character:baked.character};
+    emit();
+    assert.equal(packet.bytes,undefined);
+    assert.deepEqual(packet.appearance.pets,first.appearance.pets);
+    assert.deepEqual(packet.appearance.movements,first.appearance.movements);
+    assert.deepEqual(await send({op:"look",packet}),{op:"applied",sequence:3});
+    assert.ok(!other.isDefault && other.cave.traits.baked);
+    let rejected, choice;
+    const second=watchOoga(source,row.handle,(p,c)=>{rejected=p;choice=c;},noop);
+    second();
+    assert.equal(choice.kind,"default");
+    assert.equal(choice.reason,"newer");
+    assert.equal(rejected.bytes,null);
+    assert.equal(rejected.digest,undefined);
+    assert.equal(rejected.appearance.movements,null);
+    assert.equal(rejected.appearance.pets,null);
+    const identity=rejected.defaultOoga;
+    const guestSDK=createOogaSDK(THREE,host());
+    const guest=guestSDK.open(null,{...options(),defaultOoga:identity});
+    guest.step(dt);
+    assert.ok(guest.isDefault && guest.cave.traits.stoneIdentity);
+    assert.equal(guest.version,"hero-1");
+    assert.equal(guest.handle,row.handle);
+    const expected=guest.cave.traits;
+    assert.equal(await other.revise(null,4,undefined,rejected.appearance,{...identity,github:"wrong-user"}),false);
+    assert.deepEqual(await send({op:"look",packet:{...rejected,sequence:4}}),{op:"applied",sequence:4});
+    visit.step(dt);
+    assert.ok(other.isDefault);
+    for (const k of ["skin","hair","fur","height","iris","stoneIdentity"]) assert.equal(other.cave.traits[k],expected[k]);
+    assert.equal(other.cave.root,held);
+    assert.equal(pack.parent.parent,other.pose);
+    assert.deepEqual(await send({op:"look",packet:{...first,sequence:5}}),{op:"applied",sequence:5});
+    visit.step(dt);
+    assert.ok(!other.isDefault && other.cave.traits.baked);
+    assert.equal(other.cave.root,held);
+    assert.equal(pack.parent.parent,other.pose);
+    guest.dispose();
+    row.baked=baked;
+    emit();
     const answer=await send({op:"leave"});
     assert.equal(answer.op,"return");
     assert.equal(answer.view.view,"first-person");
@@ -800,16 +872,22 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
     button.dispatchEvent(new Event("click"));
     assert.equal(calls,1);
     assert.equal(releases,1);
+    assert.equal(getEventListeners(frame,"keydown").length,0);
     // An SDK-owned loop must not survive a close, even during a resize.
     let draw, drawn=0;
-    frame.requestAnimationFrame=fn=>{ draw=fn; return 7; };
+    frame.requestAnimationFrame=fn=>{
+      if (draw && fn!==draw) return setImmediate(()=>{ draw(10); fn(10); });
+      draw=fn;
+      return 7;
+    };
     frame.cancelAnimationFrame=id=>{ assert.equal(id,7); draw=null; };
     port.close();
     attachOogaGame(THREE,{...options(),scene,camera,renderer,
       resize(w,h){ size=[w,h]; },frame(){ drawn++; }
     },frame);
     assert.deepEqual(await send({op:"look",packet:first,entry}),{op:"applied",sequence:1});
-    draw(10); draw(15); draw(27);
+    assert.equal(drawn,1);
+    draw(15); draw(27);
     assert.equal(drawn,2);
     assert.deepEqual(await send({op:"resize",width:0,height:844}),{op:"failed"});
     assert.equal(draw,null);
@@ -824,7 +902,44 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
   assert.equal(listeners.size,0);
   stop();
   rig.dispose();
+  const shelf={}, notify=(p,c)=>{packet=p;withdrawn=false;choiceKind=c.kind;};
+  let choiceKind;
+  const watch=()=>watchOoga(source,row.handle,notify,()=>{withdrawn=true;},{},shelf);
+  row.baked=null;
+  const unwatch=watch();
+  assert.equal(packet.bytes,null);
+  row.baked=baked;
+  row.digest="0".repeat(64);
+  emit();
+  assert.equal(choiceKind,"default");
+  assert.equal(packet.bytes,undefined);
+  row.digest=first.digest;
+  emit();
+  assert.equal(choiceKind,"current");
+  assert.deepEqual(packet.bytes,first.bytes);
+  row.baked={body:"hero-1",character:baked.character};
+  emit();
+  assert.equal(choiceKind,"previous");
+  assert.equal(packet.bytes,undefined);
+  row.baked={body:"hero-2",character:baked.character};
+  emit();
+  unwatch();
+  watch();
+  assert.equal(choiceKind,"previous");
+  assert.deepEqual(packet.bytes,first.bytes);
+  assert.deepEqual(packet.appearance.pets,first.appearance.pets);
+  assert.deepEqual(packet.appearance.movements,first.appearance.movements);
+  row.filtered=true;
+  emit();
+  assert.ok(withdrawn && !shelf.previous.size && !listeners.size);
+  row.filtered=false;
+  watch();
+  assert.equal(choiceKind,"default");
+  row.baked=null;
+  emit();
+  assert.ok(withdrawn && !listeners.size);
 }
+console.log("Body ranges, upgrade chains, previous and native default looks, recovery and withdrawal passed");
 console.log("Game loop, guided walk, dialogue, mobile sizing, live look and return passed");
 
 // Regression: stopping the director did not silence the chamber's looping Web Audio.
@@ -896,6 +1011,11 @@ console.log("Land routes, chamber audio handoff, late sounds, timeout and saved 
 {
   const manifest=JSON.parse(readFileSync(new URL("land.json",import.meta.url)));
   assert.equal(validateLand(manifest).id,"breakwater");
+  const {bodies,...legacy}=manifest;
+  assert.equal(validateLand(legacy).id,"breakwater");
+  for (const invalid of [null,{},[],{...bodies,newest:"hero-2"},{...bodies,oldest:"hero-0"},
+    {...bodies,older:"previous"},{...bodies,newer:"upgrade"},{...bodies,script:"local"}])
+    assert.throws(()=>validateLand({...manifest,bodies:invalid}),/body range/);
   assert.equal(validateLand({...manifest,three:version}).three,version);
   assert.equal(validateLand({...manifest,three:version,slug:"the-coast"}).slug,"the-coast");
   for (const slug of ["../","a/b","a--b","","A","x".repeat(49),null,["a"]])

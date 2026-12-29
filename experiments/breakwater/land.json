@@ -1,6 +1,7 @@
 {
   "protocol": 1,
   "id": "breakwater",
+  "bodies": { "oldest": "hero-1", "newest": "hero-1", "older": "upgrade", "newer": "previous" },
   "name": "Breakwater",
   "description": "Walk the coast at sunset and ring the bell at the end of the pier.",
   "repository": "w-s-bitcoin/oogaboogaland"

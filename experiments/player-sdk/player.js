@@ -199,6 +199,10 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
   }
   window.addEventListener("keydown",e=>{ if (shortcut(e)) e.preventDefault(); });
   BL.gamepad.setContext("foot");
+  // Gorilla selection belongs to the hub. Each detected controller family has its own bindings.
+  const forgetPad = BL.gamepad.subscribe(change => {
+    if (change==="device" && BL.gamepad.bindings("actor").length) BL.gamepad.bind("actor",[]);
+  });
   let time=0, lastBody=data;
   const pose = new THREE.Group();
   const display = drawPlayer(root,pose);
@@ -259,6 +263,7 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
   function dispose() {
     cancel();
     BL.gamepad.hold(true);
+    forgetPad();
     pilot.dispose();
     crew.dispose();
     input.dispose();

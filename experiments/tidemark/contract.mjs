@@ -181,7 +181,13 @@ for (let visit=0; visit<2; visit++) {
   assert.ok(head.world[13]>0.35,"raises its head at rest");
   tap("p"); step(5);
   assert.ok(cave.pet.drive);
+  // Rule: active pet control can cross a boundary even when other equipment changes.
+  if (visit) pilot.enterClose();
+  const drive = cave.pet.drive, petView = pilot.view;
+  rig.enter({pets:true,weapons:"none"});
   key(win,"w",true); step(8); key(win,"w",false);
+  assert.equal(cave.pet.drive,drive);
+  assert.equal(pilot.view,petView);
   rig.enter(closed); step(5);
   assert.ok(!cave.pet.drive && !cave.pet.node.visible);
   tap("p"); tap("1"); tap("v"); step();
@@ -229,7 +235,7 @@ for (let visit=0; visit<2; visit++) {
     assert.equal(strikes,0);
   }
   rig.enter({pets:true,weapons:"none"}); step(3);
-  assert.ok(cave.pet.node.visible && !w.primaryOwned && !w.secondaryOwned);
+  assert.ok(cave.pet.node.visible && !cave.pet.drive && !w.primaryOwned && !w.secondaryOwned);
   rig.enter({pets:false,weapons:"visitor"}); step(3);
   assert.ok(!cave.pet.node.visible && w.primaryOwned && w.secondaryOwned);
   rig.enter(visitor); step(3);
@@ -293,7 +299,11 @@ console.log("Python movement, land rules, local weapon, revision ordering, live 
   win.KeyboardEvent=class extends Event {
     constructor(type,{bubbles,cancelable,...fields}) { super(type,{bubbles,cancelable}); Object.assign(this,fields); }
   };
-  doc.body.dispatchEvent=e=>win.dispatchEvent(e);
+  let actorKeys=0;
+  doc.body.dispatchEvent=e=>{
+    if (e.key==="t") actorKeys++;
+    return win.dispatchEvent(e);
+  };
   let near=false, rounds=0;
   const reloadPolicy={near:()=>near,available:()=>true,consume:(_,n)=>{ rounds+=n; }};
   const rig=createOogaSDK(THREE,win).open(input,{...opts,jetpack:true,spare:true,reloadPolicy});
@@ -311,6 +321,13 @@ console.log("Python movement, land rules, local weapon, revision ordering, live 
     }));
   }
   step(30);
+  // The hub's actor key and bumper must never switch the visitor or forward a synthetic T.
+  tap("t"); press(4);
+  rig.enter({...visitor,abilities:false});
+  pad.id="DualSense"; press(4); tap("t");
+  assert.equal(actorKeys,0);
+  assert.equal(pilot.player,cave);
+  rig.enter(visitor);
   const start=position.z;
   pointer(stick,"down",640,10); step(12); pointer(stick,"cancel",640,10); step(8);
   assert.ok(position.z<start && !pilot.controls.moving(),"stick moves and releases on cancellation");

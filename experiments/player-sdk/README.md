@@ -18,7 +18,7 @@ python3 -m http.server 8159 --bind 127.0.0.1 --directory untracked/tidemark/play
 - Turn with Q/E or drag. R/F pitch the view when free. Scroll or pinch to change camera distance, or tap the perspective button. Press 0 to reset. X toggles combat. Hold right mouse to aim, tap right Shift to swap shoulders, and press Tab to free the mouse. Escape returns from pet control or releases the view.
 - Press P to drive or ride a companion, Shift+P to drive it alone and P again to return. J puts on or removes the jetpack. Hold Space to fly and watch the fuel meter. Use the Ooga’s signature key or its matching button, such as B to extend or retract the apple’s legs.
 - Use 1/2 for owned weapons, G or the weapon icon to switch, V to strike or fire, and F to bash with a rifle in combat. In combat use left mouse. Hold the weapon icon with a mouse or use Hit / Shoot on touch. R or the magazine button swaps magazines. Press Space by the bananas to reload. The demo lends a jetpack, one spare magazine and practice ammunition locally. Try **Walk to the bell** and hold the action button nearby. You can still ring it in an unarmed land.
-- A standard gamepad uses OBL’s on-foot defaults. Left stick moves, right stick looks, A jumps, View toggles combat, triggers aim and fire, Y switches weapons and D-pad up toggles the jetpack. This offline build has no account, remapping panel, gorilla, game-specific actions or invitations.
+- A standard gamepad uses OBL’s on-foot controls with the hub’s gorilla switch unbound. Left stick moves, right stick looks, A jumps, View toggles combat, triggers aim and fire, Y switches weapons and D-pad up toggles the jetpack. This offline build has no account, remapping panel, gorilla, game-specific actions or invitations.
 - **Import Ooga** starts a new visitor. **Update look** installs a newer local character file for the current visitor. During play press U or drop one JSON file onto the canvas. When U is the signature key it always plays the signature. Use the drop or **Update look** for that visitor. The new body must have the same handle and owner. These files stay on the device. They confer no identity or account rights.
 - Pass a path to a baked character as an additional build argument to change the embedded visitor. The default is the repository's w-s-bitcoin bake. The contract check uses this python fixture or accepts another revision of it as its first argument. The scene meter uses the backtick key.
 
@@ -45,6 +45,8 @@ player.applyCamera(camera);
 nextScene.add(player.pose);
 player.enter({ pets: false, weapons: "none", jetpack: false, abilities: true });
 ```
+
+Independent lands receive the visitor’s Ooga. The hub’s gorilla selection stays in OBL. The SDK leaves T and the left bumper available to the land. Active pet control continues across a direct crossing when the destination allows pets. Entering a land without pets returns control to the Ooga. The pet follows again in a compatible land and P lets the player take control again.
 
 The SDK registers its own shortcuts and polls the pad in `step`. Use `pause(true)` at the gate and `pause(false)` on return. `equipment: true` expects the demo’s button markup. The host supplies jetpack and spare ownership separately from land permission. Omit those options for a visitor with neither. A local reload source supplies `near(cave)`, `available(cave, rounds)` and `consume(cave, rounds)`. Without one the player can still swap an owned magazine.
 

@@ -17,7 +17,8 @@ function watchOoga(BL,handle,publish,withdraw) {
       withdraw();
       return;
     }
-    if (!BL.equipment.state.loaded) return;
+    // A signed-out offline pilot uses OBL's empty record. An account must wait for its equipment.
+    if (account != null && !BL.equipment.state.loaded) return;
     const {selection,size,wardrobe,trip}=BL.equipment.state.record;
     const pet=BL.characterLive.pet(body);
     const active=pet?.item==="custom" ? pet.species || "original" : null;
@@ -55,7 +56,7 @@ function adoptOogaView(pilot,state) {
   if (!state || !["orbit","first-person","shoulder","birds-eye"].includes(state.view)
     || typeof state.combat!=="boolean" || ![1,-1].includes(state.side)
     || ![state.pitch,state.relYaw,state.distance,state.height].every(Number.isFinite)
-    || Math.abs(state.pitch)>Math.PI/2 || Math.abs(state.height)>1000
+    || Math.abs(state.pitch)>Math.PI/2 || Math.abs(state.relYaw)>1000 || Math.abs(state.height)>1000
     || state.distance<=0 || state.distance>=1000) return false;
   const {view,combat,side,pitch,relYaw,distance,height}=state;
   if (!pilot.adopt({view,combat,side,pitch,relYaw,distance,height},false)) return false;

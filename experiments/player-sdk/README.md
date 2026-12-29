@@ -1,69 +1,56 @@
-# OBL player SDK experiment
+# OBL player SDK
 
-This unofficial, offline pilot brings your Ooga into Breakwater, a Three.js coastal world. It takes the pilot, controls, crew, pet movement, camera, character validator, body renewal, wardrobe, hat fitting, personal motions and auras from this checkout. It does not change OBL's production page, register a land or connect to a room.
+[Play Breakwater through ₿IFRÖST](../breakwater/README.md) · [Connect another land, including The Bitcoin Block](BUILDERS.md)
 
-## Try Breakwater
+This unofficial, offline pilot uses OBL’s pilot, controls, crew, pet movement, camera, character validator, body renewal, wardrobe, hat fitting, personal motions and auras. The host installs reviewed local packages. The shared OBL site and its backend are unchanged.
 
-From the repository root with Node 22, npm, tar and curl available, run
+## Play the demo
+
+From this fork with Node 22, npm, tar, curl and Python 3 available, run
 
 ```sh
-node experiments/breakwater/build.mjs
-node experiments/breakwater/contract.mjs
+npm run build
+node experiments/breakwater/build.mjs --bifrost
 python3 -m http.server 8159 --bind 127.0.0.1 --directory untracked/breakwater/play
 ```
 
-[Open Breakwater](http://127.0.0.1:8159/). Click your name to set the land's rules. Visitor gear, pets, jetpacks and character abilities start enabled. Try disabling pets or swapping your weapon for the bell mallet. **Return** opens the local gate. Escape closes it.
+[Open the chamber](http://127.0.0.1:8159/) and use **Menu → Map** or **I**. Expand **Breakwater** under **Places → Independent lands**, then choose **Visit Breakwater**. Change camera modes and use **← ₿IFRÖST** to return. To check only the land, open [the standalone game](http://127.0.0.1:8159/breakwater.html).
 
 - Move with WASD, the arrow keys, both mouse buttons together, or the left stick. Run with left Shift. Space jumps, and a second press double jumps. On touch use the movement stick and the action button.
 - Turn with Q/E or drag. R/F pitch the view when free. Scroll or pinch to change camera distance, or tap the perspective button. Press 0 to reset. X toggles combat. Hold right mouse to aim, tap right Shift to swap shoulders, and press Tab to free the mouse. Escape returns from pet control or releases the view.
 - Press P to drive or ride a companion, Shift+P to drive it alone and P again to return. J puts on or removes the jetpack. Hold Space to fly and watch the fuel meter. Use the Ooga’s signature key or its matching button, such as B to extend or retract the apple’s legs.
 - Use 1/2 for owned weapons, G or the weapon icon to switch, V to strike or fire, and F to bash with a rifle in combat. In combat use left mouse. Hold the weapon icon with a mouse or use Hit / Shoot on touch. R or the magazine button swaps magazines. Press Space by the bananas to reload. The demo lends a jetpack, one spare magazine and practice ammunition locally. Try **Walk to the bell** and hold the action button nearby. You can still ring it in an unarmed land.
 - A standard gamepad uses OBL’s on-foot controls with the hub’s gorilla switch unbound. Left stick moves, right stick looks, A jumps, View toggles combat, triggers aim and fire, Y switches weapons and D-pad up toggles the jetpack. This offline build has no account, remapping panel, gorilla, game-specific actions or invitations.
-- **Import Ooga** starts a new visitor. **Update look** installs a newer local character file for the current visitor. During play press U or drop one JSON file onto the canvas. When U is the signature key it always plays the signature. Use the drop or **Update look** for that visitor. The new body must have the same handle and owner. These files stay on the device. They confer no identity or account rights.
-- Pass a path to a baked character as an additional build argument to change the embedded visitor. The default is the repository's w-s-bitcoin bake. The contract check uses this python fixture or accepts another revision of it as its first argument. The scene meter uses the backtick key.
 
-The first build downloads the pinned Three.js archive and checks its SHA-512. It also checks the Poly Haven assets in [the manifest](../breakwater/coast-assets.json) against their SHA-256 values. The self-contained page is about 113 MiB. Both `/` and `/breakwater.html` open the same demo. Generated files and the cache stay under `untracked/breakwater`.
+The first build verifies the pinned Three.js archive and the [Poly Haven assets](../breakwater/coast-assets.json). Keep generated files in `untracked/breakwater` local. Without `--bifrost`, the root page opens the standalone land directly.
 
-## Walk through the ₿IFRÖST directory
+## What crosses
 
-Build the portable OBL page first. The extra flag creates a separate unofficial chamber and a sandboxed visitor page under `untracked/breakwater/play`. Use the same local server as above.
+The chamber owns the active look. [watchOoga](crossing.js) listens for character and equipment changes, sending the body once and on replacement. Snapshots contain active clothing, the selected pet, visibility and personal motion. The offline fixture uses a local bake and optional published pet and movements. It has no signed-in account or live publication feed. A stored outfit book cannot tell the pilot which outfit is currently equipped online.
 
-```sh
-npm run build
-node experiments/breakwater/build.mjs --bifrost
-```
+[connectOogaLand](visitor.js) receives updates through the visit’s private channel. An update with a new body is checked against its digest and owner. A land applies its rules to the latest appearance. Returning closes the frame and subscriptions, keeping the OBL chamber and restoring the visitor’s camera. Reentry starts fresh. The host accepts only the view and eligible pet control on return.
 
-To use a local character repository, include the validated bake and `--profile` from the next section. The chamber needs a handle already in its OBL roster. Keep the generated pages local. The host and standalone previews contain the local profile data you supplied.
+## Developer fitting room
 
-1. [Open ₿IFRÖST](http://127.0.0.1:8159/bifrost.html). Change view as usual. **OBL loadout** simulates an equipment change or a character publication. Start with the published look or pick a hat and a companion.
-2. Open **Directory** or the chamber's Map. Select a destination to expand its description and actions under its name. Selecting another closes the first. The panel scrolls to keep the selected row in place. When it reaches the top, the row can move up by the remaining distance. Row and heading spacing stay fixed. Select the open row again to collapse it. The local Map lists Breakwater under **Independent lands** and omits the duplicate EntropyLab site.
-3. Try the three offline Oogas in the chamber. Tap **Pebble**, **Fern** or **Flint** on the map to open their **Players** row. Try **Track**, **Stop tracking** or **Turn to**. Tap your own icon to center the map at the same zoom and open your row at the top of **Players**. Each tab keeps its own open row and scroll position until you close the map.
-4. Visit **Breakwater**. Change **OBL loadout** during play and check the applied revision in the panel. Try hiding pets in **Land rules** and enabling them again to restore your selection.
-5. Change camera mode, use **Return to ₿IFRÖST**, then revisit Breakwater. The host keeps the view, including zoom and shoulder side where applicable, and attempts to resume pet control where permitted. Gorilla control stays in OBL. Reloading ends the demo session.
+Use [the standalone studio](http://127.0.0.1:8159/breakwater.html#studio) to try the land rules, a local mallet or a different Ooga. **Return** opens the studio again. Escape closes it. Backtick toggles the scene meter.
 
-The fork’s shared full-screen map provides these interactions across OBL zones. Only the local ₿IFRÖST preview creates the three stationary mock players. They have no accounts, chat or voice and leave with the chamber.
+**Import Ooga** starts a new visitor. **Update look** accepts a newer local character file with the same handle and owner. During studio play press U or drop one JSON file onto the canvas. When U is a signature key, use the drop or **Update look**.
 
-The chamber owns the active look. Its local fixture uses OBL's equipment and character notifications. `watchOoga` waits for loaded equipment, sends the body once and on replacement, and publishes the current wearable slots, chosen pet, visibility and motion when they change. The visitor gets no outfit library, inactive pet sizes, account data or account write access. The host checks the sending window, accepts a single channel from its opaque sandbox and validates returned camera values. Breakwater pauses the visitor when you return to the chamber and resumes the visit on reentry.
-
-A deployed version needs this host inside signed-in OBL, tied to the verified player and approved destination. The demo cannot read another site's account. Keep authentication and the subscriptions to `BL.equipment` and `BL.characterLive` in OBL. End the session on account change, withdrawal or loss of authorization. A digest checks the data against the host's copy. It cannot prove who owns it.
-
-## Try a published look
-
-Click your name, then **Appearance**. Select a saved outfit, change the hat and its size, choose a pet, or try a movement clip. **Original** restores the character’s own hat or companion. **No hat** and **No pet** explicitly remove them. **Sway (demo)** is an optional format 2 example. Tidewalker demonstrates a Studio shirt and pixie dust. A land’s Pets switch never overwrites the visitor’s choice. The gate frames large pets separately for the portrait. In the world, the engine uses the selected size.
+Open **Appearance**. Select a saved outfit, change the hat and its size, choose a pet, or try a movement clip. **Original** restores the character’s own hat or companion. **No hat** and **No pet** explicitly remove them. **Sway (demo)** is an optional format 2 example. Tidewalker demonstrates a Studio shirt and pixie dust. A land’s Pets switch never overwrites the visitor’s choice. The gate frames large pets separately for the portrait. In the world, the engine uses the selected size.
 
 To include a local [standard 2 character repository](../../docs/character-repos.md) in the offline preview, run
 
 ```sh
-node experiments/breakwater/build.mjs /path/to/character.json --profile=/path/to/ooga-characters
+node experiments/breakwater/build.mjs /path/to/character.json --profile=/path/to/ooga-characters --bifrost
 ```
 
-The profile must list the embedded character in `ooga.json`. The builder reads only the declared movements for that handle, pet collection and outfit book. The generated HTML contains these files' choices. Keep personal previews local. A saved preset alone does not say which hat is equipped.
+Use a bundled OBL handle for the chamber. The profile must list the embedded character in `ooga.json`. The builder reads only the declared movements for that handle, pet collection and outfit book. The generated HTML contains these files' choices. Keep personal previews local. A saved preset alone does not say which hat is equipped.
 
 Use **Load JSON**, **Update look**, U or a drop to try a local change. The gate accepts a character, `movements/<handle>.json`, `pets/pets.json`, `wardrobe/outfits.json` or the public equipment fields `{selection,size,wardrobe}`. Loading a book adds choices without equipping one. Only the current visit changes. Reloading restores the embedded profile. No account is read or written.
 
 ## Host a player locally
 
-[assemble.mjs](assemble.mjs) assembles the engine scripts in a private scope at build time and reads the hub's camera presets. The build also extracts the equipment buttons, their pointer handlers, the combat sight and cursor from the same checkout. The build emits `untracked/breakwater/ooga-three-1.mjs`. See [the demo host](../breakwater/game.js) and its [controls](../breakwater/index.html) for a complete example. The current pilot expects the move stick, pet return button, reticle and cursor elements from that page.
+Run `node experiments/player-sdk/build.mjs` to generate the module and minimal control HTML and CSS in `untracked/player-sdk/`. [assemble.mjs](assemble.mjs) reads the engine scripts in OBL order and uses the hub camera presets. For the full equipment HUD shown here, use the [demo markup](../breakwater/index.html) and [build](../breakwater/build.mjs). For minimal controls omit `equipment: true` and use the [builder example](BUILDERS.md).
 
 ```js
 const sdk = createOogaSDK(THREE);
@@ -98,7 +85,7 @@ Keep the terrain callbacks pointed at the active world. Call `resize(width, heig
 | `weapons: "none"` | Park both slots. Keep the land's noncombat interactions available. |
 | `weapons: "local"` | Park both visitor slots and equip the trusted `primary` supplied by the land. [Example mallet](../breakwater/ooga-three.js) uses OBL's melee system. |
 
-The rules are independent. Jetpacks and abilities are allowed unless explicitly disabled. For a hosted implementation the room must check equipment ownership, permissions, movement and ability effects. A signature is a built-in OBL action selected from validated traits. New behaviors need trusted SDK support. No visiting character can define a weapon, grant permission or install code through its JSON. The host and SDK share a JavaScript environment in this demo. A modified client can ignore local rules.
+The rules are independent. Jetpacks and abilities are allowed unless explicitly disabled. For a hosted implementation the room must check equipment ownership, permissions, movement and ability effects. A signature is a built-in OBL action selected from validated traits. New behaviors need trusted SDK support. No visiting character can define a weapon, grant permission or install code through its JSON. The SDK and game share an isolated frame during connected visits. A modified client can ignore local rules.
 
 ## Carry appearance between scenes
 

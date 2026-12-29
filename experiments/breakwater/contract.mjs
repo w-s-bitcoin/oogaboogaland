@@ -1,8 +1,10 @@
 // Contract: play the same inputs through the engine scripts directly and through the Three adapter.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { once } from "node:events";
+import { installLands, validateLand } from "../player-sdk/release.mjs";
 import { modules } from "../player-sdk/assemble.mjs";
-import { createOogaSDK, watchOoga, oogaView, adoptOogaView } from "../../untracked/breakwater/ooga-three-1.mjs";
+import { createOogaSDK, connectOogaLand, watchOoga, oogaView, adoptOogaView } from "../../untracked/breakwater/ooga-three-1.mjs";
 import THREE from "../../untracked/breakwater/three.cjs";
 
 const bundled = readFileSync(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url));
@@ -646,6 +648,7 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
   assert.equal(packet.sequence,1);
   assert.deepEqual(packet.appearance.equipment,{selection:record.selection,size:110,wardrobe:null});
   assert.deepEqual(packet.appearance.pets,pets("crocodile",125));
+  const first=packet;
   const spec={...options(),appearance:packet.appearance,expectedDigest:packet.digest};
   assert.throws(()=>sdk.open(packet.bytes,{...spec,expectedDigest:"wrong"}),/digest mismatch/);
   const rig=sdk.open(packet.bytes,spec);
@@ -669,19 +672,62 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
   rig.step(dt);
   const view=oogaView(rig.pilot);
   assert.equal(view.view,"first-person");
-  const other=createOogaSDK(THREE,host()).open(input,{...options(),appearance:packet.appearance});
-  other.step(dt);
-  assert.equal(adoptOogaView(other.pilot,{...view,distance:NaN}),false);
-  assert.ok(adoptOogaView(other.pilot,view));
-  other.step(dt);
-  assert.equal(other.pilot.view,"first-person");
+  const frame=host(), origin="http://127.0.0.1:8159";
+  let port, other, disposed=false;
+  frame.location={origin};
+  frame.origin="null";
+  frame.parent={postMessage(protocol,target,[channel]) {
+    assert.equal(protocol,"ooga.land.1");
+    assert.equal(target,origin);
+    port=channel;
+  }};
+  connectOogaLand({
+    resize:noop,
+    open:(bytes,look)=>createOogaSDK(THREE,frame).open(bytes,{...options(),...look}),
+    start:player=>{ other=player; },
+    dispose:()=>{ disposed=true; }
+  },frame);
+  async function send(message) {
+    const reply=once(port,"message",{signal:AbortSignal.timeout(3000)});
+    port.postMessage(message);
+    return (await reply)[0];
+  }
+  try {
+    const entry={view,width:1280,height:720};
+    assert.deepEqual(await send({op:"look",packet:first,entry}),{op:"applied",sequence:1});
+    assert.equal(other.pilot.view,"first-person");
+    assert.equal(other.companion,"crocodile");
+    assert.deepEqual(other.hat,first.appearance.equipment.selection);
+    assert.equal(adoptOogaView(other.pilot,{...view,distance:NaN}),false);
+    assert.deepEqual(await send({op:"look",packet}),{op:"applied",sequence:2});
+    assert.equal(other.hat,null);
+    assert.ok(other.cave.petAway);
+    const answer=await send({op:"leave"});
+    assert.equal(answer.op,"return");
+    assert.equal(answer.view.view,"first-person");
+    assert.ok(disposed);
+  } finally {
+    frame.dispatchEvent(new Event("pagehide"));
+    port.close();
+  }
   source.net.state.me=null;
   emit();
   assert.ok(withdrawn);
   assert.equal(listeners.size,0);
   stop();
   rig.dispose();
-  other.dispose();
+}
+
+// Contract: only one versioned local entry per ID can be installed, and a
+// listing cannot supply a path, URL or additional capability to the host.
+{
+  const manifest=JSON.parse(readFileSync(new URL("land.json",import.meta.url)));
+  assert.equal(validateLand(manifest).id,"breakwater");
+  for (const change of [{id:"../other"},{id:"world-other"},{protocol:2},{repository:"a/b/c"},
+    {url:"https://example.org"},{file:"other.html"},{name:""}]) {
+    assert.throws(()=>validateLand({...manifest,...change}),/Invalid land.json/);
+  }
+  assert.throws(()=>installLands(null,[{manifest},{manifest}],""),/Duplicate land/);
 }
 
 // Rule: only the matching reviewed builder supplies the rig-specific actions.

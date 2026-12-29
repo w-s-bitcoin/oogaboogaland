@@ -1,0 +1,27 @@
+// Emit the adapter for a land which already provides Three.js. No demo assets required.
+import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { assemble, aimMarkup, aimStyles } from "./assemble.mjs";
+
+const read=file=>readFileSync(new URL(file,import.meta.url),"utf8");
+export function controls() {
+  return {html:read("controls.html").replace("<!-- AIM -->",aimMarkup),css:read("controls.css")};
+}
+
+export function writeSDK(out,guest) {
+  mkdirSync(out,{recursive:true});
+  const sdk=[assemble(guest),read("crossing.js"),read("visitor.js")].join("\n");
+  const markup=controls();
+  writeFileSync(resolve(out,"ooga-controls.html"),markup.html);
+  writeFileSync(resolve(out,"ooga-controls.css"),markup.css+"\n"+aimStyles());
+  writeFileSync(resolve(out,"ooga-three-1.mjs"),sdk+
+    "\nexport { createOogaSDK, connectOogaLand, watchOoga, oogaView, adoptOogaView };\n");
+  return sdk;
+}
+
+if (process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
+  const out=fileURLToPath(new URL("../../untracked/player-sdk",import.meta.url));
+  writeSDK(out);
+  console.log(out);
+}

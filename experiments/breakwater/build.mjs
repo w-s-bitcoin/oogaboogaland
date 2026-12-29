@@ -1,5 +1,7 @@
-// Local only. Make one portable page with a pinned copy of Three, two data files and no runtime requests.
-import { assemble, equipmentMarkup, aimMarkup, aimStyles } from "../player-sdk/assemble.mjs";
+// Build the standalone demo, portable player SDK and optional offline ₿IFRÖST host.
+import { writeSDK } from "../player-sdk/build.mjs";
+import { equipmentMarkup, aimMarkup, aimStyles } from "../player-sdk/assemble.mjs";
+import { installLands, readLand } from "../player-sdk/release.mjs";
 import { buildDirectory } from "./directory.mjs";
 import { MANIFEST_BYTES, parseManifest } from "../../worker/src/ooga-manifest.js";
 import { OUTFITS_PATH, OUTFITS_BYTES, parseOutfits } from "../../worker/src/repository-outfits.js";
@@ -69,8 +71,7 @@ writeFileSync(resolve(out, "three.cjs"), member("build/three.cjs"));
 const three = "/* " + member("LICENSE") + " */\nconst THREE = (() => { const exports = {};\n" +
   member("build/three.cjs") + "\nreturn exports; })();";
 // The same isolated adapter can be used by a different Three.js host.
-const sdk = assemble(guest)+"\n"+read("../player-sdk/crossing.js");
-writeFileSync(resolve(out, "ooga-three-1.mjs"), sdk + "\nexport { createOogaSDK, watchOoga, oogaView, adoptOogaView };\n");
+const sdk = writeSDK(out,guest);
 // Bundle the verified coast assets so playing Breakwater needs no network.
 const assets = [], directory = resolve(out, "assets");
 mkdirSync(directory, { recursive: true });
@@ -83,42 +84,44 @@ for (const [file, asset] of Object.entries(JSON.parse(read("coast-assets.json"))
   }
   const bytes = readFileSync(dest);
   if (hash(bytes, "sha256", "hex") !== asset.sha256) throw new Error("Asset checksum mismatch for " + file);
-  assets.push('<script type="application/octet-stream" id="' + file + '">' + bytes.toString("base64") + '</script>');
+  assets.push({name:file,bytes});
 }
 const loader = member("examples/jsm/loaders/HDRLoader.js")
   .replace("import {", "const {").replace("} from 'three';", "} = THREE;").replace("export { HDRLoader };", "return HDRLoader;");
 const water = member("examples/jsm/objects/Water.js")
   .replace("import {", "const {").replace("} from 'three';", "} = THREE;").replace("export { Water };", "return Water;");
-const contents = [three, sdk, read("ooga-three.js"), read("looks.js"),
+const contents = [read("ooga-three.js"), read("looks.js"),
   "const HDRLoader = (() => {" + loader + "})();", "const Water = (() => {" + water + "})();",
   read("breakwater.js"), read("game.js")];
-const style = read("style.css")+"\n"+aimStyles(), script = contents.join("\n;\n").replace(/<\/script/gi, "<\\/script");
-const page = read("index.html")
+const runtime = three+"\n;\n"+sdk, game = contents.join("\n;\n");
+const style = read("style.css")+"\n"+aimStyles(), script = (runtime+"\n;\n"+game).replace(/<\/script/gi, "<\\/script");
+const template = read("index.html");
+const page = template
   .replace("<!-- AIM -->", aimMarkup)
   .replace("<!-- EQUIPMENT -->", equipmentMarkup)
-  .replace("<!-- COAST -->", () => assets.join("\n"))
+  .replace("<!-- COAST -->", () => assets.map(({name,bytes}) =>
+    '<script type="application/octet-stream" id="'+name+'">'+bytes.toString("base64")+'</script>').join("\n"))
   .replace("STYLE_HASH", hash(style)).replace("SCRIPT_HASH", hash(script))
   .replace("/* STYLE */", () => style).replace("/* SCRIPT */", () => script);
 const html=page.replace("PLAYER_DATA",player.toString("base64"))
   .replace("LOOKS_DATA",Buffer.from(JSON.stringify(looks)).toString("base64"))
   .replace("GUEST_DATA",Buffer.from(JSON.stringify(data)).toString("base64"));
 mkdirSync(resolve(out, "play"), { recursive: true });
-const output = resolve(out, "play/index.html");
-writeFileSync(output, html);
-// Keep existing direct links to the same standalone demo working.
-writeFileSync(resolve(out,"play/breakwater.html"), html);
+const play=resolve(out,"play");
+const extra=process.argv.slice(2).filter(p=>p.startsWith("--land="));
+if (process.argv.includes("--bifrost") || extra.length) {
+  // A visit starts empty. Only the host knows which character is coming.
+  const body=template.slice(template.indexOf("<body>")+6,template.indexOf("<script>/* SCRIPT */"))
+    .replace("<!-- COAST -->","").replace("PLAYER_DATA","").replace("GUEST_DATA","").replace("LOOKS_DATA","e30=");
+  const contained="body{contain:layout size;container-type:size;width:100vw;height:100vh}\n"+
+    read("style.css").replace(/@media\s*(?:\(pointer:\s*coarse\),\s*)?/g,"@container ").replaceAll("vw","cqw");
+  const demo={manifest:JSON.parse(read("land.json")),body,style:contained,script:game,assets};
+  const releases=installLands(play,[demo,...extra.map(p=>readLand(p.slice(7)))],runtime);
+  // The fork's default branch does not contain the example.
+  releases[0].sourcePath="/tree/codex/three-land/experiments/breakwater";
+  buildDirectory(out,player,looks,releases);
+  console.log("Installed",releases.map(row=>row.name).join(", "));
+} else writeFileSync(resolve(play,"index.html"),html);
+writeFileSync(resolve(play,"breakwater.html"),html);
 console.log("Player SHA-256", hash(player, "sha256", "hex"));
-console.log(output);
-
-if (process.argv.includes("--bifrost")) {
-  // Connected visits start empty. The frame has no local wardrobe book or second visitor.
-  // Size the embedded HUD against its visible host rectangle even if a sandbox
-  // reports device pixels as its viewport. Standalone pages keep their media rules.
-  const contained = "body{contain:layout size;container-type:size;width:100vw;height:100vh}\n"+
-    read("style.css").replace(/@media\s*(?:\(pointer:\s*coarse\),\s*)?/g,"@container ")
-      .replaceAll("vw","cqw")+"\n"+aimStyles();
-  const visitor=page.replace(hash(style),hash(contained)).replace(style,()=>contained);
-  writeFileSync(resolve(out,"play/visitor.html"),visitor.replace("PLAYER_DATA","")
-    .replace("GUEST_DATA","").replace("LOOKS_DATA","e30="));
-  buildDirectory(out,player,looks);
-}
+console.log(resolve(play,"index.html"));

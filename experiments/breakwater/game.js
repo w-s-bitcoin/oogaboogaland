@@ -1,4 +1,5 @@
-// Single-player loop. The gate is a second local scene, with no world connection or session.
+// Breakwater owns the terrain and bell. The SDK runs the visiting Ooga.
+// Only the standalone #studio route exposes the local fitting room.
 (async () => {
   "use strict";
   const T = THREE, $ = id => document.getElementById(id), canvas = $("view");
@@ -35,8 +36,10 @@
   showcase.add(gatePose);
   const linked = original.length===0;
   let innerWidth=window.innerWidth, innerHeight=window.innerHeight;
-  let channel, parked=false, receipt=0, nextFrame;
+  let nextFrame;
   const incoming = new URLSearchParams(location.hash.slice(1));
+  const studio = !linked && incoming.has("studio");
+  $("avatar").parentElement.hidden=!studio;
   const rules = {pets:true,weapons:"visitor",jetpack:true,abilities:true};
   let rig, sdk, mallet, bananas, lastTime, audio, hintUntil=0, time=0, rungAt=-10, impact=1;
   let preview=false, walkToBell=false, revision=0, updating=false;
@@ -56,7 +59,6 @@
     if (appearance) picker.render(rig);
     $("note").textContent = appearance ? reportLook() : rig.signatureKey==="u" ?
       "Drop your updated look into the land. Files stay local." : originalLabel;
-    if (linked) $("note").textContent="Your look follows OBL. These rules apply only in "+$("title").textContent+".";
     measurePanel();
   }
   $("dress").onclick = ()=>tab(true);
@@ -146,7 +148,7 @@
     bananas.visible = rules.weapons==="visitor";
     land.add(bananas);
     const pet = rig.companion==="python-ground-v1" ? "Slithering python" : sdk.pets[rig.companion];
-    const hat=linked && rig.hat ? sdk.hats.find(item=>item.id===rig.hat.item) : null;
+    const hat=rig.hat ? sdk.hats.find(item=>item.id===rig.hat.item) : null;
     $("summary").textContent = rig.handle + (hat ? " · "+hat.label : "") + (pet ? " · "+pet : "") + (rig.movements ? " · Custom motion" : "");
   }
   function load(bytes,appearance,expectedDigest) {
@@ -219,7 +221,7 @@
     landRules();
     $("hint").hidden = true;
     tab(false);
-    $("gateTitle").textContent = linked ? "Land rules" : returning ? "Back at the gate" : "Choose your Ooga";
+    $("gateTitle").textContent = returning ? "Back at the gate" : "Choose your Ooga";
     $("gate").hidden = false;
     $("island").hidden = true;
     present();
@@ -258,7 +260,7 @@
   canvas.addEventListener("dragover",e=>e.preventDefault());
   canvas.addEventListener("drop",e=>{
     e.preventDefault();
-    if (!linked && !preview && e.dataTransfer.files.length===1) readCharacter(e.dataTransfer.files[0],true);
+    if (studio && !preview && e.dataTransfer.files.length===1) readCharacter(e.dataTransfer.files[0],true);
   });
   async function readCharacter(file,update) {
     const session=rig, sequence=++revision;
@@ -351,12 +353,12 @@
   action.onpointerup = e => { if (e.isPrimary) rig.attack(false); };
   action.onpointercancel = () => rig.cancel();
   action.onclick = e => { if (!e.detail) { begin(); rig.attack(false); } };
-  window.addEventListener("blur",()=>{ walkToBell=false; rig.cancel(); });
+  window.addEventListener("blur",()=>{ walkToBell=false; rig?.cancel(); });
   // Land and file controls remain available when the pilot routes keys to the pet.
   window.addEventListener("keydown",e=>{
-    if (e.repeat || e.defaultPrevented || preview || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (!linked && e.code==="KeyU" && rig.signatureKey!=="u") { updating=true; $("file").click(); }
-    else if (e.code==="Backquote") $("meter").hidden=!$("meter").hidden;
+    if (!rig || e.repeat || e.defaultPrevented || preview || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (studio && e.code==="KeyU" && rig.signatureKey!=="u") { updating=true; $("file").click(); }
+    else if (studio && e.code==="Backquote") $("meter").hidden=!$("meter").hidden;
     else if (e.code==="KeyV") wakeAudio();
   },true);
   const obstacles = [[0,world.bellZ,1.1]];
@@ -372,14 +374,8 @@
     return true;
   }
 
-  function confirmLook() {
-    channel.postMessage({op:"applied",sequence:receipt,fitted:rig.state.fitted,
-      first:rig.pilot.view==="first-person"});
-    receipt=0;
-  }
   let lastBody, driving = false;
   function frame(ms) {
-    if (parked) return;
     nextFrame=requestAnimationFrame(frame);
     if (lastTime && ms-lastTime<15) return;
     const duration=lastTime ? (ms-lastTime)/1000 : 1/60, dt=Math.min(duration,0.07);
@@ -400,10 +396,6 @@
     if (walkToBell && (rig.cave.pet?.drive || rig.pilot.controls.moving() || Math.hypot(position().x,position().z-world.bellZ)<1.5)) walkToBell=false;
     guide.z=Math.abs(position().x)>1.2 ? position().z : world.bellZ;
     rig.step(dt,walkToBell ? guide : null);
-    if (receipt) {
-      landRules();
-      confirmLook();
-    }
     if (lastBody !== rig.cave.traits.baked || driving !== !!rig.cave.pet?.drive) {
       lastBody = rig.cave.traits.baked;
       driving = !!rig.cave.pet?.drive;
@@ -437,87 +429,27 @@
     }
   }
   if (linked) {
-    if (window.parent===window) { $("loading").hidden=false; $("loading").textContent="Open this land through the ₿IFRÖST directory."; return; }
-    $("gateTabs").hidden=$("original").parentElement.hidden=$("import").parentElement.hidden=true;
-    $("return").setAttribute("aria-label","Return to ₿IFRÖST");
-    $("return").querySelector("span").textContent="₿IFRÖST";
-    $("avatar").setAttribute("aria-label","Land rules");
-    $("return").onclick=()=>{
-      if (parked || !rig) return;
-      const view=oogaView(rig.pilot);
-      rig.pause(true);
-      walkToBell=false;
-      parked=true;
-      cancelAnimationFrame(nextFrame);
-      document.exitPointerLock?.();
-      channel.postMessage({op:"return",view});
-    };
-    function enterLand(entry) {
-      resize(entry.width,entry.height);
-      parked=false;
-      start();
-      if (entry.held===1 || entry.held===2) rig.crew.selectWeapon(entry.held,rig.cave);
-      // Bring pending equipment and pet changes up to date before taking control.
-      rig.step(0);
-      if (entry.view) adoptOogaView(rig.pilot,entry.view);
-      lastTime=0;
-      receipt=revision;
-      nextFrame=requestAnimationFrame(frame);
-    }
-    // Serialize async body validation. Keep at most one newer snapshot, carrying
-    // its body forward if a subsequent equipment-only message supersedes it.
-    let applying=false, pending=null;
-    const pair=new MessageChannel();
-    channel=pair.port1;
-    channel.onmessage=async({data:m})=>{
-      if (m?.op==="resize") { resize(m.width,m.height); return; }
-      if (m?.op==="check" && rig && !parked) {
-        if (applying) return;
-        receipt=revision;
-        if (preview) confirmLook();
-        return;
+    connectOogaLand({
+      resize,
+      open(bytes,{appearance,expectedDigest}) {
+        load(bytes,appearance,expectedDigest);
+        return rig;
+      },
+      start() {
+        canvas.focus();
+        nextFrame=requestAnimationFrame(frame);
+      },
+      changed:landRules,
+      dispose() {
+        cancelAnimationFrame(nextFrame);
+        audio?.close();
+        renderer.dispose();
       }
-      if (m?.op==="enter" && parked) { enterLand(m); return; }
-      if (m?.op!=="look") return;
-      const packet=m.packet;
-      if (!Number.isSafeInteger(packet.sequence) || packet.sequence<=revision) return;
-      revision=packet.sequence;
-      if (!packet.bytes && pending?.bytes) {
-        packet.bytes=pending.bytes;
-        packet.digest=pending.digest;
-      }
-      pending=packet;
-      if (applying) return;
-      applying=true;
-      try {
-        while (pending) {
-          const {bytes,digest,sequence,appearance}=pending;
-          pending=null;
-          if (!rig) {
-            load(bytes,appearance,digest);
-            revision=sequence;
-            enterLand(m.entry);
-          } else {
-            const ok=bytes ? await rig.revise(bytes,sequence,digest,appearance) : rig.updateAppearance(appearance,sequence);
-            if (!ok) throw new Error("Invalid publication");
-            receipt=sequence;
-            if (preview && !parked) {
-              rig.step(1/60);
-              landRules();
-              present();
-              confirmLook();
-            }
-          }
-        }
-      } catch { channel.postMessage({op:"failed"}); }
-      finally { applying=false; }
-    };
-    window.parent.postMessage("ooga.preview.1",location.origin,[pair.port2]);
-    window.addEventListener("pagehide",()=>{ cancelAnimationFrame(nextFrame); channel.close(); rig?.dispose(); },{once:true});
+    });
     return;
   }
   load(original);
   fit();
-  if (incoming.has("gate")) leave(false);
+  if (studio) leave(false);
   nextFrame=requestAnimationFrame(frame);
 })();

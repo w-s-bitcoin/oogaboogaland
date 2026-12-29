@@ -1714,6 +1714,24 @@
       if (on) petNote.lastElementChild.textContent = petView.mounted ? "Dismount" : "Return to Ooga";
       BL.hud.placeMic();
     };
+    // A crossing and the P key share the same mount, landing and camera checks.
+    const beginPet = (solo) => {
+      if (!active || !petView || petView.active || !player()?.pet || player().petAway) return;
+      const ride = !solo && !firstOnly && !ctx.combatOnly?.() && BL.petControl.rideable(player().pet);
+      if (player().hop) captureControl(controlTransition);
+      if (!crew.sleeping && petView.start(player(), !closeWanted, ride)) {
+        if (petCamera() && petView.third) petOrbitFromView();
+        petFingerA.id = petFingerB.id = -1; petPinchDist = 0;
+        if (!ride && !player().pet.solo.flight) controls.reset();
+        releaseTriggerButton(); handoff.cancel(); restoreHead();
+        crew.stopBurst(player()); crew.releaseSwing(player(), true);
+        crew.steer(0, 0);
+        if (player().hop) handoff.begin(controlTransition);
+        else if (!ride) crew.thrust(false);
+        crew.holdRocketJump(false);
+        hud.toast(ride ? "Riding pet · Space jumps or jets · P to get off" : player().pet.solo.flight ? "Flying pet · Hold Space to climb · P to return" : "Driving pet · Space jumps · P to return");
+      } else hud.toast(ride ? "Move beside your pet with room above · Shift+P to drive alone" : "Stand on the ground beside your pet first");
+    };
     const aimKey = (e) => {
       if (externalControl || menuOpen || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "Tab") {
@@ -1732,20 +1750,7 @@
         e.preventDefault(); e.stopImmediatePropagation();
         if (e.repeat) return;
         if (petView.active) { leavePet(); return; }
-        const ride = !e.shiftKey && !firstOnly && !ctx.combatOnly?.() && BL.petControl.rideable(player().pet);
-        if (player().hop) captureControl(controlTransition);
-        if (!crew.sleeping && petView.start(player(), !closeWanted, ride)) {
-          if (petCamera() && petView.third) petOrbitFromView();
-          petFingerA.id = petFingerB.id = -1; petPinchDist = 0;
-          if (!ride && !player().pet.solo.flight) controls.reset();
-          releaseTriggerButton(); handoff.cancel(); restoreHead();
-          crew.stopBurst(player()); crew.releaseSwing(player(), true);
-          crew.steer(0, 0);
-          if (player().hop) handoff.begin(controlTransition);
-          else if (!ride) crew.thrust(false);
-          crew.holdRocketJump(false);
-          hud.toast(ride ? "Riding pet · Space jumps or jets · P to get off" : player().pet.solo.flight ? "Flying pet · Hold Space to climb · P to return" : "Driving pet · Space jumps · P to return");
-        } else hud.toast(ride ? "Move beside your pet with room above · Shift+P to drive alone" : "Stand on the ground beside your pet first");
+        beginPet(e.shiftKey);
         return;
       }
       if (petView?.active) {
@@ -4494,7 +4499,7 @@
       get shoulderEntryMix() { return aimMix; },
       // The view being kept: "first-person", "shoulder", "birds-eye", "orbit", or "detached" with nobody driven.
       get view() { return viewMode(); },
-      bind, setActive, setButtonsHeld, refreshCombat, viewState, adopt, readInput, update, syncHeadVisibility, setViewFrame, onSettle, judgeHead, turnToward, goPreset, look, turnLook, endLook, get looking() { return looking(); }, resetCamera, freeCursor, navigate, travelRefusal, travel, transformView, tiltView, framePoint, releaseFrame, enterClose, exitClose, possess, release, escape, action, modeAction, weaponAction, weaponMode, showAct, suspend, resume, dispose, get player() {
+      beginPet, bind, setActive, setButtonsHeld, refreshCombat, viewState, adopt, readInput, update, syncHeadVisibility, setViewFrame, onSettle, judgeHead, turnToward, goPreset, look, turnLook, endLook, get looking() { return looking(); }, resetCamera, freeCursor, navigate, travelRefusal, travel, transformView, tiltView, framePoint, releaseFrame, enterClose, exitClose, possess, release, escape, action, modeAction, weaponAction, weaponMode, showAct, suspend, resume, dispose, get player() {
       return player();
     }, get assistedTarget() {
       if (birdsEye() && assistedTargetActive) return assistedTargetHit;

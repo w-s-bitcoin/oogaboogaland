@@ -1186,6 +1186,7 @@
   const overlay = (dt) => fx.drawOverlay(dt, drawExtra);
 
   const leave = () => {
+    BL.landHost?.close();
     gateWalk?.reset(); gateWalk = null;
     stopPictures();
     // Left by Back or Forward rather than by a way out of its own, the chamber hands the Ooga on, so the next scene
@@ -1265,12 +1266,15 @@
     for (const w of BL.bifrostModels.WINDOWS) if (w.kind === "travel" && BL.scenes[w.scene]) {
       worlds.push({ id: `world-${w.id}`, label: w.name, kind: "Through its window", about: `Walk through the ${w.name} window in the chamber.`, walk: true });
     }
+    // Only a build with an installed host can offer a connected visit. Plain links never receive a player.
+    const connected = BL.landHost?.entries(pilot) || [];
     for (const row of BL.caveDirectory.registry.entries) {
+      if (BL.landHost?.replaces(row.id)) continue;
       const host = new URL(row.url).hostname, open = row.status === "open";
       sites.push({ id: row.id, label: row.name, kind: open ? `${host} ↗` : row.status === "retired" ? "Retired" : "Unavailable",
         about: [row.description, open ? SITE_NOTE : row.status === "retired" ? "Retired." : "Unavailable right now."].join(" "),
         href: open ? row.url : "", repo: row.repository });
     }
-    return [{ title: "Other lands", entries: worlds }, { title: "Independent sites", entries: sites }].filter((group) => group.entries.length);
+    return [{ title: "Other lands", entries: worlds }, { title: "Independent lands", entries: connected }, { title: "Independent sites", entries: sites }].filter((group) => group.entries.length);
   };
 })();

@@ -997,7 +997,8 @@
         if (!land) { selected.kind = ""; card.hidden = true; return; }
         cardKicker.textContent = land.kind || "";
         cardTitle.textContent = land.label; cardText.textContent = land.about || "";
-        cardA.hidden = !land.href; cardA.textContent = `Visit ${land.label} ↗`; cardB.hidden = true;
+        cardA.hidden = !land.href && !land.visit; cardB.hidden = true;
+        cardA.textContent = land.visit ? `Visit ${land.label}` : `Visit ${land.label} ↗`;
         if (land.repo) { cardSource.hidden = false; cardSource.href = `https://github.com/${land.repo}`; }
       } else if (kind === "pin") {
         cardTitle.textContent = "Your marker";
@@ -1093,6 +1094,7 @@
         else cardText.textContent = "There is no way to guide you there from here.";
       } else if (kind === "land") {
         const land = landInfo.get(selected.id);
+        if (land?.visit) { closeFull(true); land.visit(); return; }
         // Same tab, through a link that sends no referrer and no opener, as an independent site's always went
         // (docs/cave-connections.md): the land gets its registered address and nothing of this page.
         if (land?.href) {

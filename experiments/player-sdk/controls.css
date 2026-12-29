@@ -1,0 +1,11 @@
+#joy-move,#jump,#pet-note { position:fixed; color:#fff; background:#102535d9; border:1px solid #fff6; border-radius:32px; touch-action:none; }
+#jump,#pet-note { min-height:46px; padding:0 18px; font:600 15px system-ui,sans-serif; }
+#joy-move,#jump { display:none; bottom:max(32px,env(safe-area-inset-bottom)); }
+#jump { right:22px; }
+#pet-note { left:50%; transform:translateX(-50%); top:16%; }
+#pet-note[hidden] { display:none; }
+#joy-move { left:22px; width:104px; height:104px; border-radius:50%; }
+#joy-move > div { position:absolute; inset:28px; background:#fffc; border-radius:50%; }
+@media (pointer:coarse),(max-width:800px) {
+  #joy-move,#jump { display:block; }
+}

@@ -986,6 +986,7 @@
   };
   const frame = (now) => {
     raf = window.requestAnimationFrame(frame);
+    if (BL.landHost?.away) { lastTime = lastRender = now; return; }
     const cap = frameCap();
     if (!frameDue(now, frameInterval(cap))) return;
     const delivered = now - lastRender;

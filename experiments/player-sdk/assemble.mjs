@@ -13,20 +13,6 @@ export const modules = [
   "gamepad", "controls", "cursor", "pet-presence", "pet-control", "pilot", "zone-map", "reptile-gait", "python-pet", "apple-legs", "bitcoin-smoke", "character-aura", "character-power", "crew"
 ];
 export const source = name => read("../../src/js/" + name + ".js");
-// Give both ends of the offline crossing the same pet action the pilot runs on P.
-// Keep all the native checks for landing space, mounts and an available companion.
-export function crossingPilot() {
-  const pilot=source("pilot");
-  const start=section(pilot,"        const ride = !e.shiftKey && !firstOnly","        return;\n      }\n      if (petView?.active)");
-  const anchor="    const aimKey = (e) => {";
-  if (!pilot.includes(anchor) || !pilot.includes("bind, setActive, setButtonsHeld")) throw new Error("Review pet handoff");
-  return pilot.replace(start,"        beginPet(e.shiftKey);\n")
-    .replace(anchor, `    const beginPet = solo => {
-      if (!active || !petView || petView.active || !player()?.pet || player().petAway) return;
-${start.replace("!e.shiftKey","!solo")}    };
-${anchor}`)
-    .replace("bind, setActive, setButtonsHeld","beginPet, bind, setActive, setButtonsHeld");
-}
 // Reuse the HUD's actual equipment widgets and input handling without mounting the island panels.
 // These classic scripts don't export the individual closures yet. Reject missing or ambiguous boundaries.
 function section(text, start, end) {
@@ -105,7 +91,7 @@ export function assemble(guest) {
   });
   return [
     "function createOogaSDK(THREE, host) {", '"use strict"; host ||= globalThis;',
-    read("host.js"), ...modules.map(name => name==="pilot" ? crossingPilot() : source(name).replaceAll("globalThis.BL","window.BL")),
+    read("host.js"), ...modules.map(name => source(name).replaceAll("globalThis.BL","window.BL")),
     builders(guest), particles(), ...settings, equipmentSource(),
     section(source("character-live"),"  const revision = (own, data, digest) => {","  // The registry back"),
     read("appearance.js"), outfits(), read("player.js"), read("three.js"), "return sdk;","}"

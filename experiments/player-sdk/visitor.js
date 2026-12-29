@@ -1,0 +1,71 @@
+// A land supplies its world, canvas and draw loop. The SDK owns the visit protocol.
+// A fresh sandbox receives one visitor and is destroyed on return.
+function connectOogaLand({open, resize, start, changed, dispose}, host=window) {
+  if (host.parent===host || host.origin!=="null") throw new Error("Open this land through ₿IFRÖST");
+  const {port1:port,port2}=new MessageChannel();
+  let rig, revision=0, pending=null, applying=false, closed=false;
+  function close() {
+    if (closed) return;
+    closed=true;
+    pending=null;
+    port.close();
+    host.removeEventListener("pagehide",close);
+    try { dispose?.(); } finally { rig?.dispose(); }
+  }
+  function leave() {
+    if (closed) return;
+    port.postMessage({op:"return",view:rig && oogaView(rig.pilot)});
+    close();
+  }
+  function size(m) {
+    if (![m.width,m.height].every(n=>Number.isInteger(n) && n>0 && n<=16384)) throw new Error("Invalid viewport");
+    resize(m.width,m.height);
+  }
+  port.onmessage=async({data:m})=>{
+    if (closed) return;
+    try {
+      if (m?.op==="leave") { leave(); return; }
+      if (m?.op==="resize") { size(m); return; }
+      if (m?.op!=="look") return;
+      const packet=m.packet;
+      if (!Number.isSafeInteger(packet.sequence) || packet.sequence<=revision) return;
+      revision=packet.sequence;
+      // Bound the queue while a body is being verified. A later outfit-only
+      // snapshot still needs the most recent pending body.
+      if (!packet.bytes && pending?.bytes) {
+        packet.bytes=pending.bytes;
+        packet.digest=pending.digest;
+      }
+      pending=packet;
+      if (applying) return;
+      applying=true;
+      while (pending && !closed) {
+        const {bytes,digest,sequence,appearance}=pending;
+        pending=null;
+        if (!rig) {
+          const entry=m.entry;
+          size(entry);
+          rig=open(bytes,{appearance,expectedDigest:digest});
+          if (entry.held===1 || entry.held===2) rig.crew.selectWeapon(entry.held,rig.cave);
+          rig.step(0);
+          adoptOogaView(rig.pilot,entry.view);
+          start(rig);
+        } else {
+          const ok=bytes ? await rig.revise(bytes,sequence,digest,appearance) : rig.updateAppearance(appearance,sequence);
+          if (closed) return;
+          if (!ok) throw new Error("Invalid publication");
+          rig.step(0);
+          changed?.(rig);
+        }
+        port.postMessage({op:"applied",sequence});
+      }
+      applying=false;
+    } catch {
+      if (!closed) port.postMessage({op:"failed"});
+      close();
+    }
+  };
+  host.addEventListener("pagehide",close,{once:true});
+  host.parent.postMessage("ooga.land.1",host.location.origin,[port2]);
+  return {leave};
+}

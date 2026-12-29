@@ -1,4 +1,5 @@
 // Local only. Make one portable page with a pinned copy of Three, two data files and no runtime requests.
+import { assemble } from "../player-sdk/assemble.mjs";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -8,7 +9,9 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, "../..");
 const out = resolve(root, "untracked/tidemark");
 mkdirSync(out, { recursive: true });
-const path = process.argv[2] || resolve(root, "src/characters-baked/w-s-bitcoin.json");
+// A lightweight rebuild must never remove L from a previously installed two-land preview.
+const coast = process.argv.includes("--coast") || existsSync(resolve(out,"play/breakwater.html"));
+const path = process.argv.slice(2).find(p => p !== "--coast") || resolve(root, "src/characters-baked/w-s-bitcoin.json");
 const hash = (data, algorithm = "sha256", encoding = "base64") => createHash(algorithm).update(data).digest(encoding);
 const read = file => readFileSync(resolve(here, file), "utf8");
 
@@ -27,7 +30,7 @@ for (const character of [data, JSON.parse(player)]) {
   if (reason) throw new Error(reason);
 }
 
-// Extract only the two verified members. No npm install or third-party lifecycle scripts.
+// Extract selected files from the verified archive. No npm install or third-party lifecycle scripts.
 const version = "0.180.0", archive = resolve(out, "three-" + version + ".tgz");
 if (!existsSync(archive)) execFileSync("npm", ["pack", "three@" + version, "--ignore-scripts", "--silent"], { cwd: out });
 const pkg = readFileSync(archive);
@@ -41,19 +44,35 @@ writeFileSync(resolve(out, "three.cjs"), member("build/three.cjs"));
 const three = "/* " + member("LICENSE") + " */\nconst THREE = (() => { const exports = {};\n" +
   member("build/three.cjs") + "\nreturn exports; })();";
 // The same isolated adapter can be used by a different Three.js host.
-const shared = ["math", "scene", "models", "character-baked", "python-pet"]
-  .map(file => read("../../src/js/" + file + ".js")).join("\n;\n");
-const sdk = `function createOogaSDK(THREE) {
-  "use strict";
-  const window = { BL: {} }, BL = window.BL;
-  ${shared}
-  ${read("ooga-three.js")}
-  return OogaThree;
-}`;
+const sdk = assemble();
 writeFileSync(resolve(out, "ooga-three-1.mjs"), sdk + "\nexport { createOogaSDK };\n");
-const contents = [three, sdk, "const OogaThree = createOogaSDK(THREE);", read("island.js"), read("game.js")];
+const contents = [three, sdk, read("ooga-three.js"), read("island.js"), read("game.js")];
+const assets = [];
+if (coast) {
+  // The experimental high-detail edition is opt-in. Nothing is fetched while playing.
+  const directory = resolve(out, "assets");
+  mkdirSync(directory, { recursive: true });
+  for (const [file, asset] of Object.entries(JSON.parse(read("coast-assets.json")))) {
+    const dest = resolve(directory, file);
+    if (!existsSync(dest)) {
+      if (new URL(asset.url).origin !== "https://dl.polyhaven.org") throw new Error(asset.url);
+      execFileSync("curl", ["-fsS", "--retry", "2", "--max-time", "120", "-A",
+        "Tidemark-OBL-local-prototype/1.0 (https://github.com/w-s-bitcoin/oogaboogaland)", asset.url, "-o", dest]);
+    }
+    const bytes = readFileSync(dest);
+    if (hash(bytes, "sha256", "hex") !== asset.sha256) throw new Error("Asset checksum mismatch for " + file);
+    assets.push('<script type="application/octet-stream" id="' + file + '">' + bytes.toString("base64") + '</script>');
+  }
+  const loader = member("examples/jsm/loaders/HDRLoader.js")
+    .replace("import {", "const {").replace("} from 'three';", "} = THREE;").replace("export { HDRLoader };", "return HDRLoader;");
+  const water = member("examples/jsm/objects/Water.js")
+    .replace("import {", "const {").replace("} from 'three';", "} = THREE;").replace("export { Water };", "return Water;");
+  contents.splice(-1, 0, "const HDRLoader = (() => {" + loader + "})();",
+    "const Water = (() => {" + water + "})();", read("breakwater.js"));
+}
 const style = read("style.css"), script = contents.join("\n;\n").replace(/<\/script/gi, "<\\/script");
 const html = read("index.html")
+  .replace("<!-- COAST -->", () => assets.join("\n"))
   .replace("STYLE_HASH", hash(style)).replace("SCRIPT_HASH", hash(script))
   .replace("PLAYER_DATA", player.toString("base64"))
   .replace("GUEST_DATA", Buffer.from(JSON.stringify(data)).toString("base64"))
@@ -61,5 +80,6 @@ const html = read("index.html")
 mkdirSync(resolve(out, "play"), { recursive: true });
 const output = resolve(out, "play/index.html");
 writeFileSync(output, html);
+if (coast) writeFileSync(resolve(out,"play/breakwater.html"), html);
 console.log("Player SHA-256", hash(player, "sha256", "hex"));
 console.log(output);

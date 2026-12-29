@@ -1,5 +1,5 @@
 // Single-player loop. The gate is a second local scene, with no world connection or session.
-(() => {
+(async () => {
   "use strict";
   const T = THREE, $ = id => document.getElementById(id), canvas = $("view");
   const context = canvas.getContext("webgl2", { antialias: true, alpha: false });
@@ -7,7 +7,16 @@
   const renderer = new T.WebGLRenderer({ canvas, context, antialias: true });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFSoftShadowMap;
-  const land = new T.Scene(), world = makeIsland(land), camera = new T.PerspectiveCamera(46,1,0.045,160);
+  const classic = new T.Scene(), island = makeIsland(classic), camera = new T.PerspectiveCamera(46,1,0.045,160);
+  let land = classic, world = island, coast, sea, elapsed = 0, frames = 0;
+  if (typeof makeBreakwater !== "undefined") {
+    $("loading").hidden = false;
+    coast = new T.Scene();
+    sea = await makeBreakwater(coast);
+    $("loading").hidden = true;
+    $("quality").hidden = false;
+    $("landKey").hidden = false;
+  }
   const gate = new T.Scene(), showcase = new T.Group();
   gate.background = new T.Color(0x122b3d);
   gate.add(showcase, new T.HemisphereLight(0xfff7e8,0xffd0bc,1.75));
@@ -23,103 +32,185 @@
   const plinth = new T.Mesh(new T.CylinderGeometry(1.67,1.8,0.24,48),new T.MeshLambertMaterial({ color:0x235365 }));
   plinth.position.set(0.12,-0.125,0);
   showcase.add(plinth);
-  const player = new T.Group(), pressed = new Set();
   const original = Uint8Array.from(atob($("playerData").textContent), c => c.charCodeAt(0));
   const guest = Uint8Array.from(atob($("guestData").textContent), c => c.charCodeAt(0));
-  let rig, preview = false, holding = true, walkToBell = false, ringing = false;
-  let say = "", lastTime, time = 0, yaw = 0, pitch = 0.168, distance = 5.7, facing = -0.23;
-  let joyX = 0, joyY = 0, joyId = null, lookId = null, lookX, lookY;
-  let charging = false, strength = 0, impact = 1, swingAt = -10, rungAt = -20, audio;
-  const clamp = (v,lo,hi) => Math.max(lo,Math.min(hi,v));
+
+  const gatePose = new T.Group();
+  showcase.add(gatePose);
+  const incoming = new URLSearchParams(location.hash.slice(1));
+  const preferences = new Map();
+  for (const destination of [island,sea]) if (destination) {
+    preferences.set(destination,{pets:true,weapons:"visitor"});
+  }
+  let rig, sdk, mallet, lastTime, audio, hintUntil=0, time=0, rungAt=-10, impact=1;
+  let preview=false, walkToBell=false, revision=0, updating=false;
+  const guide = {x:0,z:island.bellZ};
+  const action = $("action"), originalLabel = "Press U in the land to update your look. Files stay local.";
+  const position = () => rig.cave.root.position;
+  function hint(text) {
+    $("hint").textContent = text;
+    $("hint").hidden = false;
+    hintUntil = time + 2;
+  }
   function fit() {
     renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));
     renderer.setSize(innerWidth,innerHeight,false);
     camera.aspect = innerWidth/innerHeight;
-    camera.fov = camera.aspect<0.8 ? 57 : 46;
+    if (preview) { camera.fov = camera.aspect<0.8 ? 57 : 46; camera.near = 0.045; }
     camera.updateProjectionMatrix();
+    rig?.resize(innerWidth,innerHeight);
   }
-  fit();
   window.addEventListener("resize",fit);
-  function start() {
-    land.add(player);
-    player.position.set(0,0.075,5.45);
-    yaw = 0; pitch = 0.168; facing = -0.23; distance = 5.7;
-    player.rotation.y = facing;
-    if (rig.pet) {
-      land.add(rig.pet);
-      rig.pet.position.set(1.34,0.075,5.26);
-      rig.pet.rotation.y = -0.46;
-    }
-    $("gate").hidden = true;
-    $("island").hidden = false;
-    preview = false;
-    canvas.focus();
+  function rulesForLand() {
+    const rules = preferences.get(world);
+    return {pets:rules.pets,weapons:rules.weapons,primary:rules.weapons==="local" ? mallet : null};
   }
-  function choose(bytes) {
-    let next, note = "Appearance only. Your file stays on this device.";
-    try { next = OogaThree.create(bytes); }
-    catch {
-      next = OogaThree.create(guest);
-      bytes = guest;
-      note = "Invalid or unsupported Ooga. Using the local guest instead.";
-    }
+  function landRules() {
+    const rules = rulesForLand();
+    rig.enter(rules);
+    $("pets").checked = rules.pets;
+    $("weapon").value = rules.weapons;
+    $("carry").hidden = rules.weapons==="none";
+    $("summary").textContent = rig.handle + " · " + rig.version + (rig.companion==="python-ground-v1" ? " · Slithering python" : "");
+  }
+  function load(bytes) {
+    const previousView=rig?.pilot.viewState();
     rig?.dispose();
-    rig = next;
-    player.add(rig.actor);
+    sdk = createOogaSDK(T);
+    mallet = bellMallet(sdk);
+    rig = sdk.open(bytes,{
+      rules:rulesForLand(),
+      canvas, jump:$("jump"), width:innerWidth, height:innerHeight, hint,
+      spawn:{x:0,z:5.45}, groundAt:()=>0.067, walkable:(_x,_z,x,z)=>walkable(x,z),
+      onStrike:power=>{ if (nearBell()) ringBell(power); }
+    });
+    revision = 0;
+    landRules();
     $("name").textContent = rig.handle;
-    $("summary").textContent = rig.handle + "  ·  " + rig.version + (rig.capabilities.companion === "python-ground-v1" ? "  ·  Slithering python" : "  ·  Three.js");
     $("original").setAttribute("aria-pressed",bytes===original);
     $("guest").setAttribute("aria-pressed",bytes===guest);
-    $("note").textContent = note;
-    if (preview) displayRig();
+    $("note").textContent = originalLabel;
+    land.add(rig.pose);
+    rig.step(1/60);
+    if (previousView) rig.pilot.adopt(previousView,false);
+    else if (incoming.get("view")==="first-person") rig.pilot.enterClose();
+    if (preview) present();
   }
-  function displayRig() {
-    showcase.add(player);
-    player.position.set(rig.pet ? -0.33 : 0,0,0);
-    player.rotation.y = 0.18;
-    if (rig.pet) {
-      showcase.add(rig.pet);
-      rig.pet.position.set(1.21,0,0.13);
-      rig.pet.rotation.y = -0.63;
+  function switchLand() {
+    if (!sea) { hint("Breakwater needs the two-land build (--coast)."); return; }
+    if (preview) return;
+    const detailed = land===classic;
+    land = detailed ? coast : classic;
+    world = detailed ? sea : island;
+    const title = detailed ? "Breakwater" : "Tidemark";
+    $("title").textContent = title;
+    $("entry").textContent = "Enter " + title;
+    document.title = title + " · Independent land";
+    canvas.setAttribute("aria-label",title + ". Use WASD or arrow keys to move. Drag to look around.");
+    $("quality").title = "Visit " + (detailed ? "Tidemark" : "Breakwater") + " (L)";
+    if (rig) {
+      rig.cancel();
+      if (!walkable(position().x,position().z)) rig.crew.relocatePlayer({x:0,y:0.067,z:5.45},rig.cave.root.rotation.y);
+      land.add(rig.pose);
+      landRules();
     }
+    walkToBell = false;
+    elapsed = frames = 0;
+    rungAt = -10;
+    $("hint").hidden = true;
+    $("note").textContent = originalLabel;
+  }
+  function present() {
+    rig.pause(true);
+    gatePose.add(rig.pose);
+    const p=position();
+    rig.pose.position.set(-p.x,rig.cave.baseY-p.y,-p.z);
+    gatePose.rotation.y = -rig.cave.root.rotation.y+0.18;
+    gatePose.scale.setScalar(Math.min(1.55,1.85/rig.cave.headOffset));
+    gatePose.position.x = rig.companion==="none" ? 0 : -0.32;
+    fit();
   }
   function leave(returning) {
-    clearControls();
     preview = true;
+    walkToBell = false;
+    landRules();
     $("gateTitle").textContent = returning ? "Back at the gate" : "Choose your Ooga";
     $("gate").hidden = false;
     $("island").hidden = true;
-    displayRig();
+    present();
     $("enter").focus({preventScroll:true});
   }
+  function start() {
+    preview = false;
+    $("gate").hidden = true;
+    $("island").hidden = false;
+    rig.pose.position.set(0,0,0);
+    land.add(rig.pose);
+    rig.pause(false);
+    fit();
+    canvas.focus();
+  }
+  $("quality").onclick = switchLand;
   $("return").onclick = () => leave(true);
   $("avatar").onclick = () => leave(false);
   $("enter").onclick = start;
-  $("original").onclick = () => choose(original);
-  $("guest").onclick = () => choose(guest);
-  $("import").onclick = () => $("file").click();
-  $("file").onchange = async event => {
-    const file = event.target.files[0];
-    if (!file) return;
-    event.target.value = "";
-    let bytes;
-    try { if (file.size <= OogaThree.maxBytes) bytes = await file.arrayBuffer(); }
-    catch { bytes = null; }
-    if (preview) choose(bytes || new Uint8Array());
+  $("original").onclick = () => load(original);
+  $("guest").onclick = () => load(guest);
+  $("import").onclick = () => { updating=false; $("file").click(); };
+  $("revise").onclick = () => { updating=true; $("file").click(); };
+  $("file").onchange = e => {
+    const file=e.target.files[0];
+    e.target.value="";
+    if (file) readCharacter(file,updating);
   };
-  function carry() {
-    holding = !holding;
-    $("carry").setAttribute("aria-pressed",holding);
+  // A file dropped while moving stands in for a publication arriving mid-visit.
+  canvas.addEventListener("dragover",e=>e.preventDefault());
+  canvas.addEventListener("drop",e=>{
+    e.preventDefault();
+    if (!preview && e.dataTransfer.files.length===1) readCharacter(e.dataTransfer.files[0],true);
+  });
+  async function readCharacter(file,update) {
+    const session=rig, sequence=++revision;
+    let bytes;
+    try { if (file.size<=sdk.maxBytes) bytes=await file.arrayBuffer(); } catch { bytes=null; }
+    if (session!==rig || sequence!==revision) return;
+    if (update) {
+      const applied=await rig.revise(bytes,sequence);
+      if (session!==rig || sequence!==revision) return;
+      const message=applied ? "Updated "+rig.handle+" in place." : "Choose a valid update for "+rig.handle+". Your last look is still active.";
+      if (!preview) { hint(message); return; }
+      if (applied) {
+        rig.step(1/60);
+        landRules();
+        present();
+      }
+      $("note").textContent=message;
+    } else if (preview) {
+      try { sdk.inspect(bytes); }
+      catch {
+        $("note").textContent="Invalid or unsupported Ooga. Your current visitor is unchanged.";
+        return;
+      }
+      load(bytes);
+    }
   }
-  function portrait() {
-    facing = yaw - 0.21;
-    walkToBell = false;
-    distance = distance<4.5 ? 5.7 : 4.2;
-    pitch = 0.14;
-  }
-  $("carry").onclick = carry;
-  $("camera").onclick = portrait;
-  function bellDistance() { return Math.hypot(player.position.x,player.position.z-world.bellZ); }
+  $("pets").onchange = $("weapon").onchange = () => {
+    const rules=preferences.get(world);
+    rules.pets=$("pets").checked;
+    rules.weapons=$("weapon").value;
+    landRules();
+    rig.step(1/60);
+    present();
+    $("note").textContent="These rules apply only in "+$("title").textContent+".";
+  };
+  $("perspective").onclick = () => {
+    if (rig.pilot.closeWanted) rig.pilot.exitClose();
+    else rig.pilot.enterClose();
+    canvas.focus();
+  };
+  $("camera").onclick = () => { rig.pilot.resetCamera(); canvas.focus(); };
+  $("carry").onclick = () => { rig.pilot.weaponMode(1); canvas.focus(); };
+  function nearBell() { return Math.hypot(position().x,position().z-world.bellZ)<2.35; }
   function wakeAudio() {
     if (!window.AudioContext) return;
     audio ||= new AudioContext();
@@ -138,100 +229,52 @@
       osc.start(now); osc.stop(now+4);
     }
   }
+
+  function ringBell(power) {
+    impact = 0.44+0.56*power;
+    rungAt=time;
+    ring();
+  }
   function begin() {
-    if (preview || charging || time-swingAt<0.48) return;
     wakeAudio();
-    charging = true;
-    strength = 0;
-    if (!holding) carry();
-  }
-  function release() {
-    if (!charging) return;
-    charging = false;
-    impact = 0.44 + 0.56*strength;
-    swingAt = time;
-    if (bellDistance()<2.35) {
-      facing = Math.atan2(-player.position.x,world.bellZ-player.position.z);
-      ringing = true;
+    if (!nearBell()) walkToBell = !walkToBell;
+    else if (preferences.get(world).weapons==="none") ringBell(0.6);
+    else {
+      if (!rig.cave.weapon.primaryEquipped) rig.pilot.weaponMode(1);
+      rig.attack(true);
     }
-    strength = 0;
-    $("bar").style.transform = "scaleX(0)";
   }
-  function clearControls() {
-    pressed.clear();
-    joyX = joyY = strength = 0;
-    lookId = joyId = null;
-    walkToBell = charging = ringing = false;
-    $("stick").style.transform = "none";
-    $("bar").style.transform = "scaleX(0)";
-  }
-  window.addEventListener("blur",clearControls);
-  document.addEventListener("visibilitychange",clearControls);
-  window.addEventListener("keydown",e => {
-    if (e.altKey || e.ctrlKey || e.metaKey || preview) return;
-    const k = e.code;
-    if (k === "Space" && e.target.tagName === "BUTTON" && e.target.matches(":focus-visible")) return;
-    if (k === "Space" || k.startsWith("Arrow")) e.preventDefault();
-    if (e.repeat) return;
-    pressed.add(k);
-    if (k === "Escape") leave(true);
-    if (k === "KeyV") portrait();
-    if (k === "KeyF") carry();
-    if (k === "Space") begin();
-  });
-  window.addEventListener("keyup",e => {
-    pressed.delete(e.code);
-    if (e.code === "Space") release();
-  });
-  const action = $("action");
   action.onpointerdown = e => {
-    if (e.button!==0) return;
+    if (e.button!==0 || !e.isPrimary) return;
     e.preventDefault();
     action.setPointerCapture(e.pointerId);
-    if (bellDistance()>=2.35) walkToBell = !walkToBell;
-    else begin();
+    begin();
   };
-  action.onpointerup = release;
-  action.onpointercancel = clearControls;
-  action.onclick = e => {
-    if (e.detail) return;
-    if (bellDistance()>=2.35) walkToBell = !walkToBell;
-    else { begin(); release(); }
-  };
-  canvas.onpointerdown = e => {
-    if (e.button!==0 || preview || lookId!==null) return;
-    lookId = e.pointerId;
-    lookX = e.clientX; lookY = e.clientY;
-    canvas.setPointerCapture(lookId);
-  };
-  canvas.onpointermove = e => {
-    if (lookId!==e.pointerId) return;
-    yaw -= (e.clientX-lookX)*0.006;
-    pitch = clamp(pitch+(e.clientY-lookY)*0.005,0.035,1.08);
-    lookX = e.clientX; lookY = e.clientY;
-  };
-  canvas.onlostpointercapture = () => { lookId = null; };
-  canvas.onwheel = e => { distance = clamp(distance+e.deltaY*0.005,2.9,8.8); };
-  const joystick = $("joystick");
-  joystick.onpointerdown = e => {
-    if (joyId!==null) return;
-    joyId = e.pointerId;
-    joystick.setPointerCapture(joyId);
-    joystick.onpointermove(e);
-  };
-  joystick.onpointermove = e => {
-    if (joyId!==e.pointerId) return;
-    const box = joystick.getBoundingClientRect();
-    const x = e.clientX-box.left-box.width/2, y = e.clientY-box.top-box.height/2, range = Math.max(36, Math.hypot(x,y));
-    joyX = x/range; joyY = y/range;
-    $("stick").style.transform = "translate("+joyX*31+"px,"+joyY*31+"px)";
-  };
-  joystick.onlostpointercapture = () => { joyId = null; joyX = joyY = 0; $("stick").style.transform = "none"; };
+  action.onpointerup = e => { if (e.isPrimary) rig.attack(false); };
+  action.onpointercancel = () => rig.cancel();
+  action.onclick = e => { if (!e.detail) { begin(); rig.attack(false); } };
+  window.addEventListener("blur",()=>{ walkToBell=false; rig.cancel(); });
+  // Land and file controls remain available when the pilot routes keys to the pet.
+  window.addEventListener("keydown",e=>{
+    if (e.repeat || e.defaultPrevented || preview || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.code==="KeyL" || e.key.toLowerCase()==="l") switchLand();
+    else if (e.code==="KeyU") { updating=true; $("file").click(); }
+  },true);
+  window.addEventListener("keydown",e=>{
+    if (e.repeat || e.defaultPrevented || preview || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.code==="Backquote") $("meter").hidden=!$("meter").hidden;
+    else if (e.code==="Escape") leave(true);
+    else {
+      if (e.code==="KeyV") wakeAudio();
+      if (rig.shortcut(e)) e.preventDefault();
+    }
+  });
   const obstacles = [[0,world.bellZ,1.1],[-4.31,-0.91,0.84],[4.7,-3.8,0.8],[-3.9,-5.72,0.8],[4.52,0.7,0.64],[5.22,-0.65,0.65]];
   for (const side of [-1,1]) {
     obstacles.push([side*1.72,world.bellZ,0.75],[side*1.98,-2.45,0.63],[side*1.98,1.12,0.63]);
   }
   function walkable(x,z) {
+    if (land === coast && !sea.onDeck(x,z)) return false;
     if (!(Math.hypot(x,z+2)<5.67 || Math.abs(x)<1.68 && z>=2.8 && z<8.6)) return false;
     for (let i=0;i<obstacles.length;i++) {
       const o = obstacles[i];
@@ -239,85 +282,58 @@
     }
     return true;
   }
-  const down = (a,b) => +(pressed.has(a) || pressed.has(b));
-  function move(dt) {
-    const p = player.position;
-    const h = joyX+down("KeyD","ArrowRight")-down("KeyA","ArrowLeft");
-    const v = joyY+down("KeyS","ArrowDown")-down("KeyW","ArrowUp");
-    let x = h*Math.cos(yaw)+v*Math.sin(yaw), z = v*Math.cos(yaw)-h*Math.sin(yaw);
-    if (x || z) walkToBell = false;
-    if (walkToBell) {
-      if (bellDistance()<1.61) walkToBell = false;
-      else {
-        // Return to the open central lane before passing a row of lanterns.
-        x = -p.x; z = Math.abs(p.x)>1.16 ? 0 : world.bellZ-p.z;
-      }
-    }
-    const length = Math.hypot(x,z), rate = pressed.has("ShiftLeft") ? 5.4 : 3.1;
-    const step = dt*rate/Math.max(1,length), x0=p.x, z0=p.z;
-    if (length>0) {
-      const target = Math.atan2(x,z);
-      facing += Math.atan2(Math.sin(target-facing),Math.cos(target-facing))*(1-Math.exp(-dt*19));
-      if (walkable(p.x+x*step,p.z)) p.x += x*step;
-      if (walkable(p.x,p.z+z*step)) p.z += z*step;
-    }
-    const speed = Math.hypot(p.x-x0,p.z-z0)/dt;
-    player.rotation.y = facing;
-    if (rig.pet) {
-      const pet = rig.pet, tx = p.x + Math.cos(facing)*1.1-Math.sin(facing)*0.76;
-      const tz = p.z-Math.sin(facing)*1.1-Math.cos(facing)*0.76;
-      const lag = 1-Math.exp(-dt*4.35);
-      pet.position.x += (clamp(tx,p.z>3 ? -1.6 : -5.75,p.z>3 ? 1.6 : 5.75)-pet.position.x)*lag;
-      pet.position.z += (Math.min(8.37,tz)-pet.position.z)*lag;
-      pet.rotation.y += Math.atan2(Math.sin(facing-pet.rotation.y),Math.cos(facing-pet.rotation.y))*lag;
-    }
-    if (walkToBell && !speed) walkToBell = false;
-    return speed;
-  }
+
   function frame(ms) {
     requestAnimationFrame(frame);
     if (lastTime && ms-lastTime<15) return;
-    const dt = lastTime ? Math.min((ms-lastTime)/1000,0.07) : 1/60;
-    lastTime = ms;
-    time += dt;
+    const duration=lastTime ? (ms-lastTime)/1000 : 1/60, dt=Math.min(duration,0.07);
+    lastTime=ms;
+    time+=dt;
     if (preview) {
-      rig.animate(dt,time,0,0,0,holding);
-      const mobile = camera.aspect<=1.1;
-      const size = mobile ? Math.min(0.85, camera.aspect*1.35) : Math.min(1,camera.aspect*0.54);
+      const mobile=camera.aspect<=1.1;
+      const size=mobile ? Math.min(0.85,camera.aspect*1.35) : Math.min(1,camera.aspect*0.54);
       showcase.scale.setScalar(size);
       showcase.position.set(mobile ? -size*0.16 : camera.aspect*0.93,mobile ? 2.1-size : 1-size,0);
       camera.position.set(0,1.45,mobile ? 5.1 : 4.65);
+      camera.up.set(0,1,0);
       camera.lookAt(0,mobile ? 0.85 : 0.97,0);
+      renderer.toneMapping = T.NoToneMapping;
       renderer.render(gate,camera);
       return;
     }
-    const speed = move(dt);
-    if (charging) {
-      strength = Math.min(1,strength+dt*1.5);
-      $("bar").style.transform = "scaleX("+strength+")";
-    }
-    const swing = time-swingAt;
-    if (ringing && swing>=0.12) {
-      ringing = false; rungAt = time; ring();
-    }
-    const near = bellDistance()<2.35;
-    const label = charging ? "Release to swing" : time-rungAt<2.6 ? "The bell is ringing!" :
-      near ? "Hold to ring" : walkToBell ? "Stop walking" : "Walk to the bell";
-    if (say!==label) {
-      say = label;
-      $("goal").textContent = label;
-      action.setAttribute("aria-label",label);
-    }
-    rig.animate(dt,time,speed,strength,swing<0.37 ? impact*Math.sin(swing*8.49) : 0,holding);
-    if (rig.pet) rig.pet.position.y = 0.066;
+    if (walkToBell && (rig.pilot.controls.moving() || Math.hypot(position().x,position().z-world.bellZ)<1.5)) walkToBell=false;
+    guide.z=Math.abs(position().x)>1.2 ? position().z : world.bellZ;
+    rig.step(dt,walkToBell ? guide : null);
+    rig.applyCamera(camera);
+    if (walkToBell && !rig.state.speed) walkToBell=false;
+    const weapon=rig.cave.weapon;
+    const label=weapon.meleeHeld ? "Release to swing" : time-rungAt<2.6 ? "The bell is ringing!" :
+      nearBell() ? preferences.get(world).weapons==="none" ? "Ring the bell" : "Hold to ring" :
+      walkToBell ? "Stop walking" : "Walk to the bell";
+    if ($("goal").textContent!==label) { $("goal").textContent=label; action.setAttribute("aria-label",label); }
+    const view=rig.pilot.closeWanted ? "3rd person" : "1st person";
+    if ($("perspective").textContent!==view) $("perspective").textContent=view;
+    if ($("carry").getAttribute("aria-pressed")!==String(weapon.primaryEquipped)) $("carry").setAttribute("aria-pressed",weapon.primaryEquipped);
+    if (weapon.meleeHeld || $("bar").style.transform!=="scaleX(0)") $("bar").style.transform="scaleX("+(weapon.meleeHeld ? weapon.meleeCharge : 0)+")";
+    if (time>hintUntil && !$("hint").hidden) $("hint").hidden=true;
     world.update(time,time-rungAt,impact);
-    const p = player.position, r = distance*(camera.aspect<0.8 ? 1.18 : 1);
-    camera.position.set(p.x+Math.sin(yaw)*Math.cos(pitch)*r,1.35+Math.sin(pitch)*r,p.z+Math.cos(yaw)*Math.cos(pitch)*r);
-    camera.lookAt(p.x,1.35,p.z);
+    renderer.toneMapping = land === coast ? T.ACESFilmicToneMapping : T.NoToneMapping;
+    renderer.toneMappingExposure = 1.06;
     renderer.render(land,camera);
+    if (!$("meter").hidden) {
+      elapsed += duration;
+      frames++;
+      if (elapsed >= 1) {
+        const stats = renderer.info.render;
+        $("meter").textContent = Math.round(frames/elapsed) + " fps · " + stats.triangles.toLocaleString("en-US") +
+          " triangles · " + stats.calls + " calls";
+        frames = elapsed = 0;
+      }
+    }
   }
-  choose(original);
-  if (location.hash === "#gate") leave(false);
-  else start();
+  if (sea && location.pathname.endsWith("/breakwater.html")) switchLand();
+  load(original);
+  fit();
+  if (incoming.has("gate")) leave(false);
   requestAnimationFrame(frame);
 })();

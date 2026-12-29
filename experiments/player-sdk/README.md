@@ -1,0 +1,71 @@
+# OBL player SDK experiment
+
+This unofficial, offline prototype runs one Ooga in two Three.js scenes. It takes the pilot, controls, crew, pet movement, camera, character validator and body renewal code from this checkout. It does not change OBL's production page, register a land or connect to a room.
+
+## Try both lands
+
+From the repository root with Node 22, npm, tar and curl available, run
+
+```sh
+node experiments/tidemark/build.mjs --coast
+node experiments/tidemark/contract.mjs
+python3 -m http.server 8159 --bind 127.0.0.1 --directory untracked/tidemark/play
+```
+
+[Start in Tidemark](http://127.0.0.1:8159/) or [start in Breakwater](http://127.0.0.1:8159/breakwater.html). Both pages are self-contained. Use **L** or the globe to change worlds during play. Click your name to set the current land's rules. The other land keeps its own choices until you reload. Try disabling pets, swapping your weapon for the bell mallet, entering, then pressing **L** twice. Both lands start with visitor gear and pets enabled.
+
+- Walk with WASD, turn with Q and E or drag, run with Shift and jump with Space. Scroll or use the perspective button for first person. The pilot keeps the direction you were looking. Press 0 to reset the camera.
+- Press P to drive an available companion and P again to return. Use 1 and 2 for owned weapons, X for combat mode and V for a strike. Try **Walk to the bell** and hold the action button nearby. You can still ring it in an unarmed land.
+- **Import Ooga** starts a new visitor. **Update look** installs a newer local character file for the current visitor. During play press U or drop one JSON file onto the canvas. The new body must have the same handle and owner. These files stay on the device. They confer no identity or account rights.
+- Pass a path to a baked character as an additional build argument to change the embedded visitor. The default is the repository's w-s-bitcoin bake. The contract check uses this python fixture or accepts another revision of it as its first argument. The scene meter uses the backtick key.
+
+The first build downloads the pinned Three.js archive and checks its SHA-512. The coast adds the Poly Haven assets listed in [the manifest](../tidemark/coast-assets.json), checked against their SHA-256 values. The two-land HTML is about 109 MiB per entry point. A fresh build without `--coast` makes a smaller Tidemark-only preview. Once Breakwater exists in the output directory, subsequent builds keep both entry points playable. Generated files and the cache stay under `untracked/tidemark`.
+
+## Host a player locally
+
+[assemble.mjs](assemble.mjs) assembles the engine scripts in a private scope at build time and reads the hub's camera presets. The build emits `untracked/tidemark/ooga-three-1.mjs`. See [the demo host](../tidemark/game.js) and its [controls](../tidemark/index.html) for a complete example. The current pilot expects the move stick, pet return button, reticle and cursor elements from that page.
+
+```js
+const sdk = createOogaSDK(THREE);
+const player = sdk.open(characterBytes, {
+  canvas, jump, width, height, spawn, groundAt, walkable,
+  rules: { pets: true, weapons: "visitor" }
+});
+scene.add(player.pose);
+
+// Once per displayed frame, before rendering the land
+player.step(dt);
+player.applyCamera(camera);
+
+// At a boundary, move the same player into the next scene
+nextScene.add(player.pose);
+player.enter({ pets: false, weapons: "none" });
+```
+
+Keep the terrain callbacks pointed at the active world. Call `resize(width, height)` when the viewport changes. Call `dispose()` when the visitor leaves for good. The SDK uses the engine's final head visibility and world transforms. Three.js supplies lighting and materials. Collision with scenery, game objectives, sound and HUD are land responsibilities. The contract compares a flat walkable surface with a direct run of OBL's pilot and crew. It does not exercise hub-specific occlusion, online play or every possible Ooga.
+
+| Rule | During this visit |
+| --- | --- |
+| `pets: false` | Release pet control and park the companion, even after a body update. |
+| `weapons: "visitor"` | Restore the visitor's carried slot, ownership and ammunition. |
+| `weapons: "none"` | Park both slots. Keep the land's noncombat interactions available. |
+| `weapons: "local"` | Park both visitor slots and equip the trusted `primary` supplied by the land. [Example mallet](../tidemark/ooga-three.js) uses OBL's melee system. |
+
+The rules are independent. No visiting character can define a weapon, grant permission or install code through its JSON. The host and SDK share a JavaScript environment in this demo. A modified client can ignore local rules.
+
+## Live updates in a hosted room
+
+The local entry point is `await player.revise(bytes, sequence, expectedDigest)`. Local file selection supplies a sequence and computes the canonical digest. A room integration must supply the expected digest from the trusted publication service. The adapter rejects mismatched owners, handles, digests, invalid bakes and stale deliveries. OBL's `characterLive.hosted` stages the replacement and the crew applies it on its next update. The player keeps moving. A changed set of parts can rebuild the body on the same root. Pending work expires when the visitor leaves.
+
+For a hosted land such as The Bitcoin Block, the next step would be to reuse [OBL's publication flow](../../docs/character-repos.md) for each visible player.
+
+1. OBL authenticates the player and authorizes the room. The room supplies the current public appearance on join and reconnect. It forwards changes only for occupants. Use an ordered revision that covers outfits, motion and pet selection even when the body digest stays the same.
+2. The OBL client resolves and validates the public data, coalesces updates and shares cached assets by digest. Keep the last good look on transient load failure. On withdrawal or moderation, cancel pending work and switch to the approved fallback. Drop stale messages from a previous room or occupant.
+3. Apply the destination's permissions to every revision. A new pet can appear immediately where allowed. Elsewhere keep the latest choice for the next compatible visit. Retain the local mallet until departure.
+4. Enforce equipment, damage, inventory writes and ability limits in the room service. Scope land items to that room. Keep OBL credentials, private wardrobe data and global inventory authority out of builder code. Charge hosting usage to the builder, including the room traffic, with no player entry fee.
+
+The prototype exercises local body revisions only. Automatic publication delivery, separate movement and outfit feeds, remote players, server enforcement, voice and billing are future work.
+
+## Asset credits
+
+Three.js 0.180.0 includes its MIT license in the output. Breakwater uses [Poly Haven CC0 assets](https://polyhaven.com/en/license) including [Kloppenheim 06 Pure Sky](https://polyhaven.com/a/kloppenheim_06_puresky), [Coast Rocks 01](https://polyhaven.com/a/coast_rocks_01), [Coastal Cliff 01](https://polyhaven.com/a/coastal_cliff_01), [Weathered Planks](https://polyhaven.com/a/weathered_planks), [Seaside Rock](https://polyhaven.com/a/seaside_rock) and [Rust Coarse 01](https://polyhaven.com/a/rust_coarse_01).

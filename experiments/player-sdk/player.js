@@ -1,0 +1,189 @@
+// Single visitor, as in scene-bifrost. The pilot owns input, movement, dolly and camera.
+const reader = BL.characterBaked;
+function decode(bytes) {
+  if (!(bytes instanceof Uint8Array || bytes instanceof ArrayBuffer) || bytes.byteLength > reader.LIMITS.bytes)
+    throw new Error("Invalid character bytes");
+  const data = JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
+  const error = reader.validate(data);
+  if (error) throw new Error(error);
+  return data;
+}
+function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, rules = {pets:true,weapons:"visitor"}, hint = () => {}, onStrike = () => {} }) {
+  const data = decode(bytes), name = data.character.handle;
+  if (roster.length) throw new Error("Create a fresh player instance for a different visitor");
+  BL.characters.add(reader.entry(data));
+  roster.push({ name });
+  const root = BL.scene.createNode(), camera = BL.scene.createCamera({fov:48,near:0.5,far:900});
+  const view = BL.math.mat4.create();
+  const renderer = {size:{width,height}, ray(px,py,c,out) {
+    BL.math.mat4.lookAt(view,c.position,c.target,c.up);
+    return BL.math.mat4.rayFromView(out,view,this.size.width,this.size.height,c.fov,c.position,px,py,c.orthoMix,c.orthoHeight);
+  }};
+  const noop = () => {};
+  // Pet steering reads the local zone origin. These actions stay inside this visit.
+  BL.net = {state:{zone:"local"}, sendShot:noop, sendSwing:noop, unsaid:()=>false};
+  let policy = null, lastSwing = 0, paused = false;
+  function petShortcut(e) {
+    if (!paused && policy && !policy.pets && !BL.controls.uiKey(e) && BL.controls.matches(e,"pet")) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) hint("Pets are off in this land.");
+    }
+  }
+  window.addEventListener("keydown",petShortcut,true);
+  const hud = { el:{act:jump}, hint, toast:hint, setRosterRow:noop, setMode:noop, setAct:noop, setWeapon:noop, setMagazine:noop,
+    setJetpack:noop, fadeDetachedName:noop, placeMic:noop, tooltip:{hide:noop,show:noop} };
+  BL.hud = hud;
+  const hooks = {}, input = BL.interact.create({canvas, renderer, camera, hooks});
+  const start = { yaw:0, pitch:FOLLOW.view.pitch, dist:FOLLOW.view.dist, target:{x:spawn.x,y:FOLLOW.y,z:spawn.z} };
+  const pilot = BL.pilot.create({
+    carry:true, renderer, canvas, camera, hud, presets:{start}, landing:"start", pitch:[PITCH_MIN,PITCH_MAX],
+    dist:[DIST_MIN,DIST_MAX], follow:FOLLOW, clampTarget:noop,
+    birdsEyeMin:BIRDS_EYE_MIN,
+    // The hub's outdoor clip planes. The land supplies the floor beneath the camera.
+    clampCamera(p,mix,clearance) {
+      camera.near = mix>0.5 ? 0.1 : 0.5;
+      p.y = Math.max(p.y, groundAt(p.x,p.z) + (clearance ?? 0.5));
+    },
+    close:{ ...CLOSE_VIEW, groundAt, maxStep:BL.pilot.WALK.step }, coarse:host.matchMedia("(pointer: coarse)").matches
+  });
+  Object.assign(hooks,pilot.hooks);
+  const shared = { root, input, hud, game:{}, world:{level:0}, playerName:name, weaponsEnabled:true,
+    viewYaw:0, groundAt, walkable, fx:{say:noop, burst:noop, spawnParticle:noop, damageNumber:noop, zzzAt:noop} };
+  const crew = shared.crew = BL.crew.create(shared);
+  pilot.bind(shared);
+  const cave = crew.cavemen.get(name);
+  if (!pilot.arrive(cave)) pilot.navigate({
+    position:{x:spawn.x,y:groundAt(spawn.x,spawn.z),z:spawn.z}, yaw:0, pitch:FOLLOW.view.pitch, dist:FOLLOW.view.dist
+  });
+  crew.configureWeapon(cave,1);
+  const owner = BL.characters.ownerOf(name);
+  let newest = 0;
+  // Local stand-in for ordered notifications. Validate before touching any live object.
+  // The real room would authenticate the publisher, revision and destination.
+  async function revise(bytes, sequence, expectedDigest) {
+    if (listeners.signal.aborted || !Number.isSafeInteger(sequence) || sequence <= newest) return false;
+    let next;
+    try { next = decode(bytes); } catch { return false; }
+    const who = next.character;
+    if (who.handle !== name || (who.github || who.handle).toLowerCase() !== owner) return false;
+    newest = sequence;
+    const digest = await reader.sha256(JSON.stringify(next));
+    if (listeners.signal.aborted || sequence !== newest ||
+        expectedDigest !== undefined && digest !== expectedDigest) return false;
+    // Stage the model exactly as a hosted OBL publication does. On a failed build
+    // the engine restores the last good registry entry before notifying the crew.
+    if (BL.characters.get(name).digest === digest) return true;
+    BL.characterLive.hosted(reader.entry(next),next,digest);
+    return BL.characters.get(name).baked === next;
+  }
+
+  // A host supplies its own trusted item via the same primary slot as the Keep.
+  // A visiting player's JSON cannot select permissions, item code or attack logic.
+  const weapon = cave.weapon;
+  function enter(rules = {pets:true,weapons:"visitor"}) {
+    const allowed = rules.weapons === "visitor", tool = rules.weapons === "local" && rules.primary;
+    if (rules.weapons === "local" && !tool?.geometry) throw new Error("Land primary is missing");
+    if (policy && policy.weapons === rules.weapons && policy.pets === rules.pets && policy.primary === rules.primary) return;
+    if (!policy || policy.weapons !== rules.weapons || policy.primary !== rules.primary) {
+      cancel();
+      if (cave.placeClub) crew.setClub(cave,null);
+      if (weapon.parked) crew.unparkWeapons(cave);
+      if (!allowed) {
+        crew.parkWeapons(cave);
+        if (tool) {
+          crew.setClub(cave,tool);
+          crew.configureWeapon(cave,1);
+        }
+      }
+    }
+    cave.petAway = rules.pets !== true;
+    if (cave.petAway && cave.pet) {
+      cave.pet.stopControl?.();
+      cave.pet.warm = cave.pet.node.visible = false;
+    }
+    policy = { pets: !cave.petAway, weapons: rules.weapons, primary: rules.primary };
+    pilot.refreshCombat();
+  }
+  enter(rules);
+  function attack(pressed) {
+    if (!weapon.primaryOwned && !weapon.secondaryOwned) return false;
+    return pilot.weaponAction(pressed ? "weapon-attack-down" : "weapon-attack-up");
+  }
+  function cancel() {
+    pilot.weaponAction("weapon-attack-cancel");
+    crew.releaseSwing(cave,true);
+    lastSwing = weapon.meleeTime;
+  }
+  function shortcut(e) {
+    const matches = BL.controls.matches;
+    if (matches(e,"resetView")) pilot.resetCamera();
+    else if (matches(e,"view")) pilot.modeAction("mode-toggle");
+    else if (matches(e,"weapon")) pilot.weaponMode(Number(e.key));
+    else if (BL.crew.signatureMatch(e,cave)) crew.signature();
+    else if (matches(e,"twirl")) crew.twirl();
+    else if (matches(e,"swapWeapon")) pilot.weaponAction("weapon-toggle");
+    else if (matches(e,"attack")) pilot.weaponAction("weapon-fire");
+    else return false;
+    return true;
+  }
+  let time=0, lastBody=data;
+  const pose = new THREE.Group();
+  const display = drawPlayer(root,pose);
+  const state = { speed:0, time:0 };
+  function step(dt, guide = null) {
+    time += dt;
+    pilot.readInput(dt);
+    if (guide && !pilot.controls.moving()) {
+      const dx = guide.x - cave.root.position.x, dz = guide.z - cave.root.position.z;
+      const length = Math.hypot(dx,dz);
+      if (length>0.01) crew.steer(dx/length,dz/length,0,1);
+    }
+    const x = cave.root.position.x, z = cave.root.position.z;
+    crew.update(dt,time);
+    pilot.update(dt);
+    BL.pilot.settle(camera);
+    BL.scene.updateWorld(root);
+    if (lastBody !== cave.traits.baked) {
+      display.clear();
+      lastBody = cave.traits.baked;
+    }
+    display.sync();
+    state.speed = dt ? Math.hypot(cave.root.position.x-x,cave.root.position.z-z)/dt : 0;
+    state.time = time;
+    // Detect the native swing, including instant keyboard strikes and charged releases.
+    if (weapon.primaryOwned && weapon.meleeTime>lastSwing) onStrike(weapon.meleeCharge);
+    lastSwing = weapon.meleeTime;
+  }
+  function pause(on) {
+    paused = on;
+    if (on) cancel();
+    pilot.setActive(!on);
+    display.sync(on);
+  }
+  function resize(w,h) { renderer.size.width = w; renderer.size.height = h; }
+  function applyCamera(target) {
+    target.position.copy(camera.position);
+    target.up.copy(camera.up || up);
+    target.lookAt(camera.target.x,camera.target.y,camera.target.z);
+    target.aspect = renderer.size.width/renderer.size.height;
+    target.fov = camera.fov*180/Math.PI;
+    target.near = camera.near;
+    target.far = camera.far;
+    // OBL blends perspective and orthographic projection in combat.
+    BL.math.mat4.perspective(target.projectionMatrix.elements,camera.fov,target.aspect,
+      camera.near,camera.far,camera.orthoMix,camera.orthoHeight);
+    target.projectionMatrixInverse.copy(target.projectionMatrix).invert();
+  }
+  const up = {x:0,y:1,z:0};
+  function dispose() {
+    pilot.dispose();
+    crew.dispose();
+    input.dispose();
+    listeners.abort();
+    display.dispose();
+  }
+  return { pose, camera, pilot, crew, cave, state, handle:name, get version() { return cave.traits.baked.body; },
+    get companion() { return !cave.pet || cave.petAway ? "none" : cave.pet.python ? "python-ground-v1" : "pet"; },
+    revise, enter, attack, cancel, shortcut, pause, step, resize, applyCamera, dispose };
+}

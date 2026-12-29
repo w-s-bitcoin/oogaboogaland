@@ -14,11 +14,13 @@ python3 -m http.server 8159 --bind 127.0.0.1 --directory untracked/breakwater/pl
 
 Open [₿IFRÖST](http://127.0.0.1:8159/). Use **Menu → Map** or **I**, then **Places → Independent lands → Breakwater → Visit Breakwater**. Walk to the bell, try first person and use **← ₿IFRÖST**. The host keeps the original chamber open and accepts a validated camera view when you return. Reentering starts a fresh visit.
 
+You can also open [Independent lands](http://127.0.0.1:8159/x/) or [Breakwater with your Ooga](http://127.0.0.1:8159/x/breakwater) directly. Reloading the land starts a new visit.
+
 The first build downloads and verifies Three.js and the [coast assets](coast-assets.json). The local pages are large and can contain your fixture data. Keep the generated files local.
 
 ## Build your own
 
-Start with the **[builder guide and The Bitcoin Block walkthrough](../player-sdk/BUILDERS.md)**. The [player SDK reference](../player-sdk/README.md) covers movement, equipment, character updates, the standalone fitting room and asset credits.
+Start with the **[builder guide](../player-sdk/BUILDERS.md)**. The [player SDK reference](../player-sdk/README.md) covers movement, equipment, character updates, the standalone fitting room and asset credits.
 
 - [land.json](land.json) supplies the Map entry. [build.mjs](build.mjs) puts this land through the same installer as a builder package, with additional baked assets for the coast.
 - [game.js](game.js) calls `connectOogaLand` for a visit. Look for `load`, `walkable` and `frame` for player setup, collision and drawing.

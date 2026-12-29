@@ -1,120 +1,127 @@
 # Connect a Three.js land to ₿IFRÖST
 
-This is an unofficial, single-player pilot on [the personal fork](https://github.com/w-s-bitcoin/oogaboogaland/tree/codex/three-land). [Breakwater](../breakwater/README.md) is the only bundled land. A builder can try a second entry locally without changing OBL source or pushing to either repository.
+This unofficial, single-player pilot runs on the [personal fork](https://github.com/w-s-bitcoin/oogaboogaland/tree/codex/three-land). [Breakwater](../breakwater/README.md) is the only bundled land. You can test a second entry locally without changing OBL source or publishing anything.
 
-**For The Bitcoin Block**, keep the [existing site](https://bitbybitbullish.github.io/bitcoin-bull-hood/ooga/) and [Map proposal](https://github.com/OogaBoogaX/oogaboogaland/pull/2021) working independently. Try the connected build in a separate folder in the builder's checkout. Keep the same listing ID so an installed version replaces the corresponding link in this pilot. Nothing here adds The Bitcoin Block to the shared directory.
+## Start with an existing game
 
-## Use the SDK in an existing project
+Keep the original site and give the connected build its own entry or build flag. Start from your scene source. The examples below use a fictional bell tower. Replace its details with your own.
 
-From this fork's root with Node 22, run `node experiments/player-sdk/build.mjs`. The output under `untracked/player-sdk/` contains `ooga-three-1.mjs`, `ooga-controls.html` and `ooga-controls.css`. Supply your own Three.js instance. Breakwater uses 0.180.0. The SDK-only build needs no coast assets or package installation.
+1. Build the scene, renderer, camera, scenery and NPCs. Keep terrain queries, pathfinding, quests and dialogue in the game.
+2. In connected mode, skip the original input listeners, playable character, follow camera and any code that moves the player independently. Make traffic and interactions read the visitor's position. A static statue can stay. Disable network feeds, sign-in and unbundled media.
+3. Connect the visitor once the world is ready. Choose **one** loop below. A game can keep its own clock, postprocessing and quality settings.
+4. Write four regular files under `ooga/connected/`. The installer reads only these files. It runs no package scripts and loads no remote website.
 
-For a standalone game, include the control fragment and stylesheet, import `createOogaSDK` and open a local validated bake as in the [player reference](README.md#host-a-player-locally). For a connected visit, the installer below includes Three.js, the SDK and the controls. It can use your existing world functions. It does not load your live website in an iframe.
+### 1. Choose a runtime in `land.json`
 
-## Make a connected build
-
-Place four files in a new folder such as `ooga/connected/`. The builder reads only regular files with these names. All four are local inputs. No package scripts run.
-
-### 1. Describe the destination in `land.json`
-
-Use the ID, name and repository from your listing. Describe the actual connected experience. For example, The Bitcoin Block could use
+Keep the listing ID and repository. A matching local installation replaces that link in the pilot.
 
 ```json
 {
   "protocol": 1,
-  "id": "bitcoin-bull-hood",
-  "name": "The Bitcoin Block",
-  "description": "Walk the block as your Ooga and ring the exchange bell.",
-  "repository": "BitByBitBullish/bitcoin-bull-hood"
+  "id": "bell-tower",
+  "slug": "tower",
+  "name": "Bell Tower",
+  "description": "Walk across the village square and ring the tower bell.",
+  "repository": "your-handle/bell-tower",
+  "three": "0.188.0"
 }
 ```
 
-These five fields are required. IDs use lower-case letters, digits and single internal hyphens. The `world-` prefix is reserved. The host rejects duplicate IDs, extra fields and unsupported protocols. Keep your ordinary HTTPS listing and its status in the separate [cave connection record](../../docs/cave-connections.md). The pilot ignores URL parameters and remote manifests when selecting releases.
+The optional `slug` sets the shareable path. The example opens at `/x/tower`. Without a slug, the ID supplies the path, as in `/x/breakwater`. Keep the slug stable across releases. IDs and slugs use up to 48 lower-case letters, digits and single internal hyphens. The prefix `world-` is reserved for IDs. The installer rejects duplicate IDs and duplicate paths, including collisions with default paths.
 
-### 2. Give the player a canvas in `body.html`
+The optional `three` defaults to **0.180.0** (Breakwater). **0.188.0** is the other supported release. The installer rejects ranges, URLs, unknown keys and unsupported protocols. Keep the ordinary HTTPS URL and release status in the [cave connection record](../../docs/cave-connections.md).
+
+Each game receives one verified `THREE` in its own frame. Use it for every scene object and camera. If your own build uses esbuild with bare `three` imports, put `module.exports = THREE;` in a local `three-global.cjs` and use `alias: {three: "./three-global.cjs"}` in the connected build. Resolve any addons separately from the matching version. Never bundle a second Three.js or load scripts from a CDN.
+
+### 2. Give the visitor a canvas in `body.html`
 
 ```html
-<canvas id="view" tabindex="0" aria-label="The Bitcoin Block"></canvas>
+<canvas id="view" tabindex="0" aria-label="Bell Tower"></canvas>
 <!-- OOGA -->
 ```
 
-The marker includes the native reticle, cursor, pet return button, movement stick and jump button. Use it once. Breakwater uses custom HUD markup with separate `<!-- AIM -->` and `<!-- EQUIPMENT -->` markers instead. Keep the top right free for the host's return control. Put all scripts and styles in their own files.
+Keep your game UI alongside the canvas. Include the marker once for the reticle, cursor, pet return, movement stick, jump, perspective and optional action. The upper right belongs to the host's return button. Breakwater uses the lower-level API with custom widgets and the separate `<!-- AIM -->` and `<!-- EQUIPMENT -->` markers.
 
-### 3. Size the viewport in `style.css`
+### 3. Fit the visible game in `style.css`
 
 ```css
-body { margin: 0; overflow: hidden; background: #18242d; }
-#view { display: block; touch-action: none; }
+#view { display: block; width: 100%; height: 100%; touch-action: none; }
+#land-root { --ooga-accent: #ffa920; --ooga-ink: #161526; }
 ```
 
-### 4. Connect the world in `game.js`
+The SDK sizes `#land-root` from the host in CSS pixels and places the shared buttons inside it. Fixed overlays are relative to that box. Use `@container (max-width: 800px)` and `cqw` for custom panels. The frame's own `innerWidth`, `vw` and media queries can report a larger viewport on phones. Keep the bottom corners free for movement and jump in both portrait and landscape.
 
-This file is a classic script. The installer already provides `THREE`, `createOogaSDK` and `connectOogaLand`. Include your own scene construction and terrain functions in the same file. In this example `block` represents the existing world. Its `spawn` is a walkable `{x,z}`, `groundAt` returns floor height in metres, and `canMove` checks the old and new feet against streets, buildings and boundaries. Use one renderer and one animation loop.
+### 4. Connect the game in `game.js`
+
+The installer supplies the SDK and Three.js. Build one classic script containing your scene code and the following call. Here `world` represents your game's own functions. Distances are metres, with Y up. Ground height and collision are queried at world coordinates.
 
 ```js
-function attachVisitor(block) {
-  const canvas = document.getElementById("view");
-  const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
-  const camera = new THREE.PerspectiveCamera();
-  const sdk = createOogaSDK(THREE);
-  let width, height, player, frame, last;
-  function draw(now) {
-    const dt = last ? Math.min((now - last) / 1000, 0.07) : 1 / 60;
-    last = now;
-    player.step(dt);
-    block.update(dt, player.cave.root.position);
-    player.applyCamera(camera);
-    renderer.render(block.scene, camera);
-    frame = requestAnimationFrame(draw);
-  }
-  return connectOogaLand({
-    resize(w, h) {
-      width = w;
-      height = h;
-      camera.aspect = w / h;
-      renderer.setSize(w, h);
-      player?.resize(w, h);
-    },
-    open(bytes, look) {
-      player = sdk.open(bytes, {
-        ...look, canvas, width, height, jump:document.getElementById("jump"),
-        spawn:block.spawn,
-        groundAt:(x,z) => block.groundAt(x,z),
-        walkable:(x0,z0,x,z) => block.canMove(x0,z0,x,z),
-        rules:{pets:true, weapons:"none", jetpack:false, abilities:false}
-      });
-      block.scene.add(player.pose);
-      return player;
-    },
-    start() {
-      canvas.focus();
-      frame = requestAnimationFrame(draw);
-    },
-    dispose() {
-      cancelAnimationFrame(frame);
-      block.dispose();
-      renderer.dispose();
+const visit = attachOogaGame(THREE, {
+  scene, camera, renderer,
+  spawn: world.spawn, // walkable {x,z}
+  groundAt: (x,z) => world.groundY(x,z),
+  walkable: (x0,z0,x,z) => !world.blocked(x,z),
+  rules: {pets:true, weapons:"none", jetpack:false, abilities:false},
+  paused: () => world.dialogueOpen || world.busy,
+  ready(v) {
+    world.speaker = v.player.handle;
+    world.startLoop(tick);
+  },
+  action: {
+    label: v => world.atBell(v.position) ? "Ring the bell" :
+      v.walking ? "Stop walking" : "Walk to the tower",
+    run(v) {
+      if (world.atBell(v.position)) { v.stop(); world.ringBell(); }
+      else if (v.walking) v.stop();
+      else v.walk(world.findPath(v.position, world.bell));
     }
-  });
-}
+  },
+  dispose: () => world.stopLoop()
+});
 
-// Call attachVisitor(block) once after the world is ready.
+function tick(dt) {
+  visit.step(dt); // seconds, once per frame, before interactions
+  world.update(dt, visit.position, visit.velocity);
+  renderer.render(scene, camera);
+}
 ```
 
-For [the current Bitcoin Block source](https://github.com/BitByBitBullish/bitcoin-bull-hood/tree/20c17b1c9bc65141603dd8e928c30a690ab1cc78/ooga), reuse the street scene and interactions from `hood3d.js`. Separate its gold bull, character input and follow camera from scene construction. In a connected visit, read interaction distances from the Ooga’s feet. Keep the gold bull for ordinary site visits. Use packaged local data for the pilot’s block displays and leave external feeds and account features out. Preserve desktop and touch access to the bell without requiring a weapon.
+**If the SDK should run the loop**, remove `world.startLoop(tick)`, `world.stopLoop()` and `tick`. Add this option instead. Movement and camera have already stepped when it runs.
 
-`open` must synchronously return the SDK player. Pass the supplied appearance and expected digest through unchanged. The SDK applies the entry view and allowed pet control, processes ordered look changes, then disposes the player on departure. Optional `changed(player)` refreshes land UI after a revision. A land exit can call the returned object's `leave()`. OBL provides its own exit even if a land fails to respond.
+```js
+frame(dt, v) {
+  world.update(dt, v.position, v.velocity);
+  renderer.render(scene, camera);
+}
+```
+
+- The SDK adds the player to the scene, applies the entry view, focuses the canvas, updates the camera and handles revisions and departure. Use `changed(v)` to refresh other UI. `v.leave()` requests a return. Register extra listeners with `{signal:v.signal}` so they detach on exit. Release your own resources in `dispose`. The adapter disposes the renderer and player.
+- `v.position` is the Ooga's feet, adjusted for body height. `v.velocity` is in metres per second. Both vectors are reused. Copy them into existing state before your NPC, traffic and distance checks. Keep features that depend on the original character in the standalone game until they support visitors.
+- Supply `resize(w,h)` if your renderer has a custom pixel ratio or postprocessing targets. This replaces the default `renderer.setSize(w,h)`. Store both CSS dimensions for later quality changes. The SDK still sizes controls and the pilot.
+- `action` is optional. Its label runs every frame. Return an empty string to hide it. Click, tap or press Enter on the focused canvas. `v.walk(points)` takes a path of world-space points. Manual movement, a blocked route, pet control and pauses cancel it. The game decides when an interaction is in range. Pause during conversations and keep the game's own dialogue buttons active.
+- For a custom HUD or protocol callbacks see [connectOogaLand](visitor.js) and [Breakwater](../breakwater/game.js). For a standalone game run `node experiments/player-sdk/build.mjs` to get the module and controls under `untracked/player-sdk/`. Supply your own supported Three.js instance and use [createOogaSDK](README.md#host-a-player-locally).
 
 ## Try the listing locally
 
-Use the [Breakwater prerequisites](../breakwater/README.md#play-the-example). Point `--land` at your reviewed four-file folder.
+Use the [Breakwater prerequisites](../breakwater/README.md#play-the-example). From the OBL fork, point `--land` at the reviewed four-file folder. The first build fetches and verifies the selected Three.js archives.
 
 ```sh
 npm run build
-node experiments/breakwater/build.mjs --bifrost --land=../bitcoin-bull-hood/ooga/connected
+node experiments/breakwater/build.mjs --bifrost --land=../bell-tower/ooga/connected
+node experiments/breakwater/contract.mjs
+node experiments/breakwater/contract.mjs --three=0.188.0
 python3 -m http.server 8159 --bind 127.0.0.1 --directory untracked/breakwater/play
 ```
 
-Open [₿IFRÖST](http://127.0.0.1:8159/) and use **Menu → Map → Places → Independent lands**. Confirm both entries appear once, the correct source opens, and each visit returns to the same chamber. Try both camera modes and an allowed pet. Check a closed rule stays closed after an appearance update. Rebuild without `--land` to remove the listing. The host reads only the new catalog, even if an older artifact remains on disk.
+The second contract command verifies 0.188.0 even if you built only Breakwater. It fetches the pinned archive if needed. Open [₿IFRÖST](http://127.0.0.1:8159/) and use **Menu → Map → Places → Independent lands**. Check both entries appear once and verify the source links. Walk, drag, switch views, interact, return and reenter. Check the stick and actions at phone width and after resizing. Try a permitted pet and make sure a disabled feature stays off after a look change. Rebuild without `--land` to restore the default listing.
+
+## Sound and navigation during a visit
+
+The host fades out the chamber's Web Audio when the visit starts. It restores the current OBL mix on return, cancellation or failure. The visitor's saved preferences stay intact. The land owns its own audio. Start it from a player gesture and release it in `dispose`. The pilot does not forward OBL's sound settings or voice.
+
+Share [the directory](http://127.0.0.1:8159/x/) or a land's `/x/<slug>` path on the preview server. Serve the generated `play` directory at the site root. The build writes a static entry for each installed land. A direct link or reload starts a fresh visit through the chamber with the local visitor. No character data or game progress travels in the link.
+
+Choosing **Visit** adds a browser history entry. Back returns to the directory or chamber you came from. Forward starts a new visit. Use **← ₿IFRÖST** or `v.leave()` to return from a direct link. The [host router](land-routes.js) resolves only installed entries from the Map. The game stays in its sandbox. The generated frame file cannot start a visit by itself. An ordinary independent site still opens its own URL in the same tab.
 
 ## Review and release
 

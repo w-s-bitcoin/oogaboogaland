@@ -2,13 +2,26 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { once } from "node:events";
+import { runInNewContext } from "node:vm";
+import { fileURLToPath } from "node:url";
+import { loadThree } from "../player-sdk/runtime.mjs";
 import { installLands, validateLand } from "../player-sdk/release.mjs";
 import { modules } from "../player-sdk/assemble.mjs";
-import { createOogaSDK, connectOogaLand, watchOoga, oogaView, adoptOogaView } from "../../untracked/breakwater/ooga-three-1.mjs";
-import THREE from "../../untracked/breakwater/three.cjs";
+import { createOogaSDK, attachOogaGame, watchOoga, oogaView, adoptOogaView } from "../../untracked/breakwater/ooga-three-1.mjs";
+import { checkVersion, defaultThree } from "../player-sdk/versions.mjs";
 
+const args=process.argv.slice(2), version=checkVersion(args.find(s=>s.startsWith("--three="))?.slice(8) ?? defaultThree);
+// Exercise the second runtime even in a checkout that only bundles Breakwater.
+if (version!==defaultThree) loadThree(fileURLToPath(new URL("../../untracked/breakwater/",import.meta.url)),version);
+const file=version===defaultThree ? "three.cjs" : "three-"+version+".cjs";
+const {default:THREE}=await import("../../untracked/breakwater/"+file);
+assert.equal(THREE.REVISION,version.split(".")[1]);
+assert.equal(typeof THREE.WebGLRenderer,"function");
+assert.throws(()=>createOogaSDK({REVISION:"999"}),/Unsupported Three/);
+console.log("Three.js",version);
 const bundled = readFileSync(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url));
-const input = process.argv[2] ? readFileSync(process.argv[2]) : bundled;
+const character=args.find(s=>!s.startsWith("--"));
+const input = character ? readFileSync(character) : bundled;
 const noop = () => {};
 function element() {
   return Object.assign(new EventTarget(), {
@@ -673,7 +686,12 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
   const view=oogaView(rig.pilot);
   assert.equal(view.view,"first-person");
   const frame=host(), origin="http://127.0.0.1:8159";
-  let port, other, disposed=false;
+  const elements=new Map(), get=frame.document.getElementById;
+  for (const id of ["land-root","ooga-actions","ooga-action","ooga-view","jump"]) elements.set(id,element());
+  frame.document.getElementById=id=>elements.get(id) || get(id);
+  const root=elements.get("land-root"), button=elements.get("ooga-action");
+  let port, other, disposed=false, paused=false, releases=0, size, calls=0;
+  const renderer={setSize(w,h){ size=[w,h]; },dispose(){ releases++; }};
   frame.location={origin};
   frame.origin="null";
   frame.parent={postMessage(protocol,target,[channel]) {
@@ -681,10 +699,10 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
     assert.equal(target,origin);
     port=channel;
   }};
-  connectOogaLand({
-    resize:noop,
-    open:(bytes,look)=>createOogaSDK(THREE,frame).open(bytes,{...options(),...look}),
-    start:player=>{ other=player; },
+  const visit=attachOogaGame(THREE,{
+    ...options(),scene,camera,renderer,paused:()=>paused,
+    action:{label:()=>"Talk",run(){ calls++; paused=true; }},
+    ready:v=>{ other=v.player; },
     dispose:()=>{ disposed=true; }
   },frame);
   async function send(message) {
@@ -699,13 +717,50 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
     assert.equal(other.companion,"crocodile");
     assert.deepEqual(other.hat,first.appearance.equipment.selection);
     assert.equal(adoptOogaView(other.pilot,{...view,distance:NaN}),false);
+    assert.deepEqual(size,[1280,720]);
+    assert.equal(other.pose.parent,scene);
+    assert.ok(visit.walk([{x:2,z:5}]));
+    for (let i=0;i<12;i++) visit.step(dt);
+    assert.ok(visit.position.x>0 && visit.velocity.x>0);
+    button.dispatchEvent(new Event("click"));
+    assert.ok(visit.paused && !visit.walking);
+    assert.equal(visit.walk([{x:1,z:1}]),false);
+    port.postMessage({op:"resize",width:390,height:844});
     assert.deepEqual(await send({op:"look",packet}),{op:"applied",sequence:2});
+    assert.deepEqual(size,[390,844]);
+    assert.deepEqual([root.style.width,root.style.height],["390px","844px"]);
+    assert.equal(camera.aspect,390/844);
     assert.equal(other.hat,null);
     assert.ok(other.cave.petAway);
+    paused=false;
+    visit.step(dt);
+    assert.ok(!visit.paused);
+    assert.ok(visit.walk([{x:25,z:5}]));
+    key(frame,"w",true); visit.step(dt); key(frame,"w",false);
+    assert.ok(!visit.walking);
     const answer=await send({op:"leave"});
     assert.equal(answer.op,"return");
     assert.equal(answer.view.view,"first-person");
     assert.ok(disposed);
+    assert.equal(other.pose.parent,null);
+    assert.ok(visit.signal.aborted);
+    button.dispatchEvent(new Event("click"));
+    assert.equal(calls,1);
+    assert.equal(releases,1);
+    // An SDK-owned loop must not survive a close, even during a resize.
+    let draw, drawn=0;
+    frame.requestAnimationFrame=fn=>{ draw=fn; return 7; };
+    frame.cancelAnimationFrame=id=>{ assert.equal(id,7); draw=null; };
+    port.close();
+    attachOogaGame(THREE,{...options(),scene,camera,renderer,
+      resize(w,h){ size=[w,h]; },frame(){ drawn++; }
+    },frame);
+    assert.deepEqual(await send({op:"look",packet:first,entry}),{op:"applied",sequence:1});
+    draw(10); draw(15); draw(27);
+    assert.equal(drawn,2);
+    assert.deepEqual(await send({op:"resize",width:0,height:844}),{op:"failed"});
+    assert.equal(draw,null);
+    assert.equal(releases,2);
   } finally {
     frame.dispatchEvent(new Event("pagehide"));
     port.close();
@@ -717,17 +772,90 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
   stop();
   rig.dispose();
 }
+console.log("Game loop, guided walk, dialogue, mobile sizing, live look and return passed");
+
+// Regression: stopping the director did not silence the chamber's looping Web Audio.
+// Exercise the real host and mixer, recording gain targets without a speaker or browser.
+{
+  const page=host(), dialog={append:noop,showModal:noop,close:noop}, back={}, child={};
+  const BL=page.BL={caveDirectory:{registry:{entries:[]}},characters:{get:()=>({baked:{}})},hud:{toast:noop}};
+  const pilot={player:{traits:{name:"Visitor"},weapon:{}},viewState:()=>null,setActive:noop};
+  const localStorage=new Map();
+  let writes=0, timeout;
+  localStorage.getItem=key=>localStorage.get(key);
+  localStorage.setItem=(key,value)=>{ writes++; localStorage.set(key,value); };
+  const document={
+    getElementById:id=>id==="land-visit" ? dialog : id==="land-back" ? back : element(),
+    createElement:()=>({contentWindow:child,remove:noop})
+  };
+  const read=path=>readFileSync(new URL(path,import.meta.url),"utf8");
+  const location={pathname:"/bifrost.html"};
+  const history={
+    replaceState(state,title,path){ this.state=state; location.pathname=path; },
+    pushState(state,title,path){ this.previous=location.pathname; this.replaceState(state,title,path); },
+    back(){ this.replaceState({scene:"bifrost",place:null},"",this.previous); page.dispatchEvent(new Event("popstate")); }
+  };
+  runInNewContext([read("../../src/js/sound.js"),read("../player-sdk/land-routes.js"),read("../player-sdk/land-host.js"),
+    "installOogaLands(window.BL,[{id:'coast',slug:'the-coast',name:'Coast',file:'coast.html'}]);"].join("\n"),{
+    window:page,document,location,history,localStorage,innerWidth:800,innerHeight:600,
+    setTimeout:fn=>{ timeout=fn; return 1; },clearTimeout:noop,
+    oogaView,adoptOogaView,watchOoga:()=>noop
+  });
+  BL.destinationMap={lands:()=>[{entries:BL.landHost.entries(pilot)}]};
+  BL.landHost.playable();
+  const enter=BL.landHost.entries(pilot)[0].visit;
+  const output=()=>BL.sound.output({currentTime:0,createGain:()=>({
+    gain:{setTargetAtTime(value){ this.value=value; }},connect:noop
+  })}).gain;
+  const hum=output();
+  assert.equal(hum.value,1);
+  enter();
+  assert.equal(location.pathname,"/x/the-coast");
+  const late=output();
+  assert.deepEqual([hum.value,late.value,writes],[0,0,0]);
+  BL.sound.setMaster(.4);
+  assert.equal(hum.value,0);
+  const port={close:noop};
+  page.dispatchEvent(Object.assign(new Event("message"),{
+    source:child,origin:"null",data:"ooga.land.1",ports:[port]
+  }));
+  port.onmessage({data:{op:"return"}});
+  assert.equal(location.pathname,"/bifrost.html");
+  assert.deepEqual([hum.value,late.value,writes],[.4,.4,1]);
+  history.replaceState({scene:"bifrost",place:null,fromChamber:true},"","/x/the-coast");
+  page.dispatchEvent(new Event("popstate"));
+  assert.deepEqual([BL.landHost.away,hum.value],[true,0]);
+  history.back();
+  assert.deepEqual([BL.landHost.away,hum.value],[false,.4]);
+  enter(); timeout();
+  assert.equal(location.pathname,"/bifrost.html");
+  assert.equal(hum.value,.4);
+  BL.sound.setMuted(true);
+  enter(); back.onclick();
+  assert.deepEqual([hum.value,BL.sound.muted,writes],[0,true,2]);
+  BL.sound.setMuted(false);
+  assert.equal(hum.value,.4);
+}
+console.log("Land routes, chamber audio handoff, late sounds, timeout and saved mute passed");
 
 // Contract: only one versioned local entry per ID can be installed, and a
 // listing cannot supply a path, URL or additional capability to the host.
 {
   const manifest=JSON.parse(readFileSync(new URL("land.json",import.meta.url)));
   assert.equal(validateLand(manifest).id,"breakwater");
+  assert.equal(validateLand({...manifest,three:version}).three,version);
+  assert.equal(validateLand({...manifest,three:version,slug:"the-coast"}).slug,"the-coast");
+  for (const slug of ["../","a/b","a--b","","A","x".repeat(49),null,["a"]])
+    assert.throws(()=>validateLand({...manifest,slug}),/Invalid land.json/);
+  for (const three of ["^0.188.0","0.181.0","constructor",null,["0.188.0"]])
+    assert.throws(()=>validateLand({...manifest,three}),/Unsupported Three/);
+  assert.throws(()=>validateLand({...manifest,three:version,url:"https://example.org"}),/Invalid land.json/);
   for (const change of [{id:"../other"},{id:"world-other"},{protocol:2},{repository:"a/b/c"},
     {url:"https://example.org"},{file:"other.html"},{name:""}]) {
     assert.throws(()=>validateLand({...manifest,...change}),/Invalid land.json/);
   }
   assert.throws(()=>installLands(null,[{manifest},{manifest}],""),/Duplicate land/);
+  assert.throws(()=>installLands(null,[{manifest},{manifest:{...manifest,id:"second",slug:manifest.id}}],""),/Duplicate land slug/);
 }
 
 // Rule: only the matching reviewed builder supplies the rig-specific actions.

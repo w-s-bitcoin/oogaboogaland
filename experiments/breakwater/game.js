@@ -98,10 +98,6 @@
     if (!Number.isInteger(width) || !Number.isInteger(height) || width<1 || height<1 || width>16384 || height>16384) return;
     innerWidth=width;
     innerHeight=height;
-    if (linked) {
-      document.body.style.width=width+"px";
-      document.body.style.height=height+"px";
-    }
     fit();
   }
   if (!linked) window.addEventListener("resize",()=>resize(window.innerWidth,window.innerHeight));

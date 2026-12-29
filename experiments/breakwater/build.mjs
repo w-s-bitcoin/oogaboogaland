@@ -2,6 +2,8 @@
 import { writeSDK } from "../player-sdk/build.mjs";
 import { equipmentMarkup, aimMarkup, aimStyles } from "../player-sdk/assemble.mjs";
 import { installLands, readLand } from "../player-sdk/release.mjs";
+import { loadThree } from "../player-sdk/runtime.mjs";
+import { defaultThree } from "../player-sdk/versions.mjs";
 import { buildDirectory } from "./directory.mjs";
 import { MANIFEST_BYTES, parseManifest } from "../../worker/src/ooga-manifest.js";
 import { OUTFITS_PATH, OUTFITS_BYTES, parseOutfits } from "../../worker/src/repository-outfits.js";
@@ -57,19 +59,7 @@ if (profile) {
 }
 writeFileSync(resolve(out,"guest.json"),JSON.stringify(data));
 
-// Extract selected files from the verified archive. No npm install or third-party lifecycle scripts.
-const version = "0.180.0", archive = resolve(out, "three-" + version + ".tgz");
-if (!existsSync(archive)) execFileSync("npm", ["pack", "three@" + version, "--ignore-scripts", "--silent"], { cwd: out });
-const pkg = readFileSync(archive);
-if (hash(pkg, "sha512") !== "o+qycAMZrh+TsE01GqWUxUIKR1AL0S8pq7zDkYOQw8GqfX8b8VoCKYUoHbhiX5j+7hr8XsuHDVU6+gkQJQKg9w==") {
-  throw new Error("Unexpected Three.js archive");
-}
-const member = name => execFileSync("tar", ["-xzOf", "-", "package/" + name], {
-  input: pkg, encoding: "utf8", maxBuffer: 5 * 1024 * 1024
-});
-writeFileSync(resolve(out, "three.cjs"), member("build/three.cjs"));
-const three = "/* " + member("LICENSE") + " */\nconst THREE = (() => { const exports = {};\n" +
-  member("build/three.cjs") + "\nreturn exports; })();";
+const {member,script:three}=loadThree(out);
 // The same isolated adapter can be used by a different Three.js host.
 const sdk = writeSDK(out,guest);
 // Bundle the verified coast assets so playing Breakwater needs no network.
@@ -113,10 +103,13 @@ if (process.argv.includes("--bifrost") || extra.length) {
   // A visit starts empty. Only the host knows which character is coming.
   const body=template.slice(template.indexOf("<body>")+6,template.indexOf("<script>/* SCRIPT */"))
     .replace("<!-- COAST -->","").replace("PLAYER_DATA","").replace("GUEST_DATA","").replace("LOOKS_DATA","e30=");
-  const contained="body{contain:layout size;container-type:size;width:100vw;height:100vh}\n"+
-    read("style.css").replace(/@media\s*(?:\(pointer:\s*coarse\),\s*)?/g,"@container ").replaceAll("vw","cqw");
+  const contained=read("style.css").replace(/@media\s*(?:\(pointer:\s*coarse\),\s*)?/g,"@container ").replaceAll("vw","cqw");
   const demo={manifest:JSON.parse(read("land.json")),body,style:contained,script:game,assets};
-  const releases=installLands(play,[demo,...extra.map(p=>readLand(p.slice(7)))],runtime);
+  const runtimes=new Map([[defaultThree,runtime]]);
+  const releases=installLands(play,[demo,...extra.map(p=>readLand(p.slice(7)))],version=>{
+    if (!runtimes.has(version)) runtimes.set(version,loadThree(out,version).script+"\n;\n"+sdk);
+    return runtimes.get(version);
+  });
   // The fork's default branch does not contain the example.
   releases[0].sourcePath="/tree/codex/three-land/experiments/breakwater";
   buildDirectory(out,player,looks,releases);

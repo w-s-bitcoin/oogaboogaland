@@ -1,7 +1,7 @@
 // Attach the offline visitor and installed land catalog to the portable build.
 // No modifications to the engine script, official registry or Worker.
 import {createHash} from "node:crypto";
-import {readFileSync,writeFileSync} from "node:fs";
+import {mkdirSync,readFileSync,writeFileSync} from "node:fs";
 import {resolve} from "node:path";
 
 const read=path=>readFileSync(new URL(path,import.meta.url),"utf8");
@@ -11,8 +11,9 @@ export function buildDirectory(out,player,{pets,movements},releases) {
   const handle=JSON.parse(player).character.handle;
   // The local identity is an explicit fixture. OBL boots with its live services off.
   const route="debug=1&scene=bifrost&net=0&chain=0&pos=0&welcome=0&nosim=1&character="+encodeURIComponent(handle);
-  const setup='history.replaceState(null,"",location.pathname+"?'+route+'");';
-  const code=[read("../player-sdk/crossing.js"),read("../player-sdk/land-host.js"),read("directory.js")].join("\n");
+  const setup='const landStart=location.hash.slice(1);history.replaceState(null,"",(location.pathname==="/" ? "/index.html" : location.pathname)+"?'+route+'");';
+  const code=[read("../player-sdk/crossing.js"),read("../player-sdk/land-routes.js"),
+    read("../player-sdk/land-host.js"),read("directory.js")].join("\n");
   const css=read("directory.css");
   const fixture=read("directory.html").replace("BODY_DATA",player.toString("base64"))
     .replace("PROFILE_DATA",data({pets,movements})).replace("LAND_DATA",data(releases));
@@ -26,4 +27,15 @@ export function buildDirectory(out,player,{pets,movements},releases) {
     throw new Error("Rebuild OBL and check the offline policy before packaging the directory");
   writeFileSync(resolve(out,"play/bifrost.html"),page);
   writeFileSync(resolve(out,"play/index.html"),page);
+  // Plain static servers can resolve fresh visits and reloads without a rewrite rule.
+  // A stale redirect can only request a slug from the current chamber's catalog.
+  for (const slug of ["",...releases.map(row=>row.slug || row.id)]) {
+    const dir=resolve(out,"play/x",slug);
+    mkdirSync(dir,{recursive:true});
+    writeFileSync(resolve(dir,"index.html"),'<!doctype html><html lang="en"><meta charset="utf-8">'+
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; base-uri \'none\'">'+
+      '<link rel="icon" href="data:,">'+
+      '<meta http-equiv="refresh" content="0;url=/bifrost.html#/x/'+slug+'">'+
+      '<title>₿IFRÖST</title><a href="/bifrost.html#/x/'+slug+'">Open ₿IFRÖST</a></html>\n');
+  }
 }

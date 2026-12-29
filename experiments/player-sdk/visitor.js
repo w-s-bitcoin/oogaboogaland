@@ -19,6 +19,11 @@ function connectOogaLand({open, resize, start, changed, dispose}, host=window) {
   }
   function size(m) {
     if (![m.width,m.height].every(n=>Number.isInteger(n) && n>0 && n<=16384)) throw new Error("Invalid viewport");
+    // An embedded document's layout viewport can be wider than the visible game.
+    // Make fixed HUD controls and container queries follow the same pixels as the canvas.
+    const root=host.document.getElementById("land-root");
+    root.style.width=m.width+"px";
+    root.style.height=m.height+"px";
     resize(m.width,m.height);
   }
   port.onmessage=async({data:m})=>{

@@ -1,11 +1,26 @@
-#joy-move,#jump,#pet-note { position:fixed; color:#fff; background:#102535d9; border:1px solid #fff6; border-radius:32px; touch-action:none; }
-#jump,#pet-note { min-height:46px; padding:0 18px; font:600 15px system-ui,sans-serif; }
+#joy-move,#jump,#pet-note,#ooga-actions button { color:#fff; background:#102535e8; border:1px solid #fff6; border-radius:32px; touch-action:none; }
+#joy-move,#jump,#pet-note,#ooga-actions { position:fixed; z-index:2; }
+#jump,#pet-note,#ooga-actions button { min-height:46px; padding:0 18px; font:600 15px system-ui,sans-serif; cursor:pointer; }
 #joy-move,#jump { display:none; bottom:max(32px,env(safe-area-inset-bottom)); }
-#jump { right:22px; }
+#jump { right:max(22px,env(safe-area-inset-right)); }
 #pet-note { left:50%; transform:translateX(-50%); top:16%; }
 #pet-note[hidden] { display:none; }
-#joy-move { left:22px; width:104px; height:104px; border-radius:50%; }
+#joy-move { left:max(22px,env(safe-area-inset-left)); width:104px; height:104px; border-radius:50%; }
 #joy-move > div { position:absolute; inset:28px; background:#fffc; border-radius:50%; }
 @media (pointer:coarse),(max-width:800px) {
   #joy-move,#jump { display:block; }
+}
+#ooga-actions { display:flex; gap:8px; left:50%; transform:translateX(-50%); bottom:max(32px,env(safe-area-inset-bottom)); }
+#ooga-actions #ooga-action { background:var(--ooga-accent,#ffa920); color:var(--ooga-ink,#161526); }
+#ooga-actions button:focus-visible { outline:3px solid white; outline-offset:2px; }
+#ooga-actions[hidden],#ooga-actions button[hidden],.ooga-paused :is(#joy-move,#jump,#pet-note,#ooga-actions) { display:none; }
+@container (max-width:800px) or ((max-height:480px) and (max-width:960px)) {
+  #land-root #joy-move,#land-root #jump { display:block; }
+  #land-root.ooga-paused :is(#joy-move,#jump) { display:none; }
+  #ooga-actions { left:auto; right:max(16px,env(safe-area-inset-right)); transform:none;
+    bottom:calc(max(32px,env(safe-area-inset-bottom)) + 56px); flex-direction:column-reverse; align-items:flex-end; max-width:calc(100cqw - 152px); }
+  #ooga-actions button { max-width:100%; padding:4px 13px; overflow-wrap:anywhere; }
+}
+@container (max-height:480px) and (min-width:520px) {
+  #ooga-actions { flex-direction:row; }
 }

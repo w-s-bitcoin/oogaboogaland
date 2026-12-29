@@ -5,17 +5,21 @@ import { lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Script } from "node:vm";
 import { controls } from "./build.mjs";
+import { checkVersion, defaultThree } from "./versions.mjs";
 import { aimMarkup, aimStyles, equipmentMarkup } from "./assemble.mjs";
 
 const hash=text=>"'sha256-"+createHash("sha256").update(text).digest("base64")+"'";
 const encode=text=>Buffer.from(text).toString("base64");
+const slug=value=>typeof value==="string" && value.length<=48 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
 const text=(s,max)=>typeof s==="string" && s && s===s.trim() && s.length<=max && !/[\u0000-\u001f\u007f]/.test(s);
 export function validateLand(row) {
-  if (!row || Object.keys(row).length!==5 || row.protocol!==1 ||
-      !text(row.id,48) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(row.id) || row.id.startsWith("world-") ||
+  const versioned=row && Object.hasOwn(row,"three"), named=row && Object.hasOwn(row,"slug");
+  if (!row || Object.keys(row).length!==5+Number(versioned)+Number(named) || row.protocol!==1 ||
+      !slug(row.id) || row.id.startsWith("world-") || (named && !slug(row.slug)) ||
       !text(row.name,64) || !text(row.description,240) ||
       !text(row.repository,140) || !/^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9._-]*$/i.test(row.repository))
-    throw new Error("Invalid land.json. Expected protocol 1, id, name, description and repository.");
+    throw new Error("Invalid land.json. Expected protocol 1, id, name, description and repository, with optional slug and three.");
+  if (versioned) checkVersion(row.three);
   return row;
 }
 
@@ -53,17 +57,20 @@ const launch=`(() => {
 
 export function installLands(out,lands,runtime) {
   if (!lands.length || lands.length>64) throw new Error("Install between 1 and 64 lands");
-  const ids=new Set();
+  const ids=new Set(), slugs=new Set();
   for (const {manifest} of lands) {
-    const {id}=validateLand(manifest);
+    const {id,slug=id}=validateLand(manifest);
     if (ids.has(id)) throw new Error("Duplicate land: "+id);
+    if (slugs.has(slug)) throw new Error("Duplicate land slug: "+slug);
     ids.add(id);
+    slugs.add(slug);
   }
   return lands.map(({manifest,style,body,script,assets=[]})=>{
     const {id}=manifest;
     const defaults=body.includes("<!-- OOGA -->") ? controls() : null;
-    const css=style+"\n"+(defaults?.css || "")+"\n"+aimStyles();
-    const code=runtime+"\n;\n"+script;
+    const css="body{margin:0;overflow:hidden}#land-root{contain:layout size;container-type:size}\n"+
+      style+"\n"+(defaults?.css || "")+"\n"+aimStyles();
+    const code=runtime(manifest.three ?? defaultThree)+"\n;\n"+script;
     // Parse only. No package install, imports, build hooks or evaluation.
     new Script(code,{filename:id+"/game.js"});
     const markup=defaults ? body.replace("<!-- OOGA -->",()=>defaults.html) :

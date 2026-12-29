@@ -1,6 +1,5 @@
-// OBL side. Only locally installed releases have a visit action. No URL from
-// a listing, the page address or a message can select a frame or a visitor.
-function installOogaLands(BL, releases, omitted=[]) {
+// OBL side. A route may select a reviewed slug. Only the host supplies the frame and visitor.
+function installOogaLands(BL, releases, omitted=[], start="") {
   const replaced=new Set(omitted);
   const installed=releases.filter(release=>{
     const site=BL.caveDirectory.registry.entries.find(row=>row.id===release.id);
@@ -10,8 +9,9 @@ function installOogaLands(BL, releases, omitted=[]) {
   });
   const dialog=document.getElementById("land-visit"), back=document.getElementById("land-back");
   const status=document.getElementById("land-loading");
+  const routes=landRoutes(BL,installed,start,leave);
   let active=null;
-  function close(view) {
+  function close(view,departing=false) {
     const visit=active;
     if (!visit) return;
     active=null;
@@ -19,10 +19,12 @@ function installOogaLands(BL, releases, omitted=[]) {
     visit.stop?.();
     visit.port?.close();
     visit.frame.remove();
+    visit.releaseSound();
     dialog.close();
     visit.pilot.setActive(true);
     if (!adoptOogaView(visit.pilot,view)) adoptOogaView(visit.pilot,visit.entry.view);
     document.getElementById("scene").focus({preventScroll:true});
+    routes.closed(departing);
   }
   function fail() {
     close();
@@ -50,15 +52,18 @@ function installOogaLands(BL, releases, omitted=[]) {
     frame.sandbox="allow-scripts allow-pointer-lock";
     frame.referrerPolicy="no-referrer";
     frame.allow="camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'; fullscreen 'none'";
-    frame.src="./"+release.file;
+    frame.src="/"+release.file;
     const entry={view:oogaView(pilot),held:pilot.player.weapon.parked?.held};
     document.exitPointerLock?.();
     pilot.setActive(false);
-    active={pilot,handle,frame,entry,timer:setTimeout(fail,30000),ready:false,leaving:false};
+    active={pilot,handle,frame,entry,releaseSound:BL.sound.holdOutput(),timer:setTimeout(fail,30000),ready:false,leaving:false};
     status.textContent="Opening "+release.name+"…";
     status.hidden=false;
-    dialog.append(frame);
-    dialog.showModal();
+    try {
+      routes.enter(release);
+      dialog.append(frame);
+      dialog.showModal();
+    } catch { fail(); }
   }
   window.addEventListener("message",event=>{
     const v=active;
@@ -85,9 +90,10 @@ function installOogaLands(BL, releases, omitted=[]) {
   window.addEventListener("resize",()=>{
     active?.port?.postMessage({op:"resize",width:innerWidth,height:innerHeight});
   });
-  window.addEventListener("pagehide",()=>close());
+  const depart=()=>close(null,true);
+  window.addEventListener("pagehide",depart);
   BL.landHost=Object.freeze({
-    get away() { return !!active; }, close,
+    get away() { return !!active; }, close:depart, playable:routes.playable,
     replaces:id=>replaced.has(id),
     entries:pilot=>installed.map(row=>({
       id:row.id, label:row.name, repo:row.repository+(row.sourcePath || ""), kind:"Unofficial demo",

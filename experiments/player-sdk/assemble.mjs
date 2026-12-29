@@ -2,6 +2,7 @@
 // network, auth, account, world feed, saves or other players. The host supplies the terrain.
 import { readFileSync } from "node:fs";
 import { writeCharacters } from "../../scripts/characters.mjs";
+import { archives } from "./versions.mjs";
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 export const modules = [
@@ -91,6 +92,8 @@ export function assemble(guest) {
   });
   return [
     "function createOogaSDK(THREE, host) {", '"use strict"; host ||= globalThis;',
+    "if (!"+JSON.stringify(Object.keys(archives).map(v=>v.split(".")[1]))+".includes(THREE?.REVISION)) "+
+      'throw new Error("Unsupported Three.js revision. Use '+Object.keys(archives).join(" or ")+' with one shared instance.");',
     read("host.js"), ...modules.map(name => source(name).replaceAll("globalThis.BL","window.BL")),
     builders(guest), particles(), ...settings, equipmentSource(),
     section(source("character-live"),"  const revision = (own, data, digest) => {","  // The registry back"),

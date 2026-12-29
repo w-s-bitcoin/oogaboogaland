@@ -13,5 +13,5 @@
   BL.characterLive.pet=body=>body===data ? pet : publishedPet(body);
   BL.characterLive.movements=body=>body===data ? profile.movements : publishedMotion(body);
   // The lab already has a cave and its own link inside OBL.
-  installOogaLands(BL,json("land-releases"),["entropylab"]);
+  installOogaLands(BL,json("land-releases"),["entropylab"],landStart);
 })();

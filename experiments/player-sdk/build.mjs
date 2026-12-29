@@ -11,12 +11,12 @@ export function controls() {
 
 export function writeSDK(out,guest) {
   mkdirSync(out,{recursive:true});
-  const sdk=[assemble(guest),read("crossing.js"),read("visitor.js")].join("\n");
+  const sdk=[assemble(guest),read("crossing.js"),read("visitor.js"),read("game.js")].join("\n");
   const markup=controls();
   writeFileSync(resolve(out,"ooga-controls.html"),markup.html);
   writeFileSync(resolve(out,"ooga-controls.css"),markup.css+"\n"+aimStyles());
   writeFileSync(resolve(out,"ooga-three-1.mjs"),sdk+
-    "\nexport { createOogaSDK, connectOogaLand, watchOoga, oogaView, adoptOogaView };\n");
+    "\nexport { createOogaSDK, connectOogaLand, attachOogaGame, watchOoga, oogaView, adoptOogaView };\n");
   return sdk;
 }
 

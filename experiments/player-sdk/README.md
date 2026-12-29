@@ -1,6 +1,6 @@
 # OBL player SDK
 
-[Play Breakwater through ₿IFRÖST](../breakwater/README.md) · [Connect another land, including The Bitcoin Block](BUILDERS.md)
+[Play Breakwater through ₿IFRÖST](../breakwater/README.md) · [Connect another land](BUILDERS.md)
 
 This unofficial, offline pilot uses OBL’s pilot, controls, crew, pet movement, camera, character validator, body renewal, wardrobe, hat fitting, personal motions and auras. The host installs reviewed local packages. The shared OBL site and its backend are unchanged.
 
@@ -14,7 +14,7 @@ node experiments/breakwater/build.mjs --bifrost
 python3 -m http.server 8159 --bind 127.0.0.1 --directory untracked/breakwater/play
 ```
 
-[Open the chamber](http://127.0.0.1:8159/) and use **Menu → Map** or **I**. Expand **Breakwater** under **Places → Independent lands**, then choose **Visit Breakwater**. Change camera modes and use **← ₿IFRÖST** to return. To check only the land, open [the standalone game](http://127.0.0.1:8159/breakwater.html).
+[Open the chamber](http://127.0.0.1:8159/) and use **Menu → Map** or **I**, or open [Independent lands](http://127.0.0.1:8159/x/) directly. Expand **Breakwater** and choose **Visit Breakwater**. Change camera modes and use **← ₿IFRÖST** to return. [The connected link](http://127.0.0.1:8159/x/breakwater) starts a fresh visit with the chamber's Ooga. [The standalone game](http://127.0.0.1:8159/breakwater.html) runs on its own.
 
 - Move with WASD, the arrow keys, both mouse buttons together, or the left stick. Run with left Shift. Space jumps, and a second press double jumps. On touch use the movement stick and the action button.
 - Turn with Q/E or drag. R/F pitch the view when free. Scroll or pinch to change camera distance, or tap the perspective button. Press 0 to reset. X toggles combat. Hold right mouse to aim, tap right Shift to swap shoulders, and press Tab to free the mouse. Escape returns from pet control or releases the view.
@@ -49,6 +49,8 @@ Use a bundled OBL handle for the chamber. The profile must list the embedded cha
 Use **Load JSON**, **Update look**, U or a drop to try a local change. The gate accepts a character, `movements/<handle>.json`, `pets/pets.json`, `wardrobe/outfits.json` or the public equipment fields `{selection,size,wardrobe}`. Loading a book adds choices without equipping one. Only the current visit changes. Reloading restores the embedded profile. No account is read or written.
 
 ## Host a player locally
+
+For a connected game, use [attachOogaGame](game.js) with the [existing-game walkthrough](BUILDERS.md). The adapter supports an existing render loop or a single managed loop, shared action and view buttons, dialogue pauses, paths, and a host-sized HUD. The lower-level player below also works offline without a visit channel.
 
 Run `node experiments/player-sdk/build.mjs` to generate the module and minimal control HTML and CSS in `untracked/player-sdk/`. [assemble.mjs](assemble.mjs) reads the engine scripts in OBL order and uses the hub camera presets. For the full equipment HUD shown here, use the [demo markup](../breakwater/index.html) and [build](../breakwater/build.mjs). For minimal controls omit `equipment: true` and use the [builder example](BUILDERS.md).
 
@@ -107,7 +109,7 @@ Only the checkout's matching builders can refit clothing or supply reviewed rig 
 
 The local entry point is `await player.revise(bytes, sequence, expectedDigest)`. Local file selection supplies a sequence and computes the canonical digest. A room integration must supply the expected digest from the trusted publication service. The adapter rejects mismatched owners, handles, digests, invalid bakes and stale deliveries. OBL's `characterLive.hosted` stages the replacement and the crew applies it on its next update. The player keeps moving. A changed set of parts can rebuild the body on the same root. Pending work expires when the visitor leaves.
 
-For a hosted land such as The Bitcoin Block, the next step would be to reuse [OBL's publication flow](../../docs/character-repos.md) for each visible player.
+For a hosted land, the next step would be to reuse [OBL's publication flow](../../docs/character-repos.md) for each visible player.
 
 1. OBL authenticates the player and authorizes the room. The room supplies the current public appearance on join and reconnect. It forwards changes only for occupants. Use an ordered revision that covers outfits, motion and pet selection even when the body digest stays the same.
 2. The OBL client resolves and validates the public data, coalesces updates and shares cached assets by digest. Keep the last good look on transient load failure. On withdrawal or moderation, cancel pending work and switch to the approved fallback. Drop stale messages from a previous room or occupant.
@@ -118,4 +120,4 @@ The prototype exercises local body and appearance revisions. Automatic publicati
 
 ## Asset credits
 
-Three.js 0.180.0 includes its MIT license in the output. Breakwater uses [Poly Haven CC0 assets](https://polyhaven.com/en/license) including [Kloppenheim 06 Pure Sky](https://polyhaven.com/a/kloppenheim_06_puresky), [Coast Rocks 01](https://polyhaven.com/a/coast_rocks_01), [Coastal Cliff 01](https://polyhaven.com/a/coastal_cliff_01), [Weathered Planks](https://polyhaven.com/a/weathered_planks), [Seaside Rock](https://polyhaven.com/a/seaside_rock) and [Rust Coarse 01](https://polyhaven.com/a/rust_coarse_01).
+Three.js 0.180.0 and 0.188.0 each include their MIT license in the output. Breakwater uses [Poly Haven CC0 assets](https://polyhaven.com/en/license) including [Kloppenheim 06 Pure Sky](https://polyhaven.com/a/kloppenheim_06_puresky), [Coast Rocks 01](https://polyhaven.com/a/coast_rocks_01), [Coastal Cliff 01](https://polyhaven.com/a/coastal_cliff_01), [Weathered Planks](https://polyhaven.com/a/weathered_planks), [Seaside Rock](https://polyhaven.com/a/seaside_rock) and [Rust Coarse 01](https://polyhaven.com/a/rust_coarse_01).

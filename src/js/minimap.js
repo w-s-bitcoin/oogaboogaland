@@ -41,7 +41,7 @@
   // visitor (cave fronts, trees, bridges, props), fades out over its last FADE pixels into the terrain beyond, and leaves
   // out clouds (`matrixCloud`) but not the scenery the outline guides skip (`sightHidden`: palms, bushes, dressing).
   const OPEN_CUT = 14, FADE = 48, SAND = 3 * TERRAIN_K;
-  const FACE_PX = 64, FACES_MAX = 64, PLAYERS_MAX = 64, TAP_PX = 26, DRAG_PX = 6, CARD_MS = 250;
+  const FACE_PX = 64, PLAYERS_MAX = 64, FACES_MAX = PLAYERS_MAX + 1, TAP_PX = 26, DRAG_PX = 6, CARD_MS = 250;
   const INK = {
     deep: "#06222c", shallow: "#0f4b58", floorDeep: "#0c1112", floorShallow: "#1d2a2b", wall: [14, 18, 17], path: [214, 190, 132],
     rim: "#d9c28c", tick: "rgba(243, 239, 228, 0.55)", north: "#ff9f2e", letter: "#f3efe4",
@@ -780,14 +780,15 @@
         }
       }
     };
+    const playerRing = id => tracked === id || selected.kind === "player" && selected.id === id ? INK.select : INK.player;
     const drawPlayers = (v, t, sweepAngle) => {
       if (!showPeople.checked) return;
       const g = v.g, k = v.k, r = (v.round ? 6 * radarIconScale() : 15) * k, rim = v.round ? v.mx - 4 * k - r : -r;
       for (let i = 0; i < playerCount; i++) {
-        const p = players[i], face = faceOf(p.body), chosen = selected.kind === "player" && selected.id === p.id, follows = tracked === p.id;
+        const p = players[i], face = faceOf(p.body);
         project(v, p.x, p.z, rim);
         if (!out.in) {
-          if (v.round) arrow(g, out.x, out.y, Math.atan2(out.x - v.mx, v.my - out.y), 4.5 * k, follows ? INK.select : INK.player);
+          if (v.round) arrow(g, out.x, out.y, Math.atan2(out.x - v.mx, v.my - out.y), 4.5 * k, tracked === p.id ? INK.select : INK.player);
           continue;
         }
         let flare;
@@ -797,7 +798,7 @@
           const bearing = (Math.atan2(out.y - v.my, out.x - v.mx) + TAU) % TAU;
           flare = Math.max(0, 1 - ((sweepAngle - bearing) % TAU + TAU) % TAU / TAU * 4);
         } else flare = 0.4 + 0.3 * Math.sin(t * 3 + i);
-        avatar(g, out.x, out.y, r, face, chosen || follows ? INK.select : INK.player, (4 + flare * 10) * k);
+        avatar(g, out.x, out.y, r, face, playerRing(p.id), (4 + flare * 10) * k);
         if (showLabels(v)) label(g, p.name, out.x, out.y + r * 1.3 + 3 * k, 12 * k);
       }
     };
@@ -1215,27 +1216,39 @@
       const row = document.createElement("button"), label = document.createElement("span"), far = document.createElement("small");
       row.type = "button"; row.dataset.player = id;
       label.textContent = name;
-      const dot = document.createElement("i"); dot.textContent = name.slice(0, 2).toUpperCase(); dot.setAttribute("aria-hidden", "true");
+      const icon = document.createElement("canvas");
+      icon.width = icon.height = FACE_PX;
+      icon.setAttribute("aria-hidden", "true");
       if (id === "" && name !== "You") far.textContent = "You";
-      row.append(dot, label, far);
+      row.append(icon, label, far);
       prepareRow(row, () => select(id === "" ? "self" : "player", id));
       playersList.append(row);
-      return { id, name, far };
+      return { id, name, far, icon, face: null, ring: "" };
+    };
+    // Ask for the same portrait even with map icons off. A new appearance replaces the cached
+    // canvas, so the row refreshes in place without disturbing focus or the open card.
+    const rowFace = (row, body) => {
+      const face = faceOf(body), ring = row.id === "" ? INK.meGlow : playerRing(row.id);
+      if (face === row.face && ring === row.ring) return;
+      row.face = face; row.ring = ring;
+      const g = row.icon.getContext("2d"), mid = FACE_PX / 2;
+      g.clearRect(0, 0, FACE_PX, FACE_PX);
+      avatar(g, mid, mid, mid * 0.8, face, ring, 0);
     };
     // Refresh distances at the card's pace. Only a roster change replaces rows and reattaches the card.
-    let visitorName = "";
+    let visitorRow = null;
     const playerRows = [];
     const showPlayers = () => {
       if (tab !== "players") return false;
       const self = selfName();
-      let changed = self !== visitorName || playerCount !== playerRows.length;
+      let changed = self !== visitorRow?.name || playerCount !== playerRows.length;
       for (let i = 0; i < playerCount && !changed; i++) {
         changed = playerRows[i].id !== players[i].id || playerRows[i].name !== players[i].name;
       }
       if (changed) {
-        visitorName = self; playerRows.length = 0;
+        playerRows.length = 0;
         playersList.replaceChildren();
-        playerRow(self, "");
+        visitorRow = playerRow(self, "");
         if (!playerCount) {
           const empty = document.createElement("p");
           empty.textContent = BL.net?.state.me ? "Nobody else is here right now." : "Sign in to see the other players here.";
@@ -1243,7 +1256,9 @@
         }
         for (let i = 0; i < playerCount; i++) playerRows.push(playerRow(players[i].name, players[i].id));
       }
+      rowFace(visitorRow, BL.net?.state.body || "");
       for (let i = 0; i < playerCount; i++) {
+        rowFace(playerRows[i], players[i].body);
         const text = `${metresTo(players[i].x, players[i].z)} m${tracked === players[i].id ? " · tracked" : ""}`;
         if (playerRows[i].far.textContent !== text) playerRows[i].far.textContent = text;
       }
@@ -1439,7 +1454,7 @@
       placeCard();
       places = lands = []; placeInfo.clear(); landInfo.clear(); captions.clear(); placesList.replaceChildren(); playersList.replaceChildren();
       playersList.style.removeProperty("--after");
-      visitorName = ""; playerRows.length = rowIndex = 0;
+      visitorRow = null; playerRows.length = rowIndex = 0;
       if (!on) { releaseScene(); show(false); }
       if (chosen) document.getElementById("scene")?.focus({ preventScroll: true });
       BL.destinationMap.mergedClosed?.(chosen);

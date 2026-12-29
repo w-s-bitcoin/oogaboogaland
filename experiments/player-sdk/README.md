@@ -82,7 +82,7 @@ nextScene.add(player.pose);
 player.enter({ pets: false, weapons: "none", jetpack: false, abilities: true });
 ```
 
-Independent lands receive the visitor’s Ooga. The hub’s gorilla selection stays in OBL. The SDK leaves T and the left bumper available to the land. Active pet control continues across a direct crossing when the destination allows pets. Entering a land without pets returns control to the Ooga. The pet follows again in a compatible land and P lets the player take control again.
+Independent lands receive the visitor’s Ooga. The hub’s gorilla selection stays in OBL. T and the left bumper trigger the land’s optional ability. Active pet control continues across a direct crossing when the destination allows pets. Entering a land without pets returns control to the Ooga. The pet follows again in a compatible land and P lets the player take control again.
 
 The SDK registers its own shortcuts and polls the pad in `step`. Use `pause(true)` at the gate and `pause(false)` on return. `equipment: true` expects the demo’s button markup. The host supplies jetpack and spare ownership separately from land permission. Omit those options for a visitor with neither. A local reload source supplies `near(cave)`, `available(cave, rounds)` and `consume(cave, rounds)`. Without one the player can still swap an owned magazine.
 
@@ -98,6 +98,12 @@ Keep the terrain callbacks pointed at the active world. Call `resize(width, heig
 | `weapons: "local"` | Park both visitor slots and equip the trusted `primary` supplied by the land. [Example mallet](../breakwater/ooga-three.js) uses OBL's melee system. |
 
 The rules are independent. Jetpacks and abilities are allowed unless explicitly disabled. For a hosted implementation the room must check equipment ownership, permissions, movement and ability effects. A signature is a built-in OBL action selected from validated traits. New behaviors need trusted SDK support. No visiting character can define a weapon, grant permission or install code through its JSON. The SDK and game share an isolated frame during connected visits. A modified client can ignore local rules.
+
+## Land abilities and interactions
+
+Use the [builder example](BUILDERS.md#land-abilities-and-interactions) with `attachOogaGame`. For a custom game loop, call `player.bindActions({ability,action})` once after opening the player. Call `player.actions.refresh()` after each `player.step(dt)` when the world has caught up. Callbacks receive the player in this case. The higher-level adapter passes the visit and refreshes the controls automatically. [Breakwater](../breakwater/game.js) shows a dash alongside a held bell interaction.
+
+Use `actions.use()` and `actions.interact()` to request the same checked actions as a button press. Both return whether they started. `actions.active`, `remaining` and `cooldown` report the ability state in simulation time. `actions.cancel()` ends an active ability and cancels a hold without resetting the cooldown. The ability belongs to the visit. A look update keeps its state. A new visit starts fresh. Never use these local timers to authorize shared rewards.
 
 ## Attach a prop
 

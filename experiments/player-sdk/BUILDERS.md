@@ -106,6 +106,29 @@ frame(dt, v) {
 - `action` is optional. Its label runs every frame. Return an empty string to hide it. Click, tap or press Enter on the focused canvas. `v.walk(points)` takes a path of world-space points. Manual movement, a blocked route, pet control and pauses cancel it. The game decides when an interaction is in range. Pause during conversations and keep the game's own dialogue buttons active.
 - For a custom HUD or protocol callbacks see [connectOogaLand](visitor.js) and [Breakwater](../breakwater/game.js). For a standalone game run `node experiments/player-sdk/build.mjs` to get the module and controls under `untracked/player-sdk/`. Supply your own supported Three.js instance and use [createOogaSDK](README.md#host-a-player-locally).
 
+### Land abilities and interactions
+
+Add either or both options to the same `attachOogaGame` call. An ability is a timed action on **T**, **LB** or its own button. A contextual action uses **Enter** or the prompt. A land can turn off the character’s own signatures with `rules.abilities: false` and still offer its own ability.
+
+```js
+ability: {
+  label: "Dash", activeLabel: "Dashing", duration: 0.55, cooldown: 1.6,
+  dash: { speed: 17, acceleration: 16, turn: 4 },
+  enabled: v => !world.busy,
+  start(v) { world.startTrail(v.position); },
+  end(v, reason) { world.stopTrail(reason); }
+},
+action: {
+  label: v => world.atBell(v.position) ? "Ring the bell" : "",
+  run(v) { world.ringBell(); }
+}
+```
+
+- Set a positive duration in seconds. Cooldown runs from activation and defaults to duration. It must be at least as long as duration. The SDK stops the guided walk on activation. Check `v.actions.active` in your frame to drive local effects. An end reason is `complete`, `blocked` or `cancelled`.
+- Omit `dash` for an effect with ordinary movement. With it, the visitor starts in the direction they face. Speed is in metres per second. Optional acceleration and turn rates control how quickly the visitor reaches that speed and turns toward movement input. Both default to zero for instant speed and a fixed heading. The pilot and crew handle movement and collision. A dash requires grounded, unaimed movement.
+- Return an empty prompt to disable interaction. For a hold, start on `run(v)` and add `release(v, cancelled)` to finish on release or abandon it on cancellation. Keep the effect local until a real release. The SDK checks range again at activation, blocks interactions during the ability and suspends actions during dialogue or pet control. Escape, loss of focus and departure cancel active input.
+- The default controls include both buttons. For your own HUD, pass a button element as `button` on either option and optionally a child element as `action.text` to preserve an icon. A land without a binding leaves that slot unused.
+
 ### 5. Attach optional props
 
 Use `const release = visit.attach("leftHand", lantern)` in `ready(visit)` or during play. Call `release()` when the visitor puts it away. The [attachment guide](README.md#attach-a-prop) covers hand, head, back and mouth placement. [Breakwater's lantern](../breakwater/ooga-three.js) shows how a land can keep a lamp upright as the hand moves.

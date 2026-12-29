@@ -45,7 +45,7 @@
   let rig, sdk, mallet, bananas, lastTime, audio, hintUntil=0, time=0, rungAt=-10, impact=1;
   let preview=false, walkToBell=false, revision=0, updating=false;
   const guide = {x:0,z:world.bellZ};
-  const action = $("action"), originalLabel = "Press U in the land to update your look. Files stay local.";
+  const originalLabel = "Press U in the land to update your look. Files stay local.";
   const picker = lookPicker($,(patch,sequence=++revision)=>rig.updateAppearance(patch,sequence));
   function reportLook() {
     if (!rig.state.fitted) return "Some pieces don’t fit this Ooga. Its own design is preserved.";
@@ -164,6 +164,21 @@
       onStrike:power=>{ if (nearBell()) ringBell(power); }
     });
     revision = 0;
+    rig.bindActions({
+      ability:{
+        label:"Dash", activeLabel:"Dashing", duration:0.55, cooldown:1.6,
+        dash:{speed:17,turn:4,acceleration:16},
+        enabled:()=>!rig.cave.weapon.meleeHeld,
+        start() { wakeAudio(); walkToBell=false; lantern.putAway(); },
+        end(_,reason) {
+          if (reason!=="cancelled" && nearBell()) ringBell(1);
+        }
+      },
+      action:{
+        button:$("action"),text:$("goal"),label:bellLabel,run:begin,
+        release(_,cancelled) { if (cancelled) rig.cancel(); else rig.attack(false); }
+      }
+    });
     landRules();
     $("name").textContent = rig.handle;
     $("original").setAttribute("aria-pressed",bytes===original);
@@ -348,15 +363,11 @@
       rig.attack(true);
     }
   }
-  action.onpointerdown = e => {
-    if (e.button!==0 || !e.isPrimary) return;
-    e.preventDefault();
-    action.setPointerCapture(e.pointerId);
-    begin();
-  };
-  action.onpointerup = e => { if (e.isPrimary) rig.attack(false); };
-  action.onpointercancel = () => rig.cancel();
-  action.onclick = e => { if (!e.detail) { begin(); rig.attack(false); } };
+  function bellLabel() {
+    return rig.cave.weapon.meleeHeld ? "Release to swing" : time-rungAt<2.6 ? "The bell is ringing!" :
+      nearBell() ? rules.weapons==="none" ? "Ring the bell" : "Hold to ring" :
+      walkToBell ? "Stop walking" : "Walk to the bell";
+  }
   window.addEventListener("blur",()=>{ walkToBell=false; rig?.cancel(); });
   // Land and file controls remain available when the pilot routes keys to the pet.
   window.addEventListener("keydown",e=>{
@@ -404,16 +415,12 @@
     if (lastBody !== rig.cave.traits.baked || driving !== !!rig.cave.pet?.drive) {
       lastBody = rig.cave.traits.baked;
       driving = !!rig.cave.pet?.drive;
-      action.hidden = driving;
       showSignature();
     }
     rig.applyCamera(camera);
     if (walkToBell && !rig.state.speed) walkToBell=false;
     const weapon=rig.cave.weapon;
-    const label=weapon.meleeHeld ? "Release to swing" : time-rungAt<2.6 ? "The bell is ringing!" :
-      nearBell() ? rules.weapons==="none" ? "Ring the bell" : "Hold to ring" :
-      walkToBell ? "Stop walking" : "Walk to the bell";
-    if ($("goal").textContent!==label) { $("goal").textContent=label; action.setAttribute("aria-label",label); }
+    rig.actions.refresh();
     const view=rig.pilot.view==="first-person" ? "3rd person" : "1st person";
     if ($("perspective").textContent!==view) $("perspective").textContent=view;
     if (weapon.meleeHeld || $("bar").style.transform!=="scaleX(0)") $("bar").style.transform="scaleX("+(weapon.meleeHeld ? weapon.meleeCharge : 0)+")";

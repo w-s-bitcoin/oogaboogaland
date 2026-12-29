@@ -523,9 +523,82 @@ console.log("Attachment points, python movement, land rules, local weapon, live 
   press(8); step(20); assert.ok(!w.aiming);
   rig.pause(true); tap("j"); tap("u"); press(12); rig.pause(false); step(50);
   assert.ok(!cave.jet && !cave.legForm,"gate cannot equip or activate");
+  // Opting into a land action reuses the vacant bumper on each device.
+  let uses=0;
+  rig.bindActions({ability:{button:element(),label:"Glow",duration:.1,cooldown:.3,
+    start(){uses++;}}});
+  press(4,10);
+  assert.equal(uses,1);
+  step(20);
+  pad.id="Xbox"; step(5); press(4);
+  assert.equal(uses,2);
+  assert.equal(pilot.player,cave);
   rig.dispose();
 }
 console.log("Touch, wheel, keyboard, captured aim, simulated gamepad, ammunition, jetpack and signature rules passed");
+
+// Rule: a local sprint must use native movement, stop at the land's wall,
+// and never steal a pet's input or a held interaction.
+{
+  const win=host(), opts=options(), button=element(), prompt=element();
+  const rig=createOogaSDK(THREE,win).open(input,{...opts,rules:{...closed,pets:true,abilities:false},
+    walkable:(a,b,x,z)=>z>2});
+  const ends=[], releases=[];
+  let starts=0, near=true, uses=0;
+  const press=k=>{key(win,k,true);key(win,k,false);};
+  const skill={button,label:"Charge",duration:1.05,cooldown:1.55,
+    dash:{speed:12.5,turn:3,acceleration:10},start(){starts++;},end(_,why){ends.push(why);}};
+  assert.throws(()=>rig.bindActions({ability:{...skill,duration:NaN}}),/Invalid land ability/);
+  const actions=rig.bindActions({ability:skill,action:{button:prompt,label:()=>near?"Ring":"",
+    run(){uses++;},release(_,aborted){releases.push(aborted);}}});
+  const step=n=>{ for(let i=0;i<n;i++) rig.step(1/60); actions.refresh(); };
+  step(2);
+  key(opts.canvas,"Enter",true);
+  assert.equal(actions.use(),false);
+  key(win,"Enter",false);
+  assert.deepEqual(releases,[false]);
+  const pointer=(type,id)=>prompt.dispatchEvent(Object.assign(new Event(type,{cancelable:true}),
+    {isPrimary:true,pointerId:id,button:0}));
+  pointer("pointerdown",3); pointer("pointercancel",4); pointer("lostpointercapture",3); pointer("pointerup",3);
+  assert.deepEqual(releases,[false,true]);
+  near=false;
+  assert.equal(actions.interact(),false);
+  near=true;
+  assert.equal(uses,2);
+  press("t"); press("t"); step(12);
+  assert.ok(actions.active && rig.state.speed>9 && !actions.interact());
+  assert.equal(starts,1);
+  step(22);
+  assert.deepEqual(ends,["blocked"]);
+  assert.ok(rig.cave.root.position.z>2 && rig.cave.root.position.z<2.3);
+  assert.ok(!actions.use() && actions.cooldown>0);
+  step(60);
+  key(win,"s",true); step(5); key(win,"s",false);
+  button.dispatchEvent(new Event("click"));
+  key(win,"d",true); step(15); key(win,"d",false);
+  assert.ok(rig.cave.root.position.x>0,"steered with pilot input");
+  step(48);
+  assert.equal(ends.at(-1),"complete");
+  assert.ok(!actions.active && !actions.use());
+  step(30);
+  rig.pause(true);
+  assert.ok(!actions.use() && !actions.interact());
+  rig.pause(false);
+  assert.ok(actions.use());
+  win.dispatchEvent(new Event("blur"));
+  assert.equal(ends.at(-1),"cancelled");
+  step(94);
+  rig.pilot.beginPet(true);
+  assert.ok(rig.cave.pet.drive && !actions.use() && !actions.interact());
+  press("Escape"); step(2);
+  assert.ok(!rig.cave.pet.drive,"Escape returns input to the Ooga");
+  assert.ok(actions.use());
+  rig.dispose();
+  assert.ok(!actions.active && !actions.use() && !actions.interact());
+  assert.equal(getEventListeners(button,"click").length,0);
+  assert.equal(getEventListeners(prompt,"pointerdown").length,0);
+}
+console.log("Land actions, charge, steering, collision, cooldown, held interactions and cleanup passed");
 
 // Regression: a change to a pre-profile bake invalidates the archived fit, even under the same handle.
 {
@@ -766,7 +839,7 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
   frame.requestAnimationFrame=setImmediate;
   frame.cancelAnimationFrame=clearImmediate;
   const elements=new Map(), get=frame.document.getElementById;
-  for (const id of ["land-root","ooga-actions","ooga-action","ooga-view","jump"]) elements.set(id,element());
+  for (const id of ["land-root","ooga-actions","ooga-action","ooga-ability","ooga-view","jump"]) elements.set(id,element());
   frame.document.getElementById=id=>elements.get(id) || get(id);
   const root=elements.get("land-root"), button=elements.get("ooga-action");
   let port, other, disposed=false, paused=false, releases=0, size, calls=0;
@@ -778,9 +851,14 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
     assert.equal(target,origin);
     port=channel;
   }};
-  const pack=new THREE.Group();
+  const pack=new THREE.Group(), effects=[];
   const visit=attachOogaGame(THREE,{
     ...options(),scene,camera,renderer,paused:()=>paused,
+    ability:{label:"Pulse",duration:.2,end(v,reason) {
+      assert.equal(disposed,false);
+      assert.equal(v.position.x,v.player.cave.root.position.x);
+      effects.push(reason);
+    }},
     action:{label:()=>"Talk",run(){ calls++; paused=true; }},
     ready:v=>{ other=v.player; v.attach("back",pack); },
     dispose:()=>{ disposed=true; }
@@ -804,8 +882,13 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
     assert.ok(visit.position.x>0 && visit.velocity.x>0);
     assert.equal(pack.parent.parent,other.pose);
     assert.equal(pack.parent.visible,false);
+    assert.ok(visit.actions.use() && !visit.walking);
+    button.dispatchEvent(new Event("click"));
+    assert.equal(calls,0);
+    for (let i=0;i<15;i++) visit.step(1/60);
     button.dispatchEvent(new Event("click"));
     assert.ok(visit.paused && !visit.walking);
+    assert.ok(!visit.actions.use());
     assert.equal(visit.walk([{x:1,z:1}]),false);
     port.postMessage({op:"resize",width:390,height:844});
     assert.deepEqual(await send({op:"look",packet}),{op:"applied",sequence:2});
@@ -862,7 +945,9 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
     guest.dispose();
     row.baked=baked;
     emit();
+    assert.ok(visit.actions.use());
     const answer=await send({op:"leave"});
+    assert.deepEqual(effects,["complete","cancelled"]);
     assert.equal(answer.op,"return");
     assert.equal(answer.view.view,"first-person");
     assert.ok(disposed);

@@ -37,7 +37,7 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
     return BL.math.mat4.rayFromView(out,view,this.size.width,this.size.height,c.fov,c.position,px,py,c.orthoMix,c.orthoHeight);
   }};
   const noop = () => {};
-  let policy = null, lastSwing = 0, paused = false;
+  let policy = null, lastSwing = 0, paused = false, actions=null, hasAbility=false;
   function petShortcut(e) {
     if (!paused && policy && cave.petAway && !BL.controls.uiKey(e) && BL.controls.matches(e,"pet")) {
       e.preventDefault();
@@ -166,6 +166,7 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
     const previous = policy;
     if (policy && policy.weapons === rules.weapons && policy.pets === rules.pets && policy.primary === rules.primary &&
         policy.jetpack === flight && policy.abilities === abilities) return;
+    actions?.api.cancel();
     if (!policy || policy.weapons !== rules.weapons || policy.primary !== rules.primary) {
       cancel();
       if (cave.placeClub) crew.setClub(cave,null);
@@ -212,11 +213,12 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
     if (paused || e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || BL.controls.uiKey(e)) return false;
     const matches = BL.controls.matches;
     if (e.repeat && !matches(e,"attack") && !matches(e,"swapWeapon") && !matches(e,"weapon")) return false;
-    if (matches(e,"escape")) pilot.escape();
+    if (matches(e,"escape")) { actions?.api.cancel(); pilot.escape(); }
     else if (matches(e,"resetView")) pilot.resetCamera();
     else if (matches(e,"view")) pilot.modeAction("mode-toggle");
     else if (matches(e,"weapon")) pilot.weaponMode(Number(e.key));
     else if (BL.crew.signatureMatch(e,cave)) signature();
+    else if (hasAbility && matches(e,"actor")) actions.api.use();
     else if (matches(e,"jetpack")) toggleJetpack();
     else if (matches(e,"twirl") && policy.abilities) crew.twirl();
     else if (matches(e,"swapWeapon")) pilot.weaponAction("weapon-toggle");
@@ -226,10 +228,22 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
   }
   window.addEventListener("keydown",e=>{ if (shortcut(e)) e.preventDefault(); });
   BL.gamepad.setContext("foot");
-  // Gorilla selection belongs to the hub. Each detected controller family has its own bindings.
+  // The hub's actor slot is free in a land. Reapply on controller family changes.
+  function bindBumper() {
+    if (hasAbility) BL.gamepad.bind("actor",["lb"]);
+    else if (BL.gamepad.bindings("actor").length) BL.gamepad.bind("actor",[]);
+  }
   const forgetPad = BL.gamepad.subscribe(change => {
-    if (change==="device" && BL.gamepad.bindings("actor").length) BL.gamepad.bind("actor",[]);
+    if (change==="device") bindBumper();
   });
+  bindBumper();
+  function bindActions(spec,context=player) {
+    if (actions || listeners.signal.aborted) throw new Error("Bind land actions once per visitor");
+    actions=landActions(player,canvas,spec,context,()=>paused);
+    hasAbility=!!spec.ability;
+    if (hasAbility) bindBumper();
+    return actions.api;
+  }
   let time=0, lastBody=data;
   const pose = new THREE.Group();
   const display = drawPlayer(root,pose,cave);
@@ -243,12 +257,13 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
     lookDirty = false;
   }
   fitAppearance();
-  function step(dt, guide = null) {
+  function step(dt, guide = null, afterMove = null) {
     time += dt;
     BL.gamepad.poll();
     if (lookDirty && cave.traits.baked===BL.characters.get(name).baked) fitAppearance();
     pilot.readInput(dt);
-    if (guide && !pilot.controls.moving()) {
+    const driving=actions?.drive(dt);
+    if (!driving && !paused && guide && !pilot.controls.moving()) {
       const dx = guide.x - cave.root.position.x, dz = guide.z - cave.root.position.z;
       const length = Math.hypot(dx,dz);
       if (length>0.01) crew.steer(dx/length,dz/length,0,1);
@@ -262,12 +277,16 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
     display.sync();
     state.speed = dt ? Math.hypot(cave.root.position.x-x,cave.root.position.z-z)/dt : 0;
     state.time = time;
+    // A land reacting to an impact needs the position reached on this step.
+    afterMove?.(dt);
+    actions?.tick(dt);
     // Detect the native swing, including instant keyboard strikes and charged releases.
     if (weapon.primaryOwned && weapon.meleeTime>lastSwing) onStrike(weapon.meleeCharge);
     lastSwing = weapon.meleeTime;
   }
   function pause(on) {
     if (on) {
+      actions?.api.cancel();
       cancel();
       input.suspend();
     } else {
@@ -294,6 +313,7 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
     target.projectionMatrixInverse.copy(target.projectionMatrix).invert();
   }
   function dispose() {
+    actions?.dispose();
     cancel();
     BL.gamepad.hold(true);
     forgetPad();
@@ -304,7 +324,8 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
     shared.fx.clearParticles();
     display.dispose();
   }
-  return { pose, camera, pilot, crew, cave, state, attach:display.attach, handle:name, get version() { return cave.traits.baked?.body || reader.BODY; },
+  const player={ pose, camera, pilot, crew, cave, state, bindActions, get actions(){return actions?.api;},
+    attach:display.attach, handle:name, get version() { return cave.traits.baked?.body || reader.BODY; },
     get isDefault() { return !cave.traits.baked; },
     get companion() { return !cave.pet || cave.petAway ? "none" : cave.pet.python ? "python-ground-v1" : (look.pet || look.equipment.wardrobe?.pet)?.species || "pet"; },
     get signatureKey() { return BL.crew.signatureOf(cave) ? BL.crew.signatureKey(cave) : null; },
@@ -315,4 +336,5 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
     get petChoice() { return structuredClone(look.pet || look.equipment.wardrobe?.pet); },
     get movements() { return look.movements ? structuredClone(look.movements) : null; },
     signature, revise, updateAppearance, enter, attack, cancel, shortcut, pause, step, resize, applyCamera, dispose };
+  return player;
 }

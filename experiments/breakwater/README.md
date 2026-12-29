@@ -4,6 +4,8 @@ A single-player Three.js coast reached through the ₿IFRÖST Map. This is the u
 
 ## Play the example
 
+Face the bell and press **T**, the left bumper or **Dash** to sprint along the pier. A dash that finishes within reach rings the bell. **Enter** or the bell button starts a guided walk from farther away. Up close, hold and release to swing. The Ooga’s own signature still has its regular shortcut.
+
 From the root of the `codex/three-land` checkout with Node 22, npm, tar, curl and Python 3 available, run
 
 ```sh

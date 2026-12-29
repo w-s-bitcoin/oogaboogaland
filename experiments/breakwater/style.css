@@ -89,6 +89,13 @@ button svg { width: 19px; height: 19px; stroke: currentColor; stroke-width: 1.85
 @media(max-width: 500px) { #meter { top: 75px; left: 14px; } }
 
 #perspective { height: 43px; }
+#ooga-ability { min-width:98px; border-color:#ffcd76; }
+#ooga-ability:disabled { color:#c6d4d9; cursor:default; }
+#ooga-ability.ooga-active { background:#ffcd76; color:#102535; }
+#action:disabled { opacity:.6; cursor:default; }
+@media (min-width:966px) {
+  #ooga-ability:not(:disabled)::before { content:"T"; color:#ffcd76; }
+}
 @media (max-width: 1080px) and (min-width: 721px) {
   #controls { flex-wrap: wrap-reverse; width: 145px; justify-content: flex-end; }
 }

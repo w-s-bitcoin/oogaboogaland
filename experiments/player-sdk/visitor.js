@@ -11,7 +11,9 @@ function connectOogaLand({open, resize, start, changed, dispose}, host=window) {
     if (firstFrame!==undefined) host.cancelAnimationFrame(firstFrame);
     port.close();
     host.removeEventListener("pagehide",close);
-    try { dispose?.(); } finally { rig?.dispose(); }
+    // End holds and effects while the game's props and audio are still live.
+    try { rig?.actions?.cancel(); }
+    finally { try { dispose?.(); } finally { rig?.dispose(); } }
   }
   function leave() {
     if (closed) return;

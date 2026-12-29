@@ -99,6 +99,6 @@ export function assemble(guest) {
     read("host.js"), ...modules.map(name => source(name).replaceAll("globalThis.BL","window.BL")),
     builders(guest), particles(), ...settings, equipmentSource(),
     section(source("character-live"),"  const revision = (own, data, digest) => {","  // The registry back"),
-    read("appearance.js"), outfits(), read("player.js"), read("three.js"), "return sdk;","}"
+    read("appearance.js"), outfits(), read("land-actions.js"), read("player.js"), read("three.js"), "return sdk;","}"
   ].join("\n");
 }

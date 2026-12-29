@@ -21,7 +21,7 @@
 // by Play, Explore and Learn (`BL.destinationMap.places()`, and ₿IFRÖST's lands), the players here, the chosen one's
 // card and the radar's switch. Drag or the arrow keys pan, the wheel, a pinch, a double tap or + and − zoom,
 // Recenter follows the visitor again and the compass turns north up or the view's heading up.
-// A tap on yourself centres the map at the current scale. Places and Players each remember their expanded row
+// A tap on yourself opens your Players row and centres the map at the current scale. Both tabs remember their expanded row
 // and scroll position until the map closes. Tap another player, a landmark or the ground to turn to a
 // player or track them (the radar then draws a line to them), Guide me to a landmark or view it where available, or
 // drop a marker of one's own that the radar points to. Drawing allocates nothing but the card's words when they change.
@@ -1253,6 +1253,7 @@
     // ---------- the full-screen map ----------
     const pointers = new Map();
     let dragging = false, downX = 0, downY = 0, pinch = 0, lastTap = 0;
+    let lastTapX = 0, lastTapY = 0;
     const zoomAt = (factor, px, py) => {
       const v = wide;
       const limit = Math.min(MAX_RANGE, fitRange(v));
@@ -1294,8 +1295,8 @@
         if (d < best) { best = d; kind = "poi"; id = p.name; }
       }
       project(v, at.x, at.z, 0);
-      if (Math.hypot(out.x - px, out.y - py) <= best) { centerSelf(); return; }
-      setTab(kind === "player" ? "players" : "places");
+      if (Math.hypot(out.x - px, out.y - py) <= best) { kind = "self"; id = ""; centerSelf(); }
+      setTab(kind === "player" || kind === "self" ? "players" : "places");
       if (kind === "pin") select("pin", "", pin.x, pin.z, true);
       else if (kind) select(kind, id, 0, 0, true);
       else { const w = unproject(v, px, py); select("ground", "", w.x, w.z, true); }
@@ -1335,9 +1336,10 @@
       if (pointers.size) return;
       if (!dragging) {
         const now = performance.now();
-        if (now - lastTap < 300) zoomAt(0.55, q.x, q.y);
+        // Two quick taps on different faces still select the second player.
+        if (now - lastTap < 300 && Math.hypot(q.x - lastTapX, q.y - lastTapY) <= TAP_PX * wide.dpr) zoomAt(0.55, q.x, q.y);
         else tapAt(q.x, q.y);
-        lastTap = now;
+        lastTap = now; lastTapX = q.x; lastTapY = q.y;
       }
       dragging = false; pinch = 0;
     };

@@ -52,32 +52,84 @@
     BL.characterLive.notify(handle);
   };
 
-  // Keep the existing card and actions in tab order with the selected row.
-  // The map can also select a pin or bare ground, which have no matching row.
-  const anchors=CSS.supports("(position-anchor:--place) and (position-visibility:anchors-visible)");
-  function positionCard() {
-    const card=document.getElementById("minimap-card");
-    if (card.hidden || card.parentElement?.parentElement?.id!=="minimap-places") return;
-    const row=card.previousElementSibling.getBoundingClientRect();
-    const list=card.parentElement.parentElement.getBoundingClientRect();
-    card.style.setProperty("--preview-top",row.bottom+"px");
-    card.style.setProperty("--preview-right",innerWidth-row.right+"px");
-    card.style.setProperty("--preview-width",row.width*.48+"px");
-    card.style.setProperty("--preview-visible",row.bottom<=list.top || row.top>=list.bottom ? "hidden" : "visible");
+  // All directory entries use the Map's one live description and its native actions.
+  // Return it to the panel before rebuilding the list or showing a pin or player.
+  const rows=":scope > section > h3, :scope > section > button";
+  function resetSpace(list) {
+    for (const item of list.querySelectorAll(rows)) item.style.removeProperty("--room");
+    list.style.removeProperty("--after");
   }
-  if (!anchors) {
-    document.getElementById("minimap-places").addEventListener("scroll",positionCard);
-    window.addEventListener("resize",positionCard);
+  // With no more scroll room above, share the difference across the preceding
+  // gaps. Keeping it all at the top would leave a growing hole below the tabs.
+  function spaceAbove(list,anchor,height) {
+    const items=list.querySelectorAll(rows);
+    const count=Array.prototype.indexOf.call(items,anchor);
+    for (let i=0;i<count;i++) {
+      // Scrolling on a high-density display can leave a fractional pixel.
+      const gap=i===count-1 ? height : Math.round(height/(count-i));
+      items[i].style.setProperty("--room",gap+"px");
+      height-=gap;
+    }
   }
-  BL.previewCard=(list,card,layers)=>{
-    const row=list.querySelector('button[aria-pressed="true"]');
-    if (!row) { layers.before(card); return; }
-    row.after(card);
-    // Tapping the map can select a row outside the list's viewport.
-    const line=row.getBoundingClientRect(), area=list.getBoundingClientRect();
-    if (!list.hidden && (line.bottom<=area.top || line.top>=area.bottom)) row.scrollIntoView({block:"nearest"});
-    if (!anchors) positionCard();
+  BL.prepareDirectory=(list,card,layers,enabled)=>{
+    layers.before(card);
+    card.removeAttribute("aria-labelledby");
+    resetSpace(list);
+    list.toggleAttribute("data-directory",enabled);
+    if (!enabled) return;
+    list.parentElement.scrollTop=0;
+    let index=0;
+    for (const row of list.querySelectorAll("[data-place],[data-land]")) {
+      row.id="directory-row-"+index++;
+      row.setAttribute("aria-expanded","false");
+    }
   };
+  BL.previewCard=(list,card,layers,show)=>{
+    const panel=list.parentElement;
+    const previous=list.querySelector('[aria-expanded="true"]');
+    const row=list.querySelector('button[aria-pressed="true"]');
+    const anchor=row || previous;
+    // Measure before show() changes the old card's height or hides it.
+    const top=anchor?.getBoundingClientRect().top;
+    if (previous) {
+      previous.setAttribute("aria-expanded","false");
+      previous.removeAttribute("aria-controls");
+    }
+    resetSpace(list);
+    if (row) {
+      row.setAttribute("aria-expanded","true");
+      row.setAttribute("aria-controls",card.id);
+      card.setAttribute("aria-labelledby",row.id);
+      row.after(card);
+    } else {
+      card.removeAttribute("aria-labelledby");
+      layers.before(card);
+    }
+    show();
+    if (!anchor || list.hidden || (!row && !card.hidden)) return;
+
+    // A map pin may select a destination outside the visible list. Only that
+    // case needs to bring a new row into view.
+    const area=panel.getBoundingClientRect();
+    if (row && (top+row.offsetHeight<=panel.firstElementChild.getBoundingClientRect().bottom || top>=area.bottom)) {
+      row.scrollIntoView({block:"center"});
+      return;
+    }
+    // Scrolling alone clamps at either end. Supply only the missing space,
+    // measured afresh each time, so even a switch down the list at scrollTop 0
+    // leaves the chosen button under the pointer. Never scroll to the card.
+    const delta=anchor.getBoundingClientRect().top-top;
+    const target=panel.scrollTop+delta;
+    const limit=panel.scrollHeight-panel.clientHeight;
+    if (target<0) spaceAbove(list,anchor,-target);
+    if (target>0 && target>=limit) {
+      // A short list stretches to fill the panel before it starts scrolling.
+      const slack=list.getBoundingClientRect().bottom-list.lastElementChild.getBoundingClientRect().bottom;
+      list.style.setProperty("--after",target-limit+Math.max(0,slack)+1+"px");
+    }
+    panel.scrollTop=Math.max(0,target);
+  };
+
   const lands=[
     {id:"tidemark",label:"Tidemark",about:"Ring the garden bell with your Ooga."},
     {id:"breakwater",label:"Breakwater",about:"Explore the coast at sunset."}
@@ -109,8 +161,9 @@
   $("map").onclick=()=>{
     tools(false);
     BL.destinationMap.open();
-    const row=document.querySelector('[data-land="breakwater"]');
-    row?.scrollIntoView({block:"nearest"});
+    // Include the settings below the last two rows, leaving space to expand.
+    const panel=document.querySelector("#minimap-places[data-directory]")?.parentElement;
+    if (panel) panel.scrollTop=panel.scrollHeight;
   };
   function resume(view) {
     clearTimeout(timeout);

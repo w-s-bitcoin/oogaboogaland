@@ -36,7 +36,7 @@ node experiments/tidemark/build.mjs --coast --bifrost
 To use a local character repository, include the validated bake and `--profile` from the next section. The chamber needs a handle already in its OBL roster. Keep the generated pages local. The host and standalone previews contain the local profile data you supplied.
 
 1. [Open ₿IFRÖST](http://127.0.0.1:8159/bifrost.html). Change view as usual. **OBL loadout** simulates an equipment change or a character publication. Start with the published look or pick a hat and a companion.
-2. Open **Directory** or the chamber's Map. Select any destination to show its actions beneath that row. Select it again to close the card. This local Map lists Tidemark and Breakwater after Other lands and omits the duplicate EntropyLab site.
+2. Open **Directory** or the chamber's Map. Select a destination to expand its description and actions under its name. Selecting another closes the first and keeps the clicked row in place. Select the open row again to collapse it. This local Map lists Tidemark and Breakwater after Other lands and omits the duplicate EntropyLab site.
 3. Visit either test land. Change **OBL loadout** during play and check the applied revision in the panel. **Land rules** can hide pets in one land. **L** switches directly between lands.
 4. Change camera mode, use **Return to ₿IFRÖST**, then visit the other land. The host keeps the view, including zoom and shoulder side where applicable, and attempts to resume pet control where permitted. Each destination sets its own entrance and heading. Gorilla control stays behind. Reloading ends the demo session.
 

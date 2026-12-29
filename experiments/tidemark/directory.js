@@ -54,27 +54,10 @@
 
   // All directory entries use the Map's one live description and its native actions.
   // Return it to the panel before rebuilding the list or showing a pin or player.
-  const rows=":scope > section > h3, :scope > section > button";
-  function resetSpace(list) {
-    for (const item of list.querySelectorAll(rows)) item.style.removeProperty("--room");
-    list.style.removeProperty("--after");
-  }
-  // With no more scroll room above, share the difference across the preceding
-  // gaps. Keeping it all at the top would leave a growing hole below the tabs.
-  function spaceAbove(list,anchor,height) {
-    const items=list.querySelectorAll(rows);
-    const count=Array.prototype.indexOf.call(items,anchor);
-    for (let i=0;i<count;i++) {
-      // Scrolling on a high-density display can leave a fractional pixel.
-      const gap=i===count-1 ? height : Math.round(height/(count-i));
-      items[i].style.setProperty("--room",gap+"px");
-      height-=gap;
-    }
-  }
   BL.prepareDirectory=(list,card,layers,enabled)=>{
     layers.before(card);
     card.removeAttribute("aria-labelledby");
-    resetSpace(list);
+    list.style.removeProperty("--after");
     list.toggleAttribute("data-directory",enabled);
     if (!enabled) return;
     list.parentElement.scrollTop=0;
@@ -95,7 +78,7 @@
       previous.setAttribute("aria-expanded","false");
       previous.removeAttribute("aria-controls");
     }
-    resetSpace(list);
+    list.style.removeProperty("--after");
     if (row) {
       row.setAttribute("aria-expanded","true");
       row.setAttribute("aria-controls",card.id);
@@ -115,13 +98,11 @@
       row.scrollIntoView({block:"center"});
       return;
     }
-    // Scrolling alone clamps at either end. Supply only the missing space,
-    // measured afresh each time, so even a switch down the list at scrollTop 0
-    // leaves the chosen button under the pointer. Never scroll to the card.
+    // Compensate for the old description using the panel's scroll position.
+    // Keep the rows and section headings at their natural spacing.
     const delta=anchor.getBoundingClientRect().top-top;
     const target=panel.scrollTop+delta;
     const limit=panel.scrollHeight-panel.clientHeight;
-    if (target<0) spaceAbove(list,anchor,-target);
     if (target>0 && target>=limit) {
       // A short list stretches to fill the panel before it starts scrolling.
       const slack=list.getBoundingClientRect().bottom-list.lastElementChild.getBoundingClientRect().bottom;

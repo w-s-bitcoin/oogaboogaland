@@ -40,8 +40,7 @@
 }
 #minimap-places[data-directory]::after { content:""; display:block; height:var(--after,0); }
 #minimap-places[data-directory] > section { display:flex; flex-direction:column; }
-#minimap-places[data-directory] > section > h3 { margin-top:calc(8px + var(--room,0px)); line-height:16px; }
-#minimap-places[data-directory] > section > button { margin-bottom:var(--room,0); }
+#minimap-places[data-directory] > section > h3 { margin-top:8px; line-height:16px; }
 @media (max-width:800px) {
   /* Leave room for both local previews in sequence, including wrapped text. */
   #minimap-places[data-directory] { padding-bottom:clamp(28px,396px - 100vw,48px); }

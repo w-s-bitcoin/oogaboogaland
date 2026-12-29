@@ -820,16 +820,18 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
 
 // Contract: carry the host's current selection and camera into a fresh land.
 // A notification about the same look, a private field or a different visitor
-// changes nothing. Withdrawal stops both subscriptions.
+// changes nothing. Withdrawal stops all subscriptions, including account changes.
 {
   const sdk=createOogaSDK(THREE,host()), baked=JSON.parse(input);
   const row={handle:baked.character.handle,github:baked.character.github,baked,digest:BL.lifehash.hash(JSON.stringify(baked))};
   const listeners=new Set(), subscribe=fn=>{ listeners.add(fn); return ()=>listeners.delete(fn); };
+  const accounts=new Set();
   const emit=()=>{ for (const fn of listeners) fn(row.handle); };
   const record={selection:straw(sdk),size:110,wardrobe:null,revision:5,declined:"private"};
   const source={
     characterBaked:BL.characterBaked,lifehash:BL.lifehash,
-    net:{state:{me:{id:1}}},characters:{get:()=>row},characterWardrobe:BL.characterWardrobe,
+    net:{state:{me:{id:1}},subscribe(fn){ accounts.add(fn); return ()=>accounts.delete(fn); }},
+    characters:{get:()=>row},characterWardrobe:BL.characterWardrobe,
     equipment:{state:{loaded:false,record},subscribe},
     characterLive:{subscribe,movements:()=>movements,pet:()=>({item:"custom",species:"crocodile",size:125})}
   };
@@ -1014,8 +1016,9 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
     port.close();
   }
   source.net.state.me=null;
-  emit();
+  for (const fn of accounts) fn();
   assert.ok(withdrawn);
+  assert.equal(accounts.size,0);
   assert.equal(listeners.size,0);
   stop();
   rig.dispose();

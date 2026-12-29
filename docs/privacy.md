@@ -2,6 +2,24 @@
 
 <!-- Moved out of AGENTS.md word for word so agents load it only when they need it. Each file's own header comment is the first source; this is the map. -->
 
+## Independent land pilot on the personal fork
+
+Account travel is off by default. Choosing **Visit as my Ooga** lets the named game read
+the public character, handle, active equipment, pet, movements, camera view and a player
+identifier specific to the land and its repository. The identifier is stable across visits
+while the server key stays the same. Other games can still recognize the public handle.
+The chamber keeps the account session, GitHub account ID and private wardrobe to itself.
+**Play as guest** sends a generic Ooga and the camera view without a player identifier or
+personal appearance updates. The host still checks its normal OBL sign-in state.
+
+During [authorization](auth-and-presence.md#independent-land-visits-on-the-personal-fork),
+D1 holds at most one pending code hash and challenge per session hash and land, with the
+destination, public handle, appearance revision and expiry. It expires after 30 seconds.
+Exchange, replacement and session deletion remove the old grant. Daily cleanup while enabled
+deletes expired rows. This table keeps no completed visit history.
+
+## Island services
+
 The island Worker periodically reads all active OogaBoogaX members from GitHub, including private members
 and people who have never played. Its private D1 database holds only the latest complete list of numeric
 GitHub IDs and the time of that check, replacing it at the next successful sync. After an hour without a

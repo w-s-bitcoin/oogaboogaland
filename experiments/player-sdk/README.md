@@ -155,7 +155,7 @@ For a hosted land, the next step would be to reuse [OBL's publication flow](../.
 3. Apply the destination's permissions to every revision. A new pet can appear immediately where allowed. Elsewhere keep the latest choice for the next compatible visit. Retain the local mallet until departure.
 4. Enforce equipment, damage, inventory writes and ability limits in the room service. Scope land items to that room. Keep OBL credentials, private wardrobe data and global inventory authority out of builder code. Charge hosting usage to the builder, including the room traffic, with no player entry fee.
 
-The prototype exercises local body and appearance revisions. Automatic publication delivery, authenticated equipment, remote players, server enforcement, voice and billing are future work.
+The [account pilot](BUILDERS.md#account-travel) uses the OBL Worker session to authorize the starting look. The host supplies its current equipment and forwards appearance changes it observes. Remote players, delivery of room updates, server enforcement of gameplay, voice and billing are future work.
 
 ## Asset credits
 

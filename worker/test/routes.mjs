@@ -81,6 +81,7 @@ anthropic = class { constructor() { throw new Error("Unexpected Claude call"); }
   const world = load("world", { ...http, ...inspectReport, ...cpuModel, ...worldReport }, ["handleWorld", "createWorldHandler", "handleWorldLive", "createWorldLiveHandler",
     "answerFor", "REFRESH_MS", "LIVE_MS", "EMPTY_MS", "RETRY_S"]);
   const main = load("index", {
+    ...load("land-travel", { ...http, ...crypto, ...revisions }, ["handleLandTravel"]),
     syncChatHosts: env => syncChatHosts(env, fetcher),
     syncRevisionModerators: (env, at) => syncRevisionModerators(env, at, fetcher),
     ...http, ...db, ...auth, ...api, ...repos, ...moderation, ...equipment, ...donations, ...tess, ...highscores, ...replays, ...replayStore, ...plays, ...reports, ...reviewNotices, ...inspect, ...world, ...summaries, inspectEdge: inspectReport.inspectEdge, gameName, GAME_KINDS }, ["worker"]);

@@ -32,6 +32,7 @@ function watchOoga(BL,handle,publish,withdraw,land={},shelf={}) {
     disposed=true;
     stopEquipment();
     stopCharacter();
+    stopAccount?.();
   }
   function changed() {
     if (disposed) return;
@@ -48,7 +49,7 @@ function watchOoga(BL,handle,publish,withdraw,land={},shelf={}) {
       return;
     }
     // A signed-out offline pilot uses OBL's empty record. An account must wait for its equipment.
-    if (account != null && !BL.equipment.state.loaded) return;
+    if (account != null && BL.equipment.state.supported!==false && !BL.equipment.state.loaded) return;
     if (!choice || observed!==body || digest!==row.digest) {
       observed=body;
       digest=row.digest;
@@ -91,6 +92,9 @@ function watchOoga(BL,handle,publish,withdraw,land={},shelf={}) {
   }
   const stopEquipment=BL.equipment.subscribe(changed);
   const stopCharacter=BL.characterLive.subscribe(name=>{ if (name===handle) changed(); });
+  const stopAccount=account != null ? BL.net.subscribe(()=>{
+    if (BL.net.state.me?.id!==account) changed();
+  }) : null;
   changed();
   return stop;
 }

@@ -28,6 +28,23 @@ Choose **Walk to the bell** with your left hand free to carry a lantern. It stay
 
 The first build downloads and verifies Three.js and the [coast assets](coast-assets.json). The local pages are large and can contain your fixture data. Keep the generated files local.
 
+### Test account travel
+
+For the opt-in [OBL Worker path](../../docs/auth-and-presence.md#independent-land-visits-on-the-personal-fork), build the host and run the local sign-in contract from the repository root.
+
+```sh
+npm run build
+npm run build:worker-data
+node experiments/breakwater/build.mjs --accounts
+node --test worker/test/land-travel.test.mjs
+```
+
+The contract uses an in-memory database with the OBL migrations and simulated GitHub responses. It needs no live credentials. The build accepts the usual `--land=../bell-tower/ooga/connected` option. It rejects offline character, profile and `--travel` overrides.
+
+The output in `untracked/breakwater/accounts/play` needs an OBL host with same-origin `/auth/` and `/api/` routes for account visits. Serve only the current release files, verify their content hashes and apply the generated `_headers` policy to game responses. A static file server alone cannot authorize an account. These large single-file previews are local development artifacts.
+
+The operator reviews each release and its source before installing the matching entries from `accounts/catalog.json` as the `LAND_TRAVEL_CATALOG` object. Keep that file outside the served directory. The Worker requires the OBL sign-in configuration, `SITE_ORIGIN`, migrated `DB` including `0058_land_travel.sql`, a `LAND_TRAVEL_LIMITER` rate limit binding and a separate random `LAND_TRAVEL_KEY` secret (32 random bytes encoded as base64url). Enable with `LAND_TRAVEL="1"` only on the configured test host. Keep the key stable for returning visitors. No deployed environment is enabled by this build.
+
 ## Build your own
 
 Start with the **[builder guide](../player-sdk/BUILDERS.md)**. The [player SDK reference](../player-sdk/README.md) covers movement, equipment, character updates, the standalone fitting room and asset credits.

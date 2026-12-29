@@ -12,6 +12,7 @@ import * as hunts from "./hunt-matches.js";
 import { handleConnectionReports, pruneConnectionReports } from "./connection-reports.js";
 import { handleGithubWebhook, handleReviews, pruneReviewNotices } from "./review-notices.js";
 import { handleApi } from "./api.js";
+import { handleLandTravel } from "./land-travel.js";
 import { handleCharacterRepos, scanInstallations } from "./character-repos.js";
 import { handleCharacterModeration, pruneCharacterReports } from "./character-moderation.js";
 import { handleChats } from "./chats.js";
@@ -156,6 +157,7 @@ export default {
     if (url.pathname.startsWith("/poker/")) return handlePoker(request, env);
     if (url.pathname.startsWith("/auth/x/")) return handleXLink(request, env, url, ctx);
     if (url.pathname.startsWith("/auth/")) return handleAuth(request, env, url);
+    if (url.pathname.startsWith("/api/land-travel/")) return handleLandTravel(request, env, url);
     if (url.pathname.startsWith("/api/totems/")) return handleTotems(request, url, env, ctx);
     if (url.pathname === "/api/repo-totems") return handleRepoTotems(request, url, env, ctx);
     if (url.pathname.startsWith("/api/voice/")) return handleVoice(request, env, url, ctx);
@@ -210,6 +212,8 @@ export default {
     // Expire private cooldowns even if the preview has since been turned off.
     if (env.DB) ctx.waitUntil(env.DB.prepare("DELETE FROM bedroom_knocks WHERE at <= unixepoch() - 300").run());
     ctx.waitUntil(purgeExpiredSessions(env.DB));
+    if (env.DB && env.LAND_TRAVEL === "1")
+      ctx.waitUntil(env.DB.prepare("DELETE FROM land_travel_grants WHERE expires_at <= unixepoch()").run());
     ctx.waitUntil(pruneTess(env.DB));
     ctx.waitUntil(pruneCloudHopperReplays(env));
     ctx.waitUntil(pruneConnectionReports(env.DB));

@@ -158,10 +158,17 @@ The chamber asks before starting the game. In `ready(v)`, inspect `v.arrival`. A
 | No travel service | `arrival` is null. The existing offline preview still sends the local look. |
 | `guest` | The land ID, a standard Guest Ooga and the camera view. No personal look, player ID or live subscriptions. |
 | `local` | The land ID, a player ID (`subject`) specific to this land and server run, the public handle and initial character revision. Normal appearance updates follow for this visit. |
+| `account` | The land ID, a stable land-specific `subject`, public handle and initial body digest. The digest is null for a generated Ooga. |
 
 The [loopback service](../breakwater/travel-server.mjs) pins the release, route and starting revision. The host exchanges a 30-second single-use code with an S256 proof before creating the frame. The code and verifier stay out of the game, browser history and persistent storage. Cancel, Back and withdrawal stop the visit. A fresh visit needs a fresh decision.
 
-This demonstrates consent with a fixture. Anyone running the preview can choose its identity. A land must never use this client-side description as proof of account ownership or entitlement. A production integration still needs a reviewed sign-in service, isolated hosting, server-side membership and revocation. Ordinary Map links share no visitor data.
+Anyone running the local preview can choose its fixture identity. Ordinary Map links share no visitor data.
+
+## Account travel
+
+In the [account pilot](../breakwater/README.md#test-account-travel), the chamber uses OBL's existing sign-in session. The player chooses whether to share their Ooga after signing in. Use the same SDK entry point for all modes. Keep guest and standalone play available. Leave login, approval and return navigation to the chamber.
+
+The Worker scopes `subject` to the land ID and operator repository. The public handle can still identify a returning player across lands. Use `v.arrival` for the local experience only. Never accept it as proof of ownership, a purchase or room membership on a server. The chamber keeps the session, one-time code and verifier. A change of signed-in account observed by the chamber ends the personal visit.
 
 ## Sound and navigation during a visit
 
@@ -175,5 +182,5 @@ Choosing **Visit** adds a browser history entry. Back returns to the directory o
 
 - The [installer](release.mjs) checks metadata and syntax, then builds a content-addressed local page. Its fixed launcher decodes the game only in an opaque sandbox. The policy pins script and style hashes and blocks external connections, child frames, forms and workers. Avoid dynamic imports, remote assets and inline event handlers. Package assets as data or use the [Breakwater build](../breakwater/build.mjs) as the reviewed asset pipeline.
 - The [host](land-host.js) accepts one channel from the active frame. The visitor receives a public character bake, its digest, the active look, camera preferences, viewport and a local weapon selection hint. No sign-in token, account record, private outfit collection, voice or inventory write access crosses. The returned camera is validated. The chamber releases the subscription, port and frame on departure.
-- Review the exact release, source, resources, data use, controls and exit before installing it. Hashes identify bytes. They cannot establish authorship or prevent a game consuming excessive CPU or GPU. This local pilot has no public upload service. Production needs separate origin isolation, release approval and revocation, authenticated authorization and resource limits.
+- Review the exact release, source, resources, data use, controls and exit before installing it. Hashes identify bytes. They cannot establish authorship or prevent a game consuming excessive CPU or GPU. This local pilot has no public upload service. Production needs separate origin isolation, release approval and revocation, server-side membership and resource limits.
 - A shared OBL [Map listing](../../docs/cave-connections.md) requires maintainer approval and release review. It currently gives a site an ordinary link. Sharing an Ooga with a hosted land needs a separate decision. Multiplayer, voice, authoritative equipment and builder billing still need backend work.

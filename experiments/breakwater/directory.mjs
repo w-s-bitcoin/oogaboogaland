@@ -1,5 +1,5 @@
-// Attach the offline visitor and installed land catalog to the portable build.
-// No modifications to the engine script, official registry or Worker.
+// The account build starts the regular OBL account lookup. Only offline pages
+// install a local character, use debug mode and switch the account lookup off.
 import {createHash} from "node:crypto";
 import {mkdirSync,readFileSync,writeFileSync} from "node:fs";
 import {resolve} from "node:path";
@@ -9,15 +9,17 @@ const read=path=>readFileSync(new URL(path,import.meta.url),"utf8");
 const hash=text=>"'sha256-"+createHash("sha256").update(text).digest("base64")+"'";
 const data=value=>Buffer.from(JSON.stringify(value)).toString("base64");
 export function buildDirectory(out,player,{pets,movements},releases,travel=false) {
-  const handle=JSON.parse(player).character.handle;
-  // The local identity is an explicit fixture. OBL boots with its live services off.
-  const route="debug=1&scene=bifrost&net=0&chain=0&pos=0&welcome=0&nosim=1&character="+encodeURIComponent(handle);
+  const accounts=player===null;
+  const route=accounts ? "scene=bifrost&chain=0&mempool=0&rate=0&oogatron=0&repos=0&welcome=0" :
+    "debug=1&scene=bifrost&net=0&chain=0&pos=0&welcome=0&nosim=1&character="+encodeURIComponent(JSON.parse(player).character.handle);
   const setup='const landStart=location.hash.slice(1);history.replaceState(null,"",(location.pathname==="/" ? "/index.html" : location.pathname)+"?'+route+'");';
   const code=[versionSource,read("../player-sdk/crossing.js"),read("../player-sdk/land-routes.js"),
-    read("../player-sdk/land-host.js"),travel ? read("travel.js") : "",read("directory.js")].join("\n");
+    read("../player-sdk/land-host.js"),travel ? read("travel.js") : "",accounts ? read("accounts.js") : read("directory.js")].join("\n");
   const css=read("directory.css")+(travel ? read("travel.css") : "");
-  const fixture=(travel ? read("travel.html") : "")+read("directory.html").replace("BODY_DATA",player.toString("base64"))
-    .replace("PROFILE_DATA",data({pets,movements})).replace("LAND_DATA",data(releases));
+  const markup=read("directory.html");
+  const directory=accounts ? markup.slice(markup.indexOf('<script type="application/octet-stream" id="land-releases">')) :
+    markup.replace("BODY_DATA",player.toString("base64")).replace("PROFILE_DATA",data({pets,movements}));
+  const fixture=(travel ? read("travel.html") : "")+directory.replace("LAND_DATA",data(releases));
   const page=read("../../oogaboogaland.html")
     .replace("script-src ","script-src "+hash(setup)+" "+hash(code)+" ")
     .replace("style-src ","style-src "+hash(css)+" ")

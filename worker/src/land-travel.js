@@ -1,0 +1,99 @@
+// The chamber is the only client. Both operations require the same live OBL
+// session. A returned arrival describes a visit, never a right to join a room.
+import { allowed, clientIp, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
+import { randomToken, sha256Hex, toBase64Url } from "./crypto.js";
+import { visibleRevisions } from "./appearance-revisions.js";
+
+const TOKEN = /^[A-Za-z0-9_-]{43}$/, DIGEST = /^[a-f0-9]{64}$/;
+const token = value => typeof value === "string" && TOKEN.test(value);
+const encode = text => new TextEncoder().encode(text);
+const denied = () => json({ error: "visit_unavailable" }, 403);
+
+// Keep a stable pseudonym within one land. A change of operator gets a new namespace.
+const subjectFor = async (key, land, playerId) => {
+  const secret = await crypto.subtle.importKey("raw", encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const bytes = encode(JSON.stringify(["obl.travel.1", land.id, land.repository, playerId]));
+  return toBase64Url(new Uint8Array(await crypto.subtle.sign("HMAC", secret, bytes)));
+};
+
+// Resolve from the owner's publication and the same moderation decision used
+// by the public roster. A missing publication may use a pinned island bake
+// or the default Ooga. A held or foreign publication must never fall through.
+async function appearance(env, player, handle) {
+  const row = await env.DB.prepare(`SELECT d.stamp, c.player_id, c.digest, c.movements, c.pets, o.token,
+      EXISTS(SELECT 1 FROM character_blocks WHERE player_id = ?2) AS blocked
+    FROM appearance_decisions d LEFT JOIN character_published c ON c.handle = ?1
+    LEFT JOIN appearance_owners o ON o.player_id = c.player_id WHERE d.id = 1`).bind(handle, player.id).first();
+  if (!row || row.blocked) return null;
+  if (row.player_id === null) {
+    const bundled = env.LAND_TRAVEL_CATALOG.bundled;
+    const digest = bundled && Object.hasOwn(bundled, handle) ? bundled[handle] : null;
+    if (digest !== null && (typeof digest !== "string" || !DIGEST.test(digest))) return null;
+    return { stamp: row.stamp, digest, revision: digest || "default" };
+  }
+  if (env.CHARACTER_REPOS !== "1" || row.player_id !== player.id || !row.token) return null;
+  const [visible] = await visibleRevisions(env.DB, [{ ...row, kind: "character", subject: handle }]);
+  if (!visible.digest) return null;
+  return { stamp: row.stamp, digest: visible.digest, revision: visible.revision };
+}
+
+// Recheck the session and the publication decision in the write itself.
+// Numbered parameters 1–8 are identical for issue and exchange.
+const current = `EXISTS (SELECT 1 FROM sessions s JOIN players p ON s.player_id = p.id
+  WHERE s.token_hash = ?1 AND p.id = ?6 AND p.login = ?7 AND p.banned_at IS NULL
+    AND s.expires_at > unixepoch() AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = p.id))
+  AND (SELECT stamp FROM appearance_decisions WHERE id = 1) = ?8`;
+
+export const handleLandTravel = async (request, env, url) => {
+  const route = /^\/api\/land-travel\/(request|exchange)$/.exec(url.pathname);
+  if (env.LAND_TRAVEL !== "1" || !route) return json({ error: "not_found" }, 404);
+  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, { allow: "POST" });
+  if (url.origin !== env.SITE_ORIGIN || !fromSite(request, env.SITE_ORIGIN) ||
+      request.headers.get("content-type") !== "application/json" || url.search) return denied();
+  const unavailable = () => json({ error: "unavailable" }, 503);
+  const catalog = env.LAND_TRAVEL_CATALOG;
+  if (!env.DB || !env.LAND_TRAVEL_LIMITER || !Array.isArray(catalog?.releases) ||
+      typeof env.LAND_TRAVEL_KEY !== "string" || env.LAND_TRAVEL_KEY.length < 32) return unavailable();
+  try {
+    if (!await allowed(env.LAND_TRAVEL_LIMITER, "ip:" + clientIp(request))) return json({ error: "rate_limited" }, 429);
+    const found = await getSessionFromRequest(request, env, true);
+    if (!found) return json({ error: "sign_in_required" }, 401);
+    const { player, session, character } = found, { handle } = character;
+    if (!await allowed(env.LAND_TRAVEL_LIMITER, "player:" + player.id)) return json({ error: "rate_limited" }, 429);
+    let data;
+    try { data = JSON.parse(await readBody(request, 2048)); } catch { return denied(); }
+    const issue = route[1] === "request";
+    if (!data || typeof data !== "object" || Object.keys(data).length !== 5) return denied();
+    const land = catalog.releases.find(row => row.id === data.id);
+    if (!land || !land.repository || !land.file || data.file !== land.file ||
+        data.path !== "/x/" + (land.slug || land.id)) return denied();
+    if (issue ? !token(data.challenge) || !Object.hasOwn(data, "revision") :
+        !token(data.code) || !token(data.verifier)) return denied();
+
+    const look = await appearance(env, player, handle);
+    if (!look || (issue && data.revision !== look.digest)) return denied();
+    const destination = JSON.stringify([land.repository, land.file, data.path]);
+    const revision = JSON.stringify([handle, look.revision]);
+    const code = issue ? randomToken() : data.code;
+    const args = [session.token_hash, land.id, await sha256Hex(code), destination, revision,
+      player.id, player.login, look.stamp];
+    if (issue) {
+      const result = await env.DB.prepare(`INSERT INTO land_travel_grants
+        (session_hash, land_id, code_hash, destination, appearance, challenge, expires_at)
+        SELECT ?1, ?2, ?3, ?4, ?5, ?9, unixepoch() + 30 WHERE ${current}
+        ON CONFLICT(session_hash, land_id) DO UPDATE SET code_hash = excluded.code_hash,
+          destination = excluded.destination, appearance = excluded.appearance,
+          challenge = excluded.challenge, expires_at = excluded.expires_at`)
+        .bind(...args, data.challenge).run();
+      return result.meta.changes === 1 ? json({ code }) : denied();
+    }
+    const proof = toBase64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", encode(data.verifier))));
+    // A competing exchange must win this same deletion. No isolate-local state.
+    const result = await env.DB.prepare(`DELETE FROM land_travel_grants WHERE session_hash = ?1
+      AND land_id = ?2 AND code_hash = ?3 AND destination = ?4 AND appearance = ?5
+      AND challenge = ?9 AND expires_at > unixepoch() AND ${current}`).bind(...args, proof).run();
+    if (result.meta.changes !== 1) return denied();
+    const subject = await subjectFor(env.LAND_TRAVEL_KEY, land, player.id);
+    return json({ mode: "account", id: land.id, subject, handle, revision: look.digest });
+  } catch { return unavailable(); }
+};

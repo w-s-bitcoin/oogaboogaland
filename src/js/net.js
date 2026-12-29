@@ -1511,6 +1511,8 @@
 
   const connect = () => {
     retryTimer = 0;
+    // The single-player travel pilot uses /api/me without joining an island room.
+    if (BL.landHost?.accountOnly) return;
     if (stopped || ws || !state.me || new URLSearchParams(location.search).get("scene") === "studio") return;
     if (state.room !== "full") setRoom("connecting");
     observedMessage = observedPong = -1;

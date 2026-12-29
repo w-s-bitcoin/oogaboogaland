@@ -1,5 +1,5 @@
 // OBL side. A route may select a reviewed slug. Only the host supplies the frame and visitor.
-function installOogaLands(BL, releases, omitted=[], start="", ask=null) {
+function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountOnly=false) {
   const replaced=new Set(omitted);
   const installed=releases.filter(release=>{
     const site=BL.caveDirectory.registry.entries.find(row=>row.id===release.id);
@@ -63,7 +63,7 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null) {
     const handle=pilot?.player?.traits.name;
     if (!pilot) return;
     // Suspending the pilot releases pet control. Snapshot it before the prompt.
-    const v=active={pilot,handle,release,view:oogaView(pilot),ready:false,leaving:false};
+    const v=active={pilot,handle,release,accountOnly,view:oogaView(pilot),ready:false,leaving:false};
     document.exitPointerLock?.();
     pilot.setActive(false);
     try {
@@ -92,6 +92,7 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null) {
     frame.allow="camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'; fullscreen 'none'";
     frame.src="/"+release.file;
     const entry=v.entry={view:v.view};
+    if (accountOnly && !guest) v.account=BL.net.state.me?.id;
     if (arrival) entry.arrival=arrival;
     if (guest) {
       if (v.view) {
@@ -137,8 +138,11 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null) {
         defaultOoga:{handle:"Guest",github:"guest"},appearance:{}}});
       return;
     }
+    // The user can sign out while a large game file is still loading.
+    if (accountOnly && (arrival?.mode!=="account" || !v.account ||
+        BL.net.state.me?.id!==v.account || BL.net.ownCharacter()?.handle!==v.handle)) { fail(); return; }
     v.stop=watchOoga(BL,v.handle,(packet,choice)=>{
-      if (arrival && !v.latest && packet.digest!==arrival.revision) { fail(); return; }
+      if (arrival && !v.latest && (packet.digest ?? null)!==arrival.revision) { fail(); return; }
       v.latest=packet.sequence;
       v.choice=choice;
       port.postMessage({op:"look",packet,entry:packet.sequence===1 ? v.entry : null});
@@ -154,6 +158,7 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null) {
   const depart=()=>{ close(null,true); shelf.previous?.clear(); };
   window.addEventListener("pagehide",depart);
   BL.landHost=Object.freeze({
+    accountOnly,
     get away() { return !!active; }, close:depart, playable:routes.playable,
     replaces:id=>replaced.has(id),
     entries:pilot=>installed.map(row=>({

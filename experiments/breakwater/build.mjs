@@ -9,14 +9,18 @@ import { MANIFEST_BYTES, parseManifest } from "../../worker/src/ooga-manifest.js
 import { OUTFITS_PATH, OUTFITS_BYTES, parseOutfits } from "../../worker/src/repository-outfits.js";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, "../..");
 const out = resolve(root, "untracked/breakwater");
 mkdirSync(out, { recursive: true });
-const path = process.argv.slice(2).find(p => !p.startsWith("--")) || resolve(root, "src/characters-baked/w-s-bitcoin.json");
+const accounts=process.argv.includes("--accounts"), travel=process.argv.includes("--travel");
+const custom=process.argv.slice(2).find(p=>!p.startsWith("--"));
+if (accounts && (custom || travel || process.argv.some(p=>p.startsWith("--profile="))))
+  throw new Error("--accounts uses the OBL session. Omit local character, profile and --travel options.");
+const path = custom || resolve(root, "src/characters-baked/w-s-bitcoin.json");
 const hash = (data, algorithm = "sha256", encoding = "base64") => createHash(algorithm).update(data).digest(encoding);
 const read = file => readFileSync(resolve(here, file), "utf8");
 
@@ -97,11 +101,10 @@ const html=page.replace("PLAYER_DATA",player.toString("base64"))
   .replace("LOOKS_DATA",Buffer.from(JSON.stringify(looks)).toString("base64"))
   .replace("GUEST_DATA",Buffer.from(JSON.stringify(data)).toString("base64"));
 // Keep the local travel authority and its catalog separate from static previews.
-const travel=process.argv.includes("--travel");
-const target=travel ? resolve(out,"travel") : out, play=resolve(target,"play");
+const target=accounts ? resolve(out,"accounts") : travel ? resolve(out,"travel") : out, play=resolve(target,"play");
 mkdirSync(play, { recursive: true });
 const extra=process.argv.slice(2).filter(p=>p.startsWith("--land="));
-if (travel || process.argv.includes("--bifrost") || extra.length) {
+if (accounts || travel || process.argv.includes("--bifrost") || extra.length) {
   // A visit starts empty. Only the host knows which character is coming.
   const body=template.slice(template.indexOf("<body>")+6,template.indexOf("<script>/* SCRIPT */"))
     .replace("<!-- COAST -->","").replace("PLAYER_DATA","").replace("GUEST_DATA","").replace("LOOKS_DATA","e30=");
@@ -114,13 +117,33 @@ if (travel || process.argv.includes("--bifrost") || extra.length) {
   });
   // The fork's default branch does not contain the example.
   releases[0].sourcePath="/tree/codex/three-land/experiments/breakwater";
-  buildDirectory(target,player,looks,releases,travel);
+  buildDirectory(target,accounts ? null : player,looks,releases,travel || accounts);
+  if (accounts) {
+    // A candidate server allowlist, kept outside the served tree. Releases
+    // require review before an operator installs this as a Worker binding.
+    const bundled=Object.create(null);
+    const dir=resolve(root,"src/characters-baked");
+    for (const file of readdirSync(dir)) {
+      if (!file.endsWith(".json") || file==="sources.json") continue;
+      const body=JSON.parse(readFileSync(resolve(dir,file),"utf8"));
+      if (baked.validate(body)) throw new Error("Invalid island bake: "+file);
+      bundled[body.character.handle]=hash(JSON.stringify(body),"sha256","hex");
+    }
+    const catalog={releases:releases.map(({id,slug,file,repository})=>({id,slug,file,repository})),bundled};
+    writeFileSync(resolve(target,"catalog.json"),JSON.stringify(catalog,null,2)+"\n");
+    // Apply to every game file, even on a direct visit or after a catalog change.
+    writeFileSync(resolve(play,"_headers"),"/land-*.html\n"+
+      "  Content-Security-Policy: sandbox allow-scripts allow-pointer-lock; frame-ancestors 'self'; connect-src 'none'; form-action 'none'\n"+
+      "  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n");
+  }
   console.log("Installed",releases.map(row=>row.name).join(", "));
   if (travel) {
     const {serveTravel}=await import("./travel-server.mjs");
     serveTravel(play,releases,JSON.parse(player));
   }
 } else writeFileSync(resolve(play,"index.html"),html);
-writeFileSync(resolve(play,"breakwater.html"),html);
-console.log("Player SHA-256", hash(player, "sha256", "hex"));
+if (!accounts) {
+  writeFileSync(resolve(play,"breakwater.html"),html);
+  console.log("Player SHA-256", hash(player, "sha256", "hex"));
+}
 console.log(resolve(play,"index.html"));

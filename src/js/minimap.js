@@ -21,7 +21,8 @@
 // by Play, Explore and Learn (`BL.destinationMap.places()`, and ₿IFRÖST's lands), the players here, the chosen one's
 // card and the radar's switch. Drag or the arrow keys pan, the wheel, a pinch, a double tap or + and − zoom,
 // Recenter follows the visitor again and the compass turns north up or the view's heading up.
-// A tap on a player, a landmark or the ground opens a card: turn to a
+// A tap on yourself centres the map at the current scale. Places and Players each remember their expanded row
+// and scroll position until the map closes. Tap another player, a landmark or the ground to turn to a
 // player or track them (the radar then draws a line to them), Guide me to a landmark or view it where available, or
 // drop a marker of one's own that the radar points to. Drawing allocates nothing but the card's words when they change.
 (() => {
@@ -474,7 +475,10 @@
 
     // ---------- state ----------
     const at = new BL.math.TransformVector({ x: 0, y: 0, z: 0 }), way = { x: 0, y: 0, z: 0 }, pin = { on: false, x: 0, z: 0 };
-    const selected = { kind: "", id: "", x: 0, z: 0 };
+    const panel = placesList.parentElement, tabs = tabPlaces.parentElement;
+    const selection = () => ({ kind: "", id: "", x: 0, z: 0, scroll: 0 });
+    const lists = { places: selection(), players: selection() };
+    let selected = lists.places, expanded = null;
     let tracked = "", yaw = 0, shown = false, fullOpen = false, owner = null;
     // "terrain" over a scene's map, "floor" over the survey of its graph, "" where neither can be drawn.
     let mode = "", under = false, floorTitle = "", lastZone = "", lastScene = null;
@@ -495,7 +499,8 @@
         const rooms = landmarks(), eye = at.y + 2;
         for (let i = 0; i < rooms.length; i++) if (Math.abs(rooms[i].storey - eye) < Math.abs(p.storey - eye)) return false;
       }
-      if (!fullOpen || layer === "all") return !p.layer || !!localPlaces;
+      // Show a chosen landing on All floors without filtering the list under the pointer.
+      if (!fullOpen || layer === "all") return !p.layer || !!localPlaces || selected.kind === "poi" && p.name === selected.id;
       return (p.layer || "surface") === layer;
     };
 
@@ -948,8 +953,7 @@
     };
 
     // ---------- the card ----------
-    // The chosen thing's card heads the panel: a place's group and distance, what it is, and Guide me there or View; a
-    // player's Turn to and Track; a marker or a spot on the ground.
+    // One live card follows its row. Only a marker or bare ground needs the space above the list.
     const metresTo = (x, z) => Math.round(Math.hypot(x - at.x, z - at.z));
     // Do not report a destination directly above or below the visitor as zero metres away.
     const floorNote = info => {
@@ -1003,19 +1007,79 @@
         cardText.textContent = `${metresTo(selected.x, selected.z)} m away`;
         cardA.textContent = "Mark this spot"; cardB.hidden = true;
       } else {
-        cardTitle.textContent = "You";
-        cardText.textContent = "The faces are other players. Tap one to track them.";
+        cardTitle.textContent = selfName();
+        cardText.textContent = titleText();
         cardA.textContent = "Recenter"; cardB.hidden = true;
       }
     };
-    const markRows = () => {
-      for (const row of placesList.querySelectorAll("[data-place], [data-land]")) {
-        const on = selected.kind === "poi" && row.dataset.place === selected.id || selected.kind === "land" && row.dataset.land === selected.id;
-        row.setAttribute("aria-pressed", String(on));
-      }
-      for (const row of playersList.children) if (row.dataset.player !== undefined) row.setAttribute("aria-pressed", String(selected.kind === "player" && row.dataset.player === selected.id));
+    const setExpanded = (row, on) => {
+      row.setAttribute("aria-pressed", String(on));
+      row.setAttribute("aria-expanded", String(on));
+      if (on) row.setAttribute("aria-controls", card.id);
+      else row.removeAttribute("aria-controls");
     };
-    const select = (kind, id, x, z) => { selected.kind = kind; selected.id = id; selected.x = x; selected.z = z; cardAt = 0; showCard(); markRows(); };
+    const selectedRow = list => {
+      const { kind, id } = selected;
+      if (kind === "self") return list.firstElementChild;
+      if (kind !== "poi" && kind !== "land" && kind !== "player") return null;
+      const key = kind === "poi" ? "place" : kind;
+      for (const row of list.querySelectorAll("[aria-expanded]")) {
+        if (row.dataset[key] === String(id) && !row.hidden) return row;
+      }
+      return null;
+    };
+    // Measure before changing the old card. Scrolling absorbs its height up to the top of the
+    // list. Leave any extra room after the last row, never between headings or above a row.
+    const placeCard = (anchorClick = false) => {
+      const list = tab === "places" ? placesList : playersList;
+      const row = selectedRow(list), anchor = row || expanded;
+      const top = anchorClick && anchor ? anchor.getBoundingClientRect().top : 0;
+      if (expanded) setExpanded(expanded, false);
+      expanded = row;
+      if (row) {
+        setExpanded(row, true);
+        card.setAttribute("aria-labelledby", row.id);
+        row.after(card);
+      } else {
+        card.removeAttribute("aria-labelledby");
+        layersBar.before(card);
+      }
+      showCard();
+      if (!anchorClick) return;
+      list.style.removeProperty("--after");
+      if (!anchor || !row && !card.hidden) { panel.scrollTop = 0; return; }
+      const target = panel.scrollTop + anchor.getBoundingClientRect().top - top;
+      const limit = panel.scrollHeight - panel.clientHeight;
+      if (target > 0 && target >= limit) {
+        let last = list.lastElementChild;
+        while (last.hidden && last.previousElementSibling) last = last.previousElementSibling;
+        const slack = list.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom;
+        list.style.setProperty("--after", target - limit + Math.max(0, slack) + 1 + "px");
+      }
+      panel.scrollTop = Math.max(0, target);
+    };
+    const select = (kind, id = "", x = 0, z = 0, fromMap = false) => {
+      selected.kind = kind; selected.id = id; selected.x = x; selected.z = z;
+      cardAt = 0;
+      placeCard(!fromMap);
+      if (fromMap) {
+        (tab === "places" ? placesList : playersList).style.removeProperty("--after");
+        if (!expanded) panel.scrollTop = 0;
+        else {
+          const top = tabs.getBoundingClientRect().bottom, bottom = panel.getBoundingClientRect().bottom;
+          const y = expanded.getBoundingClientRect().top;
+          if (y < top || card.getBoundingClientRect().bottom > bottom) panel.scrollTop += y - top - 6;
+        }
+      }
+    };
+    let rowIndex = 0;
+    const prepareRow = (row, open) => {
+      row.id = "minimap-row-" + rowIndex++;
+      setExpanded(row, false);
+      row.addEventListener("click", () => { if (expanded === row) select(""); else open(); });
+    };
+    // This is a one-shot pan. Follow would fit the whole floor again at wide zoom.
+    const centerSelf = () => { fcx = at.x; fcz = at.z; fit = follow = false; };
     const turnTo = (x, y, z) => { closeFull(true); BL.pilot?.turnToward?.(x, y, z); };
     const onCardA = () => {
       const kind = selected.kind;
@@ -1036,7 +1100,7 @@
           link.href = land.href; link.rel = "noopener noreferrer"; link.referrerPolicy = "no-referrer"; link.click();
         }
       } else if (kind === "pin") turnTo(pin.x, at.y + 1, pin.z);
-      else { fit = false; follow = true; select("", "", 0, 0); }
+      else if (kind === "self") centerSelf();
     };
     const onTravel = () => {
       if (selected.kind !== "poi" || !placeInfo.get(selected.id)?.landing) return;
@@ -1066,7 +1130,6 @@
     const heading = (text, ink) => { const h = document.createElement("h3"); h.textContent = text; if (ink) h.style.color = ink; return h; };
     // A place chosen in the list: its card, and the map brought round to it where it lies on this floor.
     const pickPlace = info => {
-      if (info.layer && layer === "all") setLayer(info.layer);
       if (Number.isFinite(info.x) && (!under || info.marker)) {
         fcx = info.x; fcz = info.z; follow = fit = false;
         if (info.marker) frange = Math.min(frange, FULL_START);
@@ -1084,7 +1147,8 @@
         bedroomPoints = [...baseLandmarks(), bedroom];
       }
       lands = localPlaces ? empty : BL.destinationMap.lands();
-      placesList.scrollTop = 0;
+      lists.places.kind = ""; lists.places.scroll = 0;
+      placesList.style.removeProperty("--after");
       const groups = new Map();
       for (const info of places) {
         placeInfo.set(info.name, info);
@@ -1094,7 +1158,6 @@
         if (!section) { section = document.createElement("section"); section.append(heading(info.group, GROUP_INK[info.group])); groups.set(info.group, section); }
         const row = document.createElement("button"), name = document.createElement("span"), far = document.createElement("small");
         row.type = "button"; row.dataset.place = info.name; row.dataset.layer = info.layer || "surface";
-        row.setAttribute("aria-pressed", "false");
         if (info.bunk) row.dataset.bunk = info.bunk;
         row.style.setProperty("--place-ink", placeInk(info) || "var(--ui-muted)");
         name.textContent = info.label;
@@ -1103,7 +1166,7 @@
         // The default view can be current even before the visitor has chosen anything.
         if (info.selected) row.setAttribute("aria-current", "true");
         row.append(iconOf(info.icon || iconName(info.name, info.group)), name, far);
-        row.addEventListener("click", () => pickPlace(info));
+        prepareRow(row, () => pickPlace(info));
         section.append(row);
       }
       for (const group of ["Play", "Explore", "Learn", "Exit", "Views"]) if (groups.has(group)) placesList.append(groups.get(group));
@@ -1115,10 +1178,10 @@
           if (land.walk && placeInfo.has(land.id.slice("world-".length))) continue;
           landInfo.set(land.id, land);
           const row = document.createElement("button"), name = document.createElement("span"), kind = document.createElement("small");
-          row.type = "button"; row.dataset.land = land.id; row.setAttribute("aria-pressed", "false");
+          row.type = "button"; row.dataset.land = land.id;
           name.textContent = land.label; kind.textContent = land.kind || "";
           row.append(iconOf(""), name, kind);
-          row.addEventListener("click", () => select("land", land.id, 0, 0));
+          prepareRow(row, () => select("land", land.id));
           section.append(row);
         }
         if (section.childElementCount > 1) placesList.append(section);
@@ -1131,48 +1194,60 @@
       layer = value;
       for (const button of layersBar.children) button.setAttribute("aria-pressed", String(button.dataset.mapLayer === value));
       for (const row of placesList.querySelectorAll("[data-place]")) row.hidden = value !== "all" && row.dataset.layer !== value;
-      for (const section of placesList.children) if (section.tagName === "SECTION") section.hidden = !Array.from(section.querySelectorAll("button")).some(row => !row.hidden);
+      for (const section of placesList.children) if (section.tagName === "SECTION") section.hidden = !section.querySelector("button[aria-expanded]:not([hidden])");
+      if (expanded?.hidden && placesList.contains(expanded)) { selected.kind = ""; placeCard(); }
     };
     const onLayers = e => { const value = e.target.closest?.("[data-map-layer]")?.dataset.mapLayer; if (value) setLayer(value); };
     const setTab = next => {
-      tab = next;
+      if (fullOpen && tab === next) return;
+      if (fullOpen) selected.scroll = panel.scrollTop;
+      tab = next; selected = lists[tab];
       tabPlaces.setAttribute("aria-selected", String(tab === "places")); tabPlayers.setAttribute("aria-selected", String(tab === "players"));
       placesList.hidden = tab !== "places"; playersList.hidden = tab !== "players";
       layersBar.dataset.tab = tab;
-      playersSeen = null;
       if (tab === "players") showPlayers();
+      placeCard();
+      panel.scrollTop = selected.scroll;
     };
-    // The players tab, drawn while it shows at the card's pace: a row a player, made again only when who is here changes.
-    let playersSeen = "";
+    // Keep IDs numeric for tracking. The visitor's own row never goes into the remote roster.
+    const selfName = () => BL.net?.state.me?.display || BL.net?.state.bodyName || "You";
+    const playerRow = (name, id) => {
+      const row = document.createElement("button"), label = document.createElement("span"), far = document.createElement("small");
+      row.type = "button"; row.dataset.player = id;
+      label.textContent = name;
+      const dot = document.createElement("i"); dot.textContent = name.slice(0, 2).toUpperCase(); dot.setAttribute("aria-hidden", "true");
+      if (id === "" && name !== "You") far.textContent = "You";
+      row.append(dot, label, far);
+      prepareRow(row, () => select(id === "" ? "self" : "player", id));
+      playersList.append(row);
+      return { id, name, far };
+    };
+    // Refresh distances at the card's pace. Only a roster change replaces rows and reattaches the card.
+    let visitorName = "";
     const playerRows = [];
     const showPlayers = () => {
-      if (tab !== "players") return;
-      let ids = "";
-      for (let i = 0; i < playerCount; i++) ids += players[i].id + "|";
-      if (ids !== playersSeen) {
-        playersSeen = ids; playerRows.length = 0;
+      if (tab !== "players") return false;
+      const self = selfName();
+      let changed = self !== visitorName || playerCount !== playerRows.length;
+      for (let i = 0; i < playerCount && !changed; i++) {
+        changed = playerRows[i].id !== players[i].id || playerRows[i].name !== players[i].name;
+      }
+      if (changed) {
+        visitorName = self; playerRows.length = 0;
         playersList.replaceChildren();
+        playerRow(self, "");
         if (!playerCount) {
           const empty = document.createElement("p");
           empty.textContent = BL.net?.state.me ? "Nobody else is here right now." : "Sign in to see the other players here.";
           playersList.append(empty);
         }
-        for (let i = 0; i < playerCount; i++) {
-          const p = players[i], row = document.createElement("button"), name = document.createElement("span"), far = document.createElement("small");
-          row.type = "button"; row.dataset.player = p.id; row.setAttribute("aria-pressed", "false");
-          name.textContent = p.name;
-          const dot = document.createElement("i"); dot.textContent = p.name.slice(0, 2).toUpperCase(); dot.setAttribute("aria-hidden", "true");
-          row.append(dot, name, far);
-          const id = p.id;
-          row.addEventListener("click", () => select("player", id, 0, 0));
-          playersList.append(row); playerRows.push(far);
-        }
-        markRows();
+        for (let i = 0; i < playerCount; i++) playerRows.push(playerRow(players[i].name, players[i].id));
       }
       for (let i = 0; i < playerCount; i++) {
         const text = `${metresTo(players[i].x, players[i].z)} m${tracked === players[i].id ? " · tracked" : ""}`;
-        if (playerRows[i] && playerRows[i].textContent !== text) playerRows[i].textContent = text;
+        if (playerRows[i].far.textContent !== text) playerRows[i].far.textContent = text;
       }
+      return changed;
     };
 
     // ---------- the full-screen map ----------
@@ -1219,10 +1294,11 @@
         if (d < best) { best = d; kind = "poi"; id = p.name; }
       }
       project(v, at.x, at.z, 0);
-      if (Math.hypot(out.x - px, out.y - py) < best) { kind = "self"; id = ""; }
-      if (kind === "pin") select("pin", "", pin.x, pin.z);
-      else if (kind) select(kind, id, 0, 0);
-      else { const w = unproject(v, px, py); select("ground", "", w.x, w.z); }
+      if (Math.hypot(out.x - px, out.y - py) <= best) { centerSelf(); return; }
+      setTab(kind === "player" ? "players" : "places");
+      if (kind === "pin") select("pin", "", pin.x, pin.z, true);
+      else if (kind) select(kind, id, 0, 0, true);
+      else { const w = unproject(v, px, py); select("ground", "", w.x, w.z, true); }
     };
     const local = e => {
       const r = wide.canvas.getBoundingClientRect();
@@ -1331,6 +1407,7 @@
       selected.kind = ""; setOrient(northUp); showCard();
       fullTitle.textContent = titleText() || "Map";
       full.showModal();
+      panel.scrollTop = 0; lastTap = 0;
       resizeView(wide);
       fullClose.focus({ preventScroll: true });
       return true;
@@ -1355,8 +1432,12 @@
       pointers.clear(); dragging = false; pinch = 0;
       owner?.controlsHelpHold?.(false); owner = null;
       BL.controls.resetAll(); BL.gamepad?.requireNeutral?.();
-      selected.kind = ""; showCard();
-      places = lands = []; placeInfo.clear(); landInfo.clear(); captions.clear(); placesList.replaceChildren(); playersList.replaceChildren(); playersSeen = "";
+      lists.places.kind = lists.players.kind = "";
+      lists.places.scroll = lists.players.scroll = 0;
+      placeCard();
+      places = lands = []; placeInfo.clear(); landInfo.clear(); captions.clear(); placesList.replaceChildren(); playersList.replaceChildren();
+      playersList.style.removeProperty("--after");
+      visitorName = ""; playerRows.length = rowIndex = 0;
       if (!on) { releaseScene(); show(false); }
       if (chosen) document.getElementById("scene")?.focus({ preventScroll: true });
       BL.destinationMap.mergedClosed?.(chosen);
@@ -1470,7 +1551,7 @@
           level = here;
           floorRevision = revision;
           localPlaces = here ? scene.navigationFloor(here) : null;
-          if (fullOpen) { selected.kind = ""; buildPlaces(); showCard(); }
+          if (fullOpen) { buildPlaces(); if (tab === "places") placeCard(); }
         }
         // The floor plan is taken again once the visitor has walked or climbed far enough from where it was taken.
         // Outdoors it is taken too, for the detail laid over the terrain.
@@ -1479,7 +1560,7 @@
         if (scene.root && (sOpen !== open || !survey && !planPending && (surveyScene !== scene || Math.hypot(at.x - sX, at.z - sZ) > RESURVEY_MOVE || Math.abs(at.y - sY) > riseLimit))) startSurvey(scene, at, open);
       }
       const next = map && !under ? "terrain" : scene.root && (surveyScene === scene) ? "floor" : "";
-      if (next !== mode) { mode = next; selected.kind = ""; }
+      if (next !== mode) { mode = next; if (fullOpen && selected.kind) select(""); }
       if (!mode || blocked && !fullOpen || !on && !fullOpen) { show(false); if (fullOpen && !mode) closeFull(); return; }
       // Boot can size the radar without visiting nodes whose world matrices have not been drawn yet.
       if (layoutOnly) { setCaption(); show(!fullOpen); return; }
@@ -1503,7 +1584,10 @@
       if (fullOpen) {
         show(false);
         if (wide.w || resizeView(wide)) drawFull(t);
-        if (now >= cardAt) { cardAt = now + CARD_MS; showCard(); showPlayers(); }
+        if (now >= cardAt) {
+          cardAt = now + CARD_MS;
+          if (showPlayers()) placeCard(); else showCard();
+        }
         return;
       }
       show(true);

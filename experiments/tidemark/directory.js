@@ -52,63 +52,25 @@
     BL.characterLive.notify(handle);
   };
 
-  // All directory entries use the Map's one live description and its native actions.
-  // Return it to the panel before rebuilding the list or showing a pin or player.
-  BL.prepareDirectory=(list,card,layers,enabled)=>{
-    layers.before(card);
-    card.removeAttribute("aria-labelledby");
-    list.style.removeProperty("--after");
-    list.toggleAttribute("data-directory",enabled);
-    if (!enabled) return;
-    list.parentElement.scrollTop=0;
-    let index=0;
-    for (const row of list.querySelectorAll("[data-place],[data-land]")) {
-      row.id="directory-row-"+index++;
-      row.setAttribute("aria-expanded","false");
+  // Offline chamber only. The room renderer and both maps read the same three
+  // poses. Remove them with the visit, including a walk back to the island.
+  const guests=[
+    {id:-1,name:"Pebble",x:-8.6,z:4.4},
+    {id:-2,name:"Fern",x:8.6,z:5},
+    {id:-3,name:"Flint",x:8.6,z:-3.65}
+  ];
+  const enter=scene.enter;
+  scene.enter=ctx=>{
+    enter(ctx);
+    const zone=scene.voiceZone;
+    for (const {id,name,x,z} of guests) {
+      const body="preview-"+name.toLowerCase();
+      BL.net.remotes.set(id,{id,login:body,display:name,body,bodyName:body,bodyKind:"ooga",
+        zone,poseZone:zone,x,y:0,z,yaw:Math.atan2(-x,10-z),hp:100,jet:0,weapon:0});
     }
-  };
-  BL.previewCard=(list,card,layers,show)=>{
-    const panel=list.parentElement;
-    const previous=list.querySelector('[aria-expanded="true"]');
-    const row=list.querySelector('button[aria-pressed="true"]');
-    const anchor=row || previous;
-    // Measure before show() changes the old card's height or hides it.
-    const top=anchor?.getBoundingClientRect().top;
-    if (previous) {
-      previous.setAttribute("aria-expanded","false");
-      previous.removeAttribute("aria-controls");
-    }
-    list.style.removeProperty("--after");
-    if (row) {
-      row.setAttribute("aria-expanded","true");
-      row.setAttribute("aria-controls",card.id);
-      card.setAttribute("aria-labelledby",row.id);
-      row.after(card);
-    } else {
-      card.removeAttribute("aria-labelledby");
-      layers.before(card);
-    }
-    show();
-    if (!anchor || list.hidden || (!row && !card.hidden)) return;
-
-    // A map pin may select a destination outside the visible list. Only that
-    // case needs to bring a new row into view.
-    const area=panel.getBoundingClientRect();
-    if (row && (top+row.offsetHeight<=panel.firstElementChild.getBoundingClientRect().bottom || top>=area.bottom)) {
-      row.scrollIntoView({block:"center"});
-      return;
-    }
-    // Compensate for the old description using the panel's scroll position.
-    // Keep the rows and section headings at their natural spacing.
-    const delta=anchor.getBoundingClientRect().top-top;
-    const target=panel.scrollTop+delta;
-    const limit=panel.scrollHeight-panel.clientHeight;
-    if (target>0 && target>=limit) {
-      // A short list stretches to fill the panel before it starts scrolling.
-      const slack=list.getBoundingClientRect().bottom-list.lastElementChild.getBoundingClientRect().bottom;
-      list.style.setProperty("--after",target-limit+Math.max(0,slack)+1+"px");
-    }
-    panel.scrollTop=Math.max(0,target);
+    ctx.signal.addEventListener("abort",()=>{
+      for (const guest of guests) BL.net.remotes.delete(guest.id);
+    },{once:true});
   };
 
   const lands=[
@@ -143,7 +105,7 @@
     tools(false);
     BL.destinationMap.open();
     // Include the settings below the last two rows, leaving space to expand.
-    const panel=document.querySelector("#minimap-places[data-directory]")?.parentElement;
+    const panel=document.querySelector(".minimap-panel");
     if (panel) panel.scrollTop=panel.scrollHeight;
   };
   function resume(view) {

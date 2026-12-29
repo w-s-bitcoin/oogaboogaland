@@ -30,23 +30,8 @@ export function buildDirectory(out,player,looks) {
     "const applyLocal = (cave) => apply(cave, account && state.supported ? state.record : EMPTY);",
     `const applyLocal = cave=>apply(cave,state.record);
     BL.previewEquipment = value=>{ if (!adopt(value)) throw new Error("Invalid local equipment"); emit(); };`));
-  module("minimap",source=>{
-    source=once(source,"if (land?.href) {",
-      "if (land?.preview) { closeFull(true); land.preview(); return; }\n        if (land?.href) {");
-    source=once(source,'setLayer(home || "all");',
-      'setLayer(home || "all"); BL.prepareDirectory(placesList,card,layersBar,owner?.id==="bifrost");');
-    source=once(source,"const select = (kind, id, x, z) => { selected.kind = kind;",
-      `const select = (kind, id, x, z) => {
-      if (placesList.hasAttribute("data-directory") && kind === selected.kind && id === selected.id &&
-          (kind === "poi" || kind === "land")) kind = "";
-      selected.kind = kind;`);
-    return once(source,"showCard(); markRows(); };",
-      `if (placesList.hasAttribute("data-directory")) {
-        markRows();
-        BL.previewCard(placesList,card,layersBar,showCard);
-      } else { showCard(); markRows(); }
-    };`);
-  });
+  module("minimap",source=>once(source,"if (land?.href) {",
+    "if (land?.preview) { closeFull(true); land.preview(); return; }\n        if (land?.href) {"));
   module("director",source=>once(source,"const cap = frameCap();",
     "if (BL.previewAway) { lastTime=now; return; }\n    const cap = frameCap();"));
   const handle=JSON.parse(player).character.handle;

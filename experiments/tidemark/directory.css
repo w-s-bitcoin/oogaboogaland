@@ -6,6 +6,9 @@
 #local-travel button,#local-tools select { font:600 14px/1.2 system-ui,sans-serif; color:inherit; border:1px solid #ffdeb959; background:#102a35f5; padding:0 14px; border-radius:24px; min-height:44px; text-transform:none; cursor:pointer; }
 #local-travel button:hover,#local-travel [aria-expanded=true] { border-color:#ffda94; background:#205058; }
 #local-caption { font-size:12px; margin:4px 0 0 9px; text-shadow:0 1px 4px #000,0 1px 2px #000; }
+/* Keep the chamber's map labels short enough to leave the visitor visible on a phone. */
+body[data-active-scene="bifrost"] #local-travel:not(.visiting) #local-caption::after { content:" · mock players"; }
+#minimap-players:not([hidden]) button[data-player^="-"] span::after { content:" · mock"; color:var(--ui-muted); }
 #local-tools { display:grid; padding:16px; border-radius:16px; gap:8px; width:min(300px,85vw); max-height:calc(100dvh - 135px); background:#102633fa; border:1px solid #96dcdb69; box-shadow:0 10px 42px #0006; margin:0 0 9px; overflow:auto; touch-action:pan-y; }
 #local-tools h2 { font:700 24px Georgia,serif; color:#ffda94; margin:0; }
 #local-tools p { font-size:13px; line-height:1.4; margin:0 0 4px; color:#cae6e5; }
@@ -13,6 +16,9 @@
 #local-tools select { width:100%; border-radius:8px; padding:0 6px; color:#fff; }
 #local-tools #local-done { background:#ffcf7b; color:#172933; }
 #local-travel.visiting #local-caption { display:none; }
+@media (min-width:600px) and (pointer:fine) {
+  body:has(#minimap:not([hidden])) #local-travel:not(.visiting) #local-bar { left:244px; }
+}
 @media (max-width:960px), (pointer:coarse) {
   #local-bar { left:10px; bottom:max(env(safe-area-inset-bottom),10px); }
   #local-travel.visiting #local-bar { top:140px; bottom:auto; }
@@ -24,54 +30,7 @@
   #local-tools { max-height:65dvh; }
 }
 
-/* A single scroll area lets the last destination expand into the space
-   above the map switches. The tab strip stays within reach while scrolling. */
-.minimap-panel:has(> #minimap-places[data-directory]:not([hidden])) {
-  overflow-anchor:none; scrollbar-gutter:stable; overscroll-behavior:contain;
-  scroll-padding-top:56px; scroll-behavior:auto;
-}
-.minimap-panel:has(> #minimap-places[data-directory]:not([hidden])) .minimap-tabs {
-  position:sticky; top:0; z-index:1; background:#101613;
-  box-shadow:0 -12px #101613,0 4px #101613;
-}
-#minimap-places[data-directory] {
-  --open-face:#f2c14e24;
-  flex:1 0 auto; overflow:visible;
-}
-#minimap-places[data-directory]::after { content:""; display:block; height:var(--after,0); }
-#minimap-places[data-directory] > section { display:flex; flex-direction:column; }
-#minimap-places[data-directory] > section > h3 { margin-top:8px; line-height:16px; }
 @media (max-width:800px) {
-  /* Leave room for both local previews in sequence, including wrapped text. */
-  #minimap-places[data-directory] { padding-bottom:clamp(28px,396px - 100vw,48px); }
-}
-#minimap-places[data-directory] > section > button::after {
-  content:""; flex:none; width:6px; height:6px; margin:0 4px 3px 2px;
-  border:solid currentColor; border-width:0 1.5px 1.5px 0; opacity:.75; transform:rotate(45deg);
-}
-/* Keep the camera preset available to assistive technology. Only the open row gets a stripe. */
-#minimap-places[data-directory] > section > button[aria-current=true][aria-expanded=false] { box-shadow:none; }
-#minimap-places[data-directory] > section > button[aria-expanded=true]::after { transform:rotate(225deg); }
-#minimap-places[data-directory] > section > button[aria-expanded=true],
-#minimap-places[data-directory] .minimap-card {
-  background:var(--open-face); box-shadow:inset 2px 0 var(--ui-gold-bright);
-}
-#minimap-places[data-directory] > section > button[aria-expanded=true] { border-radius:8px 8px 0 0; }
-#minimap-places[data-directory] .minimap-card {
-  margin:0; padding:0 14px 6px 44px; border:0; border-radius:0 0 8px 8px;
-}
-#minimap-places[data-directory] .minimap-card :is(.minimap-card-kicker,h3) { display:none; }
-#minimap-places[data-directory] .minimap-card p { font:500 13px/18px var(--ui-font); }
-#minimap-places[data-directory] .minimap-card .actions { margin:0; gap:0 12px; }
-#minimap-places[data-directory] .minimap-card .actions :is(button,a) {
-  display:inline-flex; align-items:center; flex:0 1 auto; width:auto; min-height:44px; padding:0;
-  background:none; border:0; box-shadow:none; color:var(--ui-gold-bright);
-  font:600 13px/1.3 var(--ui-font); text-decoration:none;
-}
-#minimap-places[data-directory] .minimap-card .actions [hidden] { display:none; }
-#minimap-places[data-directory] .minimap-card .actions :is(button:enabled,a):hover { text-decoration:underline; }
-@media (prefers-reduced-motion:no-preference) {
-  #minimap-places[data-directory] > section > button::after { transition:transform 140ms ease; }
-  #minimap-places[data-directory] .minimap-card:not([hidden]) { animation:directory-reveal 140ms ease-out; }
-  @keyframes directory-reveal { from { opacity:0; transform:translateY(-3px); } }
+  /* Leave room for both test lands at the end of the shortcut's scroll. */
+  body[data-active-scene="bifrost"] #minimap-places { padding-bottom:clamp(28px,396px - 100vw,48px); }
 }

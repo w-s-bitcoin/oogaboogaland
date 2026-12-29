@@ -1,16 +1,19 @@
 // Install reviewed local source without importing it in Node or running it in OBL.
-// Only the launcher's fixed markup and base64 data are served on the host origin.
+// A hosted release pins the chamber origin and runs on its own site.
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Script } from "node:vm";
 import { controls } from "./build.mjs";
 import { characterVersions } from "./character-versions.mjs";
 import { checkVersion, defaultThree } from "./versions.mjs";
 import { aimMarkup, aimStyles, equipmentMarkup } from "./assemble.mjs";
+import { landOrigin } from "./land-server.mjs";
 
 const hash=text=>"'sha256-"+createHash("sha256").update(text).digest("base64")+"'";
 const encode=text=>Buffer.from(text).toString("base64");
+const assetName=name=>/^[a-zA-Z0-9_][-a-zA-Z0-9_.]*\.[a-z0-9]+$/.test(name) &&
+  !["game.js","body.html","land.json","style.css","assets.json"].includes(name);
 const slug=value=>typeof value==="string" && value.length<=48 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
 const text=(s,max)=>typeof s==="string" && s && s===s.trim() && s.length<=max && !/[\u0000-\u001f\u007f]/.test(s);
 export function validateLand(row) {
@@ -26,15 +29,29 @@ export function validateLand(row) {
   return row;
 }
 
-// File names are fixed. A package cannot point the builder at another file or an HTTP endpoint.
+// Only regular files in this directory. Asset names are single components.
+// Fetching source material belongs to the builder, never the OBL installer.
 export function readLand(dir) {
-  function read(name,max) {
+  if (!lstatSync(dir).isDirectory()) throw new Error("Expected a land directory");
+  function read(name,max,encoding="utf8") {
     const file=resolve(dir,name), stat=lstatSync(file);
     if (!stat.isFile() || !stat.size || stat.size>max) throw new Error("Invalid land file: "+file);
-    return readFileSync(file,"utf8");
+    return readFileSync(file,encoding);
   }
-  return {manifest:validateLand(JSON.parse(read("land.json",4096))), body:read("body.html",1024*1024),
-    style:read("style.css",256*1024), script:read("game.js",16*1024*1024)};
+  const manifest=validateLand(JSON.parse(read("land.json",4096))), assets=[];
+  if (existsSync(resolve(dir,"assets.json"))) {
+    const list=JSON.parse(read("assets.json",32*1024));
+    if (!list || typeof list!=="object" || Array.isArray(list)) throw new Error("Invalid assets.json");
+    let left=128*1024*1024;
+    for (const [name,digest] of Object.entries(list)) {
+      if (!assetName(name)) throw new Error("Invalid asset name");
+      const bytes=read(name,left,null);
+      left-=bytes.length;
+      if (createHash("sha256").update(bytes).digest("hex")!==digest) throw new Error("Changed land asset: "+name);
+      assets.push({name,bytes});
+    }
+  }
+  return {manifest,assets,body:read("body.html",1024*1024),style:read("style.css",256*1024),script:read("game.js",16*1024*1024)};
 }
 
 // This is the only code that runs on direct navigation. Never parse builder
@@ -58,7 +75,7 @@ const launch=`(() => {
   document.body.append(script);
 })();`;
 
-export function installLands(out,lands,runtime) {
+export function installLands(out,lands,runtime,sites=null) {
   if (!lands.length || lands.length>64) throw new Error("Install between 1 and 64 lands");
   const ids=new Set(), slugs=new Set();
   for (const {manifest} of lands) {
@@ -70,6 +87,7 @@ export function installLands(out,lands,runtime) {
   }
   return lands.map(({manifest,style,body,script,assets=[]})=>{
     const {id}=manifest;
+    const origin=sites && landOrigin(sites,id);
     const defaults=body.includes("<!-- OOGA -->") ? controls() : null;
     const css="body{margin:0;overflow:hidden}#land-root{contain:layout size;container-type:size}\n"+
       style+"\n"+(defaults?.css || "")+"\n"+aimStyles();
@@ -80,20 +98,21 @@ export function installLands(out,lands,runtime) {
       body.replace("<!-- AIM -->",aimMarkup).replace("<!-- EQUIPMENT -->",equipmentMarkup);
     const data=(name,value)=>'<script type="application/octet-stream" id="'+name+'">'+value+'</script>';
     const files=assets.map(({name,bytes})=>{
-      if (!/^[a-zA-Z0-9_][-a-zA-Z0-9_.]*\.[a-z0-9]+$/.test(name)) throw new Error("Invalid asset name");
+      if (!assetName(name)) throw new Error("Invalid asset name");
       return data(name,encode(bytes));
     });
     const policy="default-src 'none'; script-src "+hash(launch)+" "+hash(code)+"; style-src "+hash(css)+
       "; img-src data:; connect-src 'none'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
     const html=['<!doctype html><html lang="en"><head><meta charset="utf-8">',
+      ...(sites ? ['<meta id="ooga-parent" name="ooga-parent" content="'+sites.chamber+'">'] : []),
       '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">',
       '<meta http-equiv="Content-Security-Policy" content="'+policy+'">',
       '<title>Independent land</title><link rel="icon" href="data:,"></head><body>',
       '<div id="land-root">Open this land through the ₿IFRÖST Map.</div>',
       ...files,data("land-css",encode(css)),data("land-body",encode(markup)),data("land-code",encode(code)),
       '<script>'+launch+'</script></body></html>'].join("\n");
-    const file="land-"+id+"-"+createHash("sha256").update(html).digest("hex").slice(0,16)+".html";
+    const file="land-"+id+"-"+createHash("sha256").update(html).digest("hex")+".html";
     writeFileSync(resolve(out,file),html);
-    return {...manifest,file};
+    return sites ? {...manifest,file,origin} : {...manifest,file};
   });
 }

@@ -8,6 +8,14 @@ It sends no visitor parameters, credentials or playback data. It returns only
 timing estimates to browsers and neither saves nor rebroadcasts audio.
 [Approval on #261](https://github.com/OogaBoogaX/oogaboogaland/issues/261#issuecomment-7981466577).
 
+## Independent land experiment on the personal fork
+
+The separate [travel preview](../experiments/land-host/README.md) serves the chamber
+at `127.0.0.1` and game files on per-land `*.localhost` loopback hostnames. The build
+pins the exact frame URLs. The game may receive the public look after consent over
+the SDK channel. Its content policy blocks external connections. The standard island
+adds no host. Any public hosting domain would need separate review and approval.
+
 ## Bedroom laptop exception for local development
 
 The [approved pilot](https://github.com/OogaBoogaX/oogaboogaland/issues/1796#issuecomment-8012154711)

@@ -1,6 +1,6 @@
 # Connect a Three.js land to ₿IFRÖST
 
-This unofficial, single-player pilot runs on the [personal fork](https://github.com/w-s-bitcoin/oogaboogaland/tree/codex/three-land). [Breakwater](../breakwater/README.md) is the only bundled land. You can test a second entry locally without changing OBL source or publishing anything.
+This unofficial, single-player pilot runs on the [personal fork](https://github.com/w-s-bitcoin/oogaboogaland/tree/codex/three-land). [Breakwater](https://github.com/w-s-bitcoin/breakwater) is a separate example repository. You can test your own land without changing OBL source or publishing anything.
 
 ## Start with an existing game
 
@@ -9,7 +9,7 @@ Keep the original site and give the connected build its own entry or build flag.
 1. Build the scene, renderer, camera, scenery and NPCs. Keep terrain queries, pathfinding, quests and dialogue in the game.
 2. In connected mode, skip the original input listeners, playable character, follow camera and any code that moves the player independently. Make traffic and interactions read the visitor's position. A static statue can stay. Disable network feeds, sign-in and unbundled media.
 3. Connect the visitor once the world is ready. Choose **one** loop below. A game can keep its own clock, postprocessing and quality settings.
-4. Write four regular files under `ooga/connected/`. The installer reads only these files. It runs no package scripts and loads no remote website.
+4. Write four regular files under `ooga/connected/`. The installer reads these files plus any explicitly listed assets. It runs no package scripts and loads no remote website.
 
 ### 1. Choose a runtime in `land.json`
 
@@ -104,7 +104,7 @@ frame(dt, v) {
 - `v.position` is the Ooga's feet, adjusted for body height. `v.velocity` is in metres per second. Both vectors are reused. Copy them into existing state before your NPC, traffic and distance checks. Keep features that depend on the original character in the standalone game until they support visitors.
 - Supply `resize(w,h)` if your renderer has a custom pixel ratio or postprocessing targets. This replaces the default `renderer.setSize(w,h)`. Store both CSS dimensions for later quality changes. The SDK still sizes controls and the pilot.
 - `action` is optional. Its label runs every frame. Return an empty string to hide it. Click, tap or press Enter on the focused canvas. `v.walk(points)` takes a path of world-space points. Manual movement, a blocked route, pet control and pauses cancel it. The game decides when an interaction is in range. Pause during conversations and keep the game's own dialogue buttons active.
-- For a custom HUD or protocol callbacks see [connectOogaLand](visitor.js) and [Breakwater](../breakwater/game.js). For a standalone game run `node experiments/player-sdk/build.mjs` to get the module and controls under `untracked/player-sdk/`. Supply your own supported Three.js instance and use [createOogaSDK](README.md#host-a-player-locally).
+- For a custom HUD or protocol callbacks see [connectOogaLand](visitor.js) and [Breakwater](https://github.com/w-s-bitcoin/breakwater/blob/rock/game.js). For a standalone game run `node experiments/player-sdk/build.mjs` to get the module and controls under `untracked/player-sdk/`. Supply your own supported Three.js instance and use [createOogaSDK](README.md#host-a-player-locally).
 
 ### Land abilities and interactions
 
@@ -131,25 +131,33 @@ action: {
 
 ### 5. Attach optional props
 
-Use `const release = visit.attach("leftHand", lantern)` in `ready(visit)` or during play. Call `release()` when the visitor puts it away. The [attachment guide](README.md#attach-a-prop) covers hand, head, back and mouth placement. [Breakwater's lantern](../breakwater/ooga-three.js) shows how a land can keep a lamp upright as the hand moves.
+Use `const release = visit.attach("leftHand", lantern)` in `ready(visit)` or during play. Call `release()` when the visitor puts it away. The [attachment guide](README.md#attach-a-prop) covers hand, head, back and mouth placement. [Breakwater's lantern](https://github.com/w-s-bitcoin/breakwater/blob/rock/ooga-three.js) shows how a land can keep a lamp upright as the hand moves.
+
+## Package assets and keep ownership
+
+Keep the source in a repository you control. A builder with several games can use separate repositories or separate package directories. Give each land a stable ID. Your character repository stays independent of these releases.
+
+For large files, optionally include `assets.json` in the connected package. It maps flat filenames to lowercase SHA-256 digests of their raw bytes. Supply the regular files alongside it. The pilot accepts up to 128 MiB of listed files per land. The installer embeds verified bytes as base64 in inert elements keyed by filename. The [Breakwater packaging script](https://github.com/w-s-bitcoin/breakwater/blob/rock/build.mjs) shows the format. Keep downloads and any build tools on the builder side.
+
+Send the operator your repository, full source commit and finished package for review. The operator [installs the snapshot](../land-host/README.md#what-links-a-repository-to-obl) and chooses the hosting domain. A new push needs a new review before players see a change.
 
 ## Try the listing locally
 
-Use the [Breakwater prerequisites](../breakwater/README.md#play-the-example). From the OBL fork, point `--land` at the reviewed four-file folder. The first build fetches and verifies the selected Three.js archives.
+Use Node 22, npm and tar. From the OBL fork, point `--land` at your reviewed package. Repeat the option to install more lands. The first build fetches and verifies the selected Three.js archives.
 
 ```sh
 npm run build
-node experiments/breakwater/build.mjs --bifrost --land=../bell-tower/ooga/connected
-node experiments/breakwater/contract.mjs
-node experiments/breakwater/contract.mjs --three=0.188.0
-python3 -m http.server 8159 --bind 127.0.0.1 --directory untracked/breakwater/play
+node experiments/land-host/build.mjs
+node experiments/land-host/contract.mjs
+node experiments/land-host/contract.mjs --three=0.188.0
+node experiments/land-host/build.mjs --travel --land=../bell-tower/ooga/connected
 ```
 
-The second contract command verifies 0.188.0 even if you built only Breakwater. It fetches the pinned archive if needed. Open [₿IFRÖST](http://127.0.0.1:8159/) and use **Menu → Map → Places → Independent lands**. Check both entries appear once and verify the source links. Walk, drag, switch views, interact, return and reenter. Check the stick and actions at phone width and after resizing. Try a permitted pet and make sure a disabled feature stays off after a look change. Rebuild without `--land` to restore the default listing.
+The second contract command verifies Three.js 0.188.0. It fetches the pinned archive if needed. Open [₿IFRÖST](http://127.0.0.1:8160/) and use **Menu → Map → Places → Independent lands**. Check each entry appears once and verify the source links. Walk, drag, switch views, interact, return and reenter. Check the stick and actions at phone width and after resizing. Try a permitted pet and make sure a disabled feature stays off after a look change. Stop both listeners with Ctrl+C.
 
 ## Local travel consent
 
-Use `node experiments/breakwater/build.mjs --travel --land=../bell-tower/ooga/connected` to start the optional [local host](http://127.0.0.1:8160/x/). The normal static build on port 8159 keeps its original behavior. The preview has one local identity from the selected character file. Use a public fixture you have permission to share.
+The local host serves the chamber and each game on separate origins. The preview has one local identity from the selected character file. Use a public fixture you have permission to share.
 
 The chamber asks before starting the game. In `ready(v)`, inspect `v.arrival`. A direct `connectOogaLand` adapter receives the same value in the second argument to `open`.
 
@@ -160,13 +168,13 @@ The chamber asks before starting the game. In `ready(v)`, inspect `v.arrival`. A
 | `local` | The land ID, a player ID (`subject`) specific to this land and server run, the public handle and initial character revision. Normal appearance updates follow for this visit. |
 | `account` | The land ID, a stable land-specific `subject`, public handle and initial body digest. The digest is null for a generated Ooga. |
 
-The [loopback service](../breakwater/travel-server.mjs) pins the release, route and starting revision. The host exchanges a 30-second single-use code with an S256 proof before creating the frame. The code and verifier stay out of the game, browser history and persistent storage. Cancel, Back and withdrawal stop the visit. A fresh visit needs a fresh decision.
+The [loopback service](../land-host/travel-server.mjs) pins the release, route and starting revision. The host exchanges a 30-second single-use code with an S256 proof before creating the frame. The code and verifier stay out of the game, browser history and persistent storage. Cancel, Back and withdrawal stop the visit. A fresh visit needs a fresh decision.
 
 Anyone running the local preview can choose its fixture identity. Ordinary Map links share no visitor data.
 
 ## Account travel
 
-In the [account pilot](../breakwater/README.md#test-account-travel), the chamber uses OBL's existing sign-in session. The player chooses whether to share their Ooga after signing in. Use the same SDK entry point for all modes. Keep guest and standalone play available. Leave login, approval and return navigation to the chamber.
+In the [account pilot](../land-host/README.md#test-account-travel), the chamber uses OBL's existing sign-in session. The player chooses whether to share their Ooga after signing in. Use the same SDK entry point for all modes. Keep guest and standalone play available. Leave login, approval and return navigation to the chamber.
 
 The Worker scopes `subject` to the land ID and operator repository. The public handle can still identify a returning player across lands. Use `v.arrival` for the local experience only. Never accept it as proof of ownership, a purchase or room membership on a server. The chamber keeps the session, one-time code and verifier. A change of signed-in account observed by the chamber ends the personal visit.
 
@@ -174,13 +182,13 @@ The Worker scopes `subject` to the land ID and operator repository. The public h
 
 The host fades out the chamber's Web Audio when the visit starts. It restores the current OBL mix on return, cancellation or failure. The visitor's saved preferences stay intact. The land owns its own audio. Start it from a player gesture and release it in `dispose`. The pilot does not forward OBL's sound settings or voice.
 
-Share [the directory](http://127.0.0.1:8159/x/) or a land's `/x/<slug>` path on the preview server. Serve the generated `play` directory at the site root. The build writes a static entry for each installed land. A direct link or reload starts a fresh visit through the chamber with the local visitor. No character data or game progress travels in the link.
+Share [the directory](http://127.0.0.1:8160/x/) or a land's `/x/<slug>` path on the preview server. The host keeps release files off the chamber origin. The build writes a static entry for each installed land. A direct link or reload starts a fresh visit through the chamber with the local visitor. No character data or game progress travels in the link.
 
 Choosing **Visit** adds a browser history entry. Back returns to the directory or chamber you came from. Forward starts a new visit. Use **← ₿IFRÖST** or `v.leave()` to return from a direct link. The [host router](land-routes.js) resolves only installed entries from the Map. The game stays in its sandbox. The generated frame file cannot start a visit by itself. An ordinary independent site still opens its own URL in the same tab.
 
 ## Review and release
 
-- The [installer](release.mjs) checks metadata and syntax, then builds a content-addressed local page. Its fixed launcher decodes the game only in an opaque sandbox. The policy pins script and style hashes and blocks external connections, child frames, forms and workers. Avoid dynamic imports, remote assets and inline event handlers. Package assets as data or use the [Breakwater build](../breakwater/build.mjs) as the reviewed asset pipeline.
+- The [installer](release.mjs) checks metadata and syntax, then builds a content-addressed local page. Its fixed launcher decodes the game only in an opaque sandbox. The policy pins script and style hashes and blocks external connections, child frames, forms and workers. Avoid dynamic imports, remote assets and inline event handlers. Package assets as data or use the [Breakwater build](https://github.com/w-s-bitcoin/breakwater/blob/rock/build.mjs) as the reviewed asset pipeline.
 - The [host](land-host.js) accepts one channel from the active frame. The visitor receives a public character bake, its digest, the active look, camera preferences, viewport and a local weapon selection hint. No sign-in token, account record, private outfit collection, voice or inventory write access crosses. The returned camera is validated. The chamber releases the subscription, port and frame on departure.
-- Review the exact release, source, resources, data use, controls and exit before installing it. Hashes identify bytes. They cannot establish authorship or prevent a game consuming excessive CPU or GPU. This local pilot has no public upload service. Production needs separate origin isolation, release approval and revocation, server-side membership and resource limits.
+- Review the exact release, source, resources, data use, controls and exit before installing it. Hashes identify bytes. They cannot establish authorship or prevent a game consuming excessive CPU or GPU. This local pilot has no public upload service. Production needs release approval and revocation, server-side membership and resource limits.
 - A shared OBL [Map listing](../../docs/cave-connections.md) requires maintainer approval and release review. It currently gives a site an ordinary link. Sharing an Ooga with a hosted land needs a separate decision. Multiplayer, voice, authoritative equipment and builder billing still need backend work.

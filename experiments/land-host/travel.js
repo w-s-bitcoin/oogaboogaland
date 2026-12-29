@@ -4,7 +4,7 @@ function askLandVisit(BL,visit,open,cancel) {
   const el=id=>document.getElementById(id);
   const box=el("land-consent"), mine=el("land-mine"), guest=el("land-guest"), note=el("land-notice");
   const {handle,release,pilot,accountOnly}=visit, {id,file,name,repository}=release;
-  const destination={id,file,path:"/x/"+(release.slug || id)};
+  const destination={id,file,origin:release.origin,path:"/x/"+(release.slug || id)};
   const row=BL.characters.get(handle), account=BL.net?.state.me?.id;
   const controller=new AbortController(), {signal}=controller;
   const signIn=accountOnly && !account && BL.net.state.backend && BL.net.state.resolved;
@@ -23,7 +23,7 @@ function askLandVisit(BL,visit,open,cancel) {
     return response.json();
   }
   el("land-title").textContent="Visit "+name+"?";
-  el("land-operator").textContent="By "+repository.split("/")[0]+(accountOnly ? " · Hosted on " : " · Local preview on ")+location.host;
+  el("land-operator").textContent="By "+repository.split("/")[0]+(accountOnly ? " · Hosted on " : " · Local preview on ")+new URL(release.origin).host;
   mine.textContent=signIn ? "Sign in with GitHub" : "Visit as my Ooga";
   note.textContent=signIn ? "Sign in to bring your Ooga, or play as a guest for free." :
     stillHere() ? "Your Ooga · "+handle+" · No account or voice access" :

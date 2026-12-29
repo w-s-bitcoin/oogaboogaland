@@ -2,12 +2,15 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { localAdmissions } from "./travel-server.mjs";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { getEventListeners, once } from "node:events";
 import { runInNewContext } from "node:vm";
 import { fileURLToPath } from "node:url";
 import { loadThree } from "../player-sdk/runtime.mjs";
-import { installLands, validateLand } from "../player-sdk/release.mjs";
+import { installLands, readLand, validateLand } from "../player-sdk/release.mjs";
+import { landHandler, landOrigin, localSites } from "../player-sdk/land-server.mjs";
 import { modules } from "../player-sdk/assemble.mjs";
 import { createBodyVersions, characterVersions } from "../player-sdk/character-versions.mjs";
 import { createOogaSDK, attachOogaGame, watchOoga, oogaView, adoptOogaView } from "../../untracked/breakwater/ooga-three-1.mjs";
@@ -28,8 +31,8 @@ const input = character ? readFileSync(character) : bundled;
 // Contract: the fixture authorizes one exact release and publication per visit.
 {
   const body=JSON.parse(input), revision=createHash("sha256").update(JSON.stringify(body)).digest("hex");
-  const coast={id:"coast",file:"coast.html",path:"/x/coast"};
-  const port={id:"harbor",file:"port.html",slug:"port",path:"/x/port"};
+  const coast={id:"coast",origin:"http://coast.localhost:8161",file:"coast.html",path:"/x/coast"};
+  const port={id:"harbor",origin:"http://harbor.localhost:8161",file:"port.html",slug:"port",path:"/x/port"};
   const verifier=randomBytes(32).toString("base64url");
   const challenge=createHash("sha256").update(verifier).digest("base64url");
   let time=0;
@@ -38,6 +41,7 @@ const input = character ? readFileSync(character) : bundled;
   const exchange=(dest,code)=>admit("exchange",{verifier,code,...dest});
   assert.equal(request({...coast,revision:"old"}),null);
   assert.equal(request({...coast,file:port.file}),null);
+  assert.equal(request({...coast,origin:port.origin}),null);
   assert.equal(request({...coast,path:port.path}),null);
   const {code}=request(coast);
   assert.equal(exchange(port,code),null);
@@ -876,7 +880,8 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
   const root=elements.get("land-root"), button=elements.get("ooga-action");
   let port, other, disposed=false, paused=false, releases=0, size, calls=0;
   const renderer={setSize(w,h){ size=[w,h]; },dispose(){ releases++; }};
-  frame.location={origin};
+  frame.location={origin:"http://coast.localhost:8161"};
+  elements.set("ooga-parent",{content:origin});
   frame.origin="null";
   frame.parent={postMessage(protocol,target,[channel]) {
     assert.equal(protocol,"ooga.land.1");
@@ -1130,18 +1135,18 @@ console.log("Land routes, chamber audio handoff, late sounds, timeout and saved 
 // later visit and a guest has neither character data nor a subscription.
 {
   const page=host(), child={}, dialog={append:noop,showModal:noop,close:noop};
-  let approve, cancel, frames=0, watched=0, stopped=0;
+  let approve, cancel, frame, frames=0, watched=0, stopped=0;
   const BL=page.BL={caveDirectory:{registry:{entries:[]}},characters:{get:()=>({})},
     hud:{toast:noop},sound:{holdOutput:()=>noop}};
   const pilot={player:{traits:{name:"Visitor"},weapon:{parked:{held:2}},pet:{drive:true}},
     viewState:()=>({view:"orbit"}),setActive:noop};
   const document={
     getElementById:id=>id==="land-visit" ? dialog : element(),
-    createElement:()=>{frames++;return {contentWindow:child,remove:noop};}
+    createElement:()=>{frames++;frame={contentWindow:child,remove:noop};return frame;}
   };
   const read=file=>readFileSync(new URL("../player-sdk/"+file+".js",import.meta.url),"utf8");
   runInNewContext([read("land-host"),"installOogaLands(window.BL,[release],[],'',ask);"].join("\n"),{
-    window:page,document,release:{id:"coast",name:"Coast",file:"coast.html"},innerWidth:800,innerHeight:600,
+    window:page,document,release:{id:"coast",name:"Coast",origin:"http://coast.localhost:8161",file:"coast.html"},innerWidth:800,innerHeight:600,
     setTimeout:noop,clearTimeout:noop,oogaView,adoptOogaView,
     landRoutes:()=>({enter:noop,closed:noop}),
     ask(bl,v,yes,no){approve=yes;cancel=no;return noop;},
@@ -1159,6 +1164,10 @@ console.log("Land routes, chamber audio handoff, late sounds, timeout and saved 
   late({mode:"local",revision:"old"});
   assert.equal(frames,0);
   approve({mode:"guest",id:"coast"});
+  assert.equal(frame.src,"http://coast.localhost:8161/coast.html");
+  assert.equal(frame.credentialless,true);
+  assert.equal(frame.referrerPolicy,"no-referrer");
+  assert.equal(frame.sandbox,"allow-scripts allow-pointer-lock");
   connect();
   assert.equal(watched,0);
   assert.deepEqual(sent,[{op:"look",entry:{view:{view:"orbit"},width:800,height:600,
@@ -1175,10 +1184,11 @@ console.log("Consent cancellation, guest privacy and revision change before tran
 // Contract: only one versioned local entry per ID can be installed, and a
 // listing cannot supply a path, URL or additional capability to the host.
 {
-  const manifest=JSON.parse(readFileSync(new URL("land.json",import.meta.url)));
-  assert.equal(validateLand(manifest).id,"breakwater");
+  const manifest={protocol:1,id:"coast",name:"Coast",description:"Take a walk",repository:"owner/coast",
+    bodies:{oldest:"hero-1",newest:"hero-1",older:"upgrade",newer:"previous"}};
+  assert.equal(validateLand(manifest).id,"coast");
   const {bodies,...legacy}=manifest;
-  assert.equal(validateLand(legacy).id,"breakwater");
+  assert.equal(validateLand(legacy).id,"coast");
   for (const invalid of [null,{},[],{...bodies,newest:"hero-2"},{...bodies,oldest:"hero-0"},
     {...bodies,older:"previous"},{...bodies,newer:"upgrade"},{...bodies,script:"local"}])
     assert.throws(()=>validateLand({...manifest,bodies:invalid}),/body range/);
@@ -1190,12 +1200,55 @@ console.log("Consent cancellation, guest privacy and revision change before tran
     assert.throws(()=>validateLand({...manifest,three}),/Unsupported Three/);
   assert.throws(()=>validateLand({...manifest,three:version,url:"https://example.org"}),/Invalid land.json/);
   for (const change of [{id:"../other"},{id:"world-other"},{protocol:2},{repository:"a/b/c"},
-    {url:"https://example.org"},{file:"other.html"},{name:""}]) {
+    {url:"https://example.org"},{origin:"http://coast.localhost:8161"},{file:"other.html"},{name:""}]) {
     assert.throws(()=>validateLand({...manifest,...change}),/Invalid land.json/);
   }
   assert.throws(()=>installLands(null,[{manifest},{manifest}],""),/Duplicate land/);
   assert.throws(()=>installLands(null,[{manifest},{manifest:{...manifest,id:"second",slug:manifest.id}}],""),/Duplicate land slug/);
+
+  // Contract: a builder package becomes one immutable file on one host.
+  const dir=mkdtempSync(join(tmpdir(),"obl-land-"));
+  try {
+    const sites=localSites(8160);
+    assert.throws(()=>landOrigin({...sites,lands:sites.chamber},"coast"),/Invalid land hosting/);
+    const hosted={chamber:"https://island.test",lands:"https://lands.test"};
+    assert.equal(landOrigin(hosted,"coast"),"https://coast.lands.test");
+    assert.throws(()=>landOrigin({...hosted,lands:"https://*.lands.test"},"coast"),/Invalid land hosting/);
+    const write=(name,value)=>writeFileSync(join(dir,name),value);
+    write("land.json",JSON.stringify(manifest));
+    write("body.html","<canvas></canvas>");
+    write("style.css","body { margin: 0 }");
+    write("game.js","throw new Error('the installer must never run this');");
+    const digest=createHash("sha256").update("light").digest("hex");
+    write("assets.json",JSON.stringify({"lamp.bin":digest}));
+    write("lamp.bin","light");
+    const releases=installLands(dir,[readLand(dir)],()=>"void 0",sites);
+    const [{origin,file}]=releases, host=new URL(origin).host;
+    const load=()=>landHandler(dir,{sites,releases}), serve=load();
+    function request(headers={},url="/"+file,method="GET") {
+      const res={writeHead(status,policy){this.status=status;this.policy=policy;},end(bytes){this.bytes=bytes;}};
+      serve({method,url,headers:{host,"sec-fetch-dest":"iframe",...headers}},res);
+      return res;
+    }
+    const ok=request();
+    assert.equal(ok.status,200);
+    assert.ok(ok.policy["Content-Security-Policy"].includes("frame-ancestors "+sites.chamber+";"));
+    assert.ok(ok.bytes.includes('name="ooga-parent" content="'+sites.chamber+'"'));
+    assert.equal(request({host:new URL(sites.chamber).host}).status,404);
+    assert.equal(request({host:"other.localhost:8161"}).status,404);
+    assert.equal(request({},"/api/me").status,404);
+    assert.equal(request({},"/"+file+"?extra=1").status,404);
+    assert.equal(request({"sec-fetch-dest":"document"}).status,403);
+    assert.equal(request({cookie:"fixture=1"}).status,403);
+    assert.equal(request({},"/"+file,"POST").status,405);
+    write(file,"changed");
+    assert.deepEqual(request().bytes,ok.bytes);
+    assert.throws(load,/Changed release/);
+    write("lamp.bin","dark");
+    assert.throws(()=>readLand(dir),/Changed land asset/);
+  } finally { rmSync(dir,{recursive:true}); }
 }
+console.log("Separate land origins, approved bytes, frame-only delivery and asset checks passed");
 
 // Rule: only the matching reviewed builder supplies the rig-specific actions.
 {

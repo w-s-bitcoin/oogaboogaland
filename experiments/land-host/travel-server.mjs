@@ -13,14 +13,14 @@ export function localAdmissions(releases,body,now=Date.now) {
   const revision=hash(JSON.stringify(body)), handle=body.character.handle;
   const codes=new Map(), catalog=new Map();
   for (const release of releases) {
-    const {id,file}=release;
-    catalog.set(id,{file,path:"/x/"+(release.slug || id),subject:nonce()});
+    const {id,file,origin}=release;
+    catalog.set(id,{file,origin,path:"/x/"+(release.slug || id),subject:nonce()});
   }
   return function admit(op,request) {
     if (!request || typeof request!=="object") return null;
     const {id,file,path,challenge,verifier,code}=request;
     const land=catalog.get(id), time=now();
-    if (!land || land.file!==file || land.path!==path) return null;
+    if (!land || !land.origin || land.origin!==request.origin || land.file!==file || land.path!==path) return null;
     if (op==="request") {
       if (!token(challenge) || request.revision!==revision) return null;
       for (const [key,value] of codes) if (value.until<=time) codes.delete(key);
@@ -40,9 +40,9 @@ export function localAdmissions(releases,body,now=Date.now) {
   };
 }
 
-export function serveTravel(play,releases,body) {
+export function serveTravel(play,releases,body,origin) {
   const admit=localAdmissions(releases,body);
-  const address="127.0.0.1:8160", origin="http://"+address;
+  const {host:address,port}=new URL(origin);
   const files=new Map();
   const page=readFileSync(resolve(play,"bifrost.html"));
   for (const path of ["/","/index.html","/bifrost.html"]) files.set(path,page);
@@ -51,16 +51,11 @@ export function serveTravel(play,releases,body) {
     files.set("/x/"+slug,entry);
     if (slug) files.set("/x/"+slug+"/",entry);
   }
-  for (const {file,id} of releases) {
-    const bytes=readFileSync(resolve(play,file));
-    if (file!=="land-"+id+"-"+hash(bytes).slice(0,16)+".html") throw new Error("Changed release: "+id);
-    files.set("/"+file,bytes);
-  }
   const server=createServer(async (req,res)=>{
     const reply=(status,type="text/plain",payload="")=>{
       res.writeHead(status,{"Content-Type":type+"; charset=utf-8","Cache-Control":"no-store",
         "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
-        "Content-Security-Policy":"frame-ancestors 'self'"});
+        "Content-Security-Policy":"frame-ancestors 'none'"});
       res.end(payload);
     };
     if (req.headers.host!==address) return reply(403);
@@ -83,6 +78,6 @@ export function serveTravel(play,releases,body) {
       return result ? reply(200,"application/json",JSON.stringify(result)) : reply(403);
     } catch { return reply(400); }
   });
-  server.listen(8160,"127.0.0.1",()=>console.log("Local travel preview",origin+"/x/"));
+  server.listen(Number(port),"127.0.0.1",()=>console.log("Local travel preview",origin+"/x/"));
   return server;
 }

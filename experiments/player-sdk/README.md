@@ -1,20 +1,12 @@
 # OBL player SDK
 
-[Play Breakwater through ₿IFRÖST](../breakwater/README.md) · [Connect another land](BUILDERS.md)
+[Play Breakwater through ₿IFRÖST](../land-host/README.md) · [Connect another land](BUILDERS.md)
 
 This unofficial, offline pilot uses OBL’s pilot, controls, crew, pet movement, camera, character validator, body renewal, wardrobe, hat fitting, personal motions and auras. The host installs reviewed local packages. The shared OBL site and its backend are unchanged.
 
 ## Play the demo
 
-From this fork with Node 22, npm, tar, curl and Python 3 available, run
-
-```sh
-npm run build
-node experiments/breakwater/build.mjs --bifrost
-python3 -m http.server 8159 --bind 127.0.0.1 --directory untracked/breakwater/play
-```
-
-[Open the chamber](http://127.0.0.1:8159/) and use **Menu → Map** or **I**, or open [Independent lands](http://127.0.0.1:8159/x/) directly. Expand **Breakwater** and choose **Visit Breakwater**. Change camera modes and use **← ₿IFRÖST** to return. [The connected link](http://127.0.0.1:8159/x/breakwater) starts a fresh visit with the chamber's Ooga. [The standalone game](http://127.0.0.1:8159/breakwater.html) runs on its own.
+Follow the [host guide](../land-host/README.md#play-the-example) to build the standalone game and serve a reviewed snapshot from [Breakwater's repository](https://github.com/w-s-bitcoin/breakwater). Open [the directory](http://127.0.0.1:8160/x/) and choose **Breakwater**, or start at [the land](http://127.0.0.1:8160/x/breakwater). Choose a visitor and use **← ₿IFRÖST** to return.
 
 - Move with WASD, the arrow keys, both mouse buttons together, or the left stick. Run with left Shift. Space jumps, and a second press double jumps. On touch use the movement stick and the action button.
 - Turn with Q/E or drag. R/F pitch the view when free. Scroll or pinch to change camera distance, or tap the perspective button. Press 0 to reset. X toggles combat. Hold right mouse to aim, tap right Shift to swap shoulders, and press Tab to free the mouse. Escape returns from pet control or releases the view.
@@ -22,7 +14,7 @@ python3 -m http.server 8159 --bind 127.0.0.1 --directory untracked/breakwater/pl
 - Use 1/2 for owned weapons, G or the weapon icon to switch, V to strike or fire, and F to bash with a rifle in combat. In combat use left mouse. Hold the weapon icon with a mouse or use Hit / Shoot on touch. R or the magazine button swaps magazines. Press Space by the bananas to reload. The demo lends a jetpack, one spare magazine and practice ammunition locally. Try **Walk to the bell** and hold the action button nearby. You can still ring it in an unarmed land.
 - A standard gamepad uses OBL’s on-foot controls with the hub’s gorilla switch unbound. Left stick moves, right stick looks, A jumps, View toggles combat, triggers aim and fire, Y switches weapons and D-pad up toggles the jetpack. This offline build has no account, remapping panel, gorilla, game-specific actions or invitations.
 
-The first build verifies the pinned Three.js archive and the [Poly Haven assets](../breakwater/coast-assets.json). Keep generated files in `untracked/breakwater` local. Without `--bifrost`, the root page opens the standalone land directly.
+The first build verifies the pinned Three.js archive and the [Poly Haven assets](https://github.com/w-s-bitcoin/breakwater/blob/rock/coast-assets.json). Keep generated files in `untracked/breakwater` local. The connected build uses a separate hostname per land.
 
 ## What crosses
 
@@ -42,7 +34,7 @@ Existing connected games using `attachOogaGame` need no player code changes. Wit
 
 ## Developer fitting room
 
-Use [the standalone studio](http://127.0.0.1:8159/breakwater.html#studio) to try the land rules, a local mallet or a different Ooga. **Return** opens the studio again. Escape closes it. Backtick toggles the scene meter.
+Use the standalone fitting room by opening the generated `breakwater.html` with `#studio` appended to its URL to try the land rules, a local mallet or a different Ooga. **Return** opens the studio again. Escape closes it. Backtick toggles the scene meter.
 
 **Import Ooga** starts a new visitor. **Update look** accepts a newer local character file with the same handle and owner. During studio play press U or drop one JSON file onto the canvas. When U is a signature key, use the drop or **Update look**.
 
@@ -51,7 +43,8 @@ Open **Appearance**. Select a saved outfit, change the hat and its size, choose 
 To include a local [standard 2 character repository](../../docs/character-repos.md) in the offline preview, run
 
 ```sh
-node experiments/breakwater/build.mjs /path/to/character.json --profile=/path/to/ooga-characters --bifrost
+node experiments/land-host/build.mjs /path/to/character.json --profile=/path/to/ooga-characters
+node ../breakwater/build.mjs . ../breakwater-build --standalone
 ```
 
 Use a bundled OBL handle for the chamber. The profile must list the embedded character in `ooga.json`. The builder reads only the declared movements for that handle, pet collection and outfit book. The generated HTML contains these files' choices. Keep personal previews local. A saved preset alone does not say which hat is equipped.
@@ -62,7 +55,7 @@ Use **Load JSON**, **Update look**, U or a drop to try a local change. The gate 
 
 For a connected game, use [attachOogaGame](game.js) with the [existing-game walkthrough](BUILDERS.md). The adapter supports an existing render loop or a single managed loop, shared action and view buttons, dialogue pauses, paths, and a host-sized HUD. The lower-level player below also works offline without a visit channel.
 
-Run `node experiments/player-sdk/build.mjs` to generate the module and minimal control HTML and CSS in `untracked/player-sdk/`. [assemble.mjs](assemble.mjs) reads the engine scripts in OBL order and uses the hub camera presets. For the full equipment HUD shown here, use the [demo markup](../breakwater/index.html) and [build](../breakwater/build.mjs). For minimal controls omit `equipment: true` and use the [builder example](BUILDERS.md).
+Run `node experiments/player-sdk/build.mjs` to generate the module and minimal control HTML and CSS in `untracked/player-sdk/`. [assemble.mjs](assemble.mjs) reads the engine scripts in OBL order and uses the hub camera presets. For the full equipment HUD shown here, use the [demo markup](https://github.com/w-s-bitcoin/breakwater/blob/rock/index.html) and [build](https://github.com/w-s-bitcoin/breakwater/blob/rock/build.mjs). For minimal controls omit `equipment: true` and use the [builder example](BUILDERS.md).
 
 ```js
 const sdk = createOogaSDK(THREE);
@@ -95,13 +88,13 @@ Keep the terrain callbacks pointed at the active world. Call `resize(width, heig
 | `pets: false` | Release pet control and park the companion, even after a body update. |
 | `weapons: "visitor"` | Restore the visitor's carried slot, ownership and ammunition. |
 | `weapons: "none"` | Park both slots. Keep the land's noncombat interactions available. |
-| `weapons: "local"` | Park both visitor slots and equip the trusted `primary` supplied by the land. [Example mallet](../breakwater/ooga-three.js) uses OBL's melee system. |
+| `weapons: "local"` | Park both visitor slots and equip the trusted `primary` supplied by the land. [Example mallet](https://github.com/w-s-bitcoin/breakwater/blob/rock/ooga-three.js) uses OBL's melee system. |
 
 The rules are independent. Jetpacks and abilities are allowed unless explicitly disabled. For a hosted implementation the room must check equipment ownership, permissions, movement and ability effects. A signature is a built-in OBL action selected from validated traits. New behaviors need trusted SDK support. No visiting character can define a weapon, grant permission or install code through its JSON. The SDK and game share an isolated frame during connected visits. A modified client can ignore local rules.
 
 ## Land abilities and interactions
 
-Use the [builder example](BUILDERS.md#land-abilities-and-interactions) with `attachOogaGame`. For a custom game loop, call `player.bindActions({ability,action})` once after opening the player. Call `player.actions.refresh()` after each `player.step(dt)` when the world has caught up. Callbacks receive the player in this case. The higher-level adapter passes the visit and refreshes the controls automatically. [Breakwater](../breakwater/game.js) shows a dash alongside a held bell interaction.
+Use the [builder example](BUILDERS.md#land-abilities-and-interactions) with `attachOogaGame`. For a custom game loop, call `player.bindActions({ability,action})` once after opening the player. Call `player.actions.refresh()` after each `player.step(dt)` when the world has caught up. Callbacks receive the player in this case. The higher-level adapter passes the visit and refreshes the controls automatically. [Breakwater](https://github.com/w-s-bitcoin/breakwater/blob/rock/game.js) shows a dash alongside a held bell interaction.
 
 Use `actions.use()` and `actions.interact()` to request the same checked actions as a button press. Both return whether they started. `actions.active`, `remaining` and `cooldown` report the ability state in simulation time. `actions.cancel()` ends an active ability and cancels a hold without resetting the cooldown. The ability belongs to the visit. A look update keeps its state. A new visit starts fresh. Never use these local timers to authorize shared rewards.
 

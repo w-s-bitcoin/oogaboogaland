@@ -52,7 +52,7 @@ export const handleLandTravel = async (request, env, url) => {
       request.headers.get("content-type") !== "application/json" || url.search) return denied();
   const unavailable = () => json({ error: "unavailable" }, 503);
   const catalog = env.LAND_TRAVEL_CATALOG;
-  if (!env.DB || !env.LAND_TRAVEL_LIMITER || !Array.isArray(catalog?.releases) ||
+  if (!env.DB || !env.LAND_TRAVEL_LIMITER || !Array.isArray(catalog?.releases) || catalog.chamber !== env.SITE_ORIGIN ||
       typeof env.LAND_TRAVEL_KEY !== "string" || env.LAND_TRAVEL_KEY.length < 32) return unavailable();
   try {
     if (!await allowed(env.LAND_TRAVEL_LIMITER, "ip:" + clientIp(request))) return json({ error: "rate_limited" }, 429);
@@ -63,16 +63,17 @@ export const handleLandTravel = async (request, env, url) => {
     let data;
     try { data = JSON.parse(await readBody(request, 2048)); } catch { return denied(); }
     const issue = route[1] === "request";
-    if (!data || typeof data !== "object" || Object.keys(data).length !== 5) return denied();
+    if (!data || typeof data !== "object" || Object.keys(data).length !== 6) return denied();
     const land = catalog.releases.find(row => row.id === data.id);
     if (!land || !land.repository || !land.file || data.file !== land.file ||
+        !land.origin || land.origin === url.origin || data.origin !== land.origin ||
         data.path !== "/x/" + (land.slug || land.id)) return denied();
     if (issue ? !token(data.challenge) || !Object.hasOwn(data, "revision") :
         !token(data.code) || !token(data.verifier)) return denied();
 
     const look = await appearance(env, player, handle);
     if (!look || (issue && data.revision !== look.digest)) return denied();
-    const destination = JSON.stringify([land.repository, land.file, data.path]);
+    const destination = JSON.stringify([land.repository, land.origin, land.file, data.path]);
     const revision = JSON.stringify([handle, look.revision]);
     const code = issue ? randomToken() : data.code;
     const args = [session.token_hash, land.id, await sha256Hex(code), destination, revision,

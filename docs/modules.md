@@ -7,7 +7,7 @@
 
 | Path | What it is |
 |---|---|
-| `experiments/player-sdk/`, `experiments/breakwater/` | [Unofficial fork pilot](../experiments/breakwater/README.md). Only the separate offline build installs `BL.landHost`, which gives the ₿IFRÖST Map actions for packaged lands. The director pauses the chamber during a visit. The [builder guide](../experiments/player-sdk/BUILDERS.md) describes the sandbox and player handoff. The regular directory still opens ordinary links. |
+| `experiments/player-sdk/`, `experiments/land-host/` | [Unofficial fork pilot](../experiments/land-host/README.md). Only the separate pilot builds install `BL.landHost`, which gives the ₿IFRÖST Map actions for packaged lands. The director pauses the chamber during a visit. The account and travel previews use [isolated game hosts](../experiments/player-sdk/land-server.mjs). The [builder guide](../experiments/player-sdk/BUILDERS.md) describes the sandbox and player handoff. The regular directory still opens ordinary links. |
 | `scripts/agent-guidance.mjs` | [Checks project instructions](agent-guidance.md) against the public `rock` branch for Codex, Claude Code and assistants running the check directly. The explicit `--base` check also verifies the starting commit for a new PR. |
 | `.github/workflows/draft-prs.yml`, `scripts/draft-prs.mjs` | [Checks drafts daily](pull-requests.md#keeping-drafts-short), reminds authors after 7 days, closes drafts after 14 days and asks maintainers to revisit exemptions. Manual runs preview the decisions. |
 | `src/index.html`, `src/style.css`, `src/js/` | the sources; open `src/index.html` directly after one `npm run build`, which writes `src/js/characters.gen.js` |

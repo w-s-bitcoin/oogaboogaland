@@ -20,13 +20,14 @@ export function buildDirectory(out,player,{pets,movements},releases,travel=false
   const directory=accounts ? markup.slice(markup.indexOf('<script type="application/octet-stream" id="land-releases">')) :
     markup.replace("BODY_DATA",player.toString("base64")).replace("PROFILE_DATA",data({pets,movements}));
   const fixture=(travel ? read("travel.html") : "")+directory.replace("LAND_DATA",data(releases));
+  const frames=travel ? releases.map(row=>row.origin+"/"+row.file).join(" ") : "'self'";
   const page=read("../../oogaboogaland.html")
     .replace("script-src ","script-src "+hash(setup)+" "+hash(code)+" ")
     .replace("style-src ","style-src "+hash(css)+" ")
-    .replace("connect-src 'self' https: wss:","connect-src 'self'; frame-src 'self'")
+    .replace("connect-src 'self' https: wss:","connect-src 'self'; frame-src "+frames)
     .replace("</head>",()=>"<style>"+css+"</style><script>"+setup+"</script></head>")
     .replace("</body>",()=>fixture+"<script>"+code+"</script></body>");
-  if (!page.includes(hash(code)) || !page.includes("frame-src 'self'") || !page.includes("BL.landHost?.entries"))
+  if (!page.includes(hash(code)) || !page.includes("frame-src "+frames) || !page.includes("BL.landHost?.entries"))
     throw new Error("Rebuild OBL and check the offline policy before packaging the directory");
   writeFileSync(resolve(out,"play/bifrost.html"),page);
   writeFileSync(resolve(out,"play/index.html"),page);

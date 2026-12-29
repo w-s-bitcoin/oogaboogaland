@@ -12,6 +12,8 @@ The chamber keeps the account session, GitHub account ID and private wardrobe to
 **Play as guest** sends a generic Ooga and the camera view without a player identifier or
 personal appearance updates. The host still checks its normal OBL sign-in state.
 
+The isolated pilot loads a reviewed game file on a dedicated hostname only after a choice. The file server sees the requested release, IP address, user agent and time of the request. The chamber suppresses the referrer and the game server refuses requests carrying cookies or an authorization header. The pilot server keeps no request log.
+
 During [authorization](auth-and-presence.md#independent-land-visits-on-the-personal-fork),
 D1 holds at most one pending code hash and challenge per session hash and land, with the
 destination, public handle, appearance revision and expiry. It expires after 30 seconds.
@@ -596,4 +598,4 @@ For a listener who explicitly opens the island, the two tabs exchange the room c
 
 ### Unofficial independent land pilot on the personal fork
 
-The [offline build](../experiments/breakwater/README.md) embeds a local Ooga and optional published profile data. Keep the generated pages local. The standalone fitting room can include an outfit book. Only a player choosing **Visit** on an installed land opens its sandbox. The host sends the public bake including its handle, digest, active clothing, pet choice and visibility, movements, camera and pet control preferences, viewport and a local weapon slot hint. It continues sending active look changes during the visit. A return can update camera preferences and eligible pet control. The host closes the channel and removes the frame on exit. The pilot has no account login, voice or inventory writes. Ordinary website listings receive no handoff.
+The [offline build](../experiments/land-host/README.md) embeds a local Ooga and optional published profile data. Keep the generated pages local. The standalone fitting room can include an outfit book. Only a player choosing **Visit** on an installed land opens its sandbox. The host sends the public bake including its handle, digest, active clothing, pet choice and visibility, movements, camera and pet control preferences, viewport and a local weapon slot hint. It continues sending active look changes during the visit. A return can update camera preferences and eligible pet control. The host closes the channel and removes the frame on exit. The offline fixture has no account login, voice or inventory writes. See [account travel](#independent-land-pilot-on-the-personal-fork) for the opt-in variant. Ordinary website listings receive no handoff.

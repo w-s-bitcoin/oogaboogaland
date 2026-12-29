@@ -82,6 +82,9 @@ function connectOogaLand({open, resize, start, changed, dispose}, host=window) {
     }
   };
   host.addEventListener("pagehide",close,{once:true});
-  host.parent.postMessage("ooga.land.1",host.location.origin,[port2]);
+  // The installer pins the exact parent before parsing builder markup.
+  // A static offline build still lives beside its chamber.
+  const chamber=host.document.getElementById("ooga-parent")?.content || host.location.origin;
+  host.parent.postMessage("ooga.land.1",chamber,[port2]);
   return {leave};
 }

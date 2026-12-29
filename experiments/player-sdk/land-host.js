@@ -2,6 +2,7 @@
 function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountOnly=false) {
   const replaced=new Set(omitted);
   const installed=releases.filter(release=>{
+    if (accountOnly && (!release.origin || release.origin===location.origin)) return false;
     const site=BL.caveDirectory.registry.entries.find(row=>row.id===release.id);
     if (site && (site.status!=="open" || site.repository!==release.repository)) return false;
     replaced.add(release.id);
@@ -90,7 +91,8 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
     frame.sandbox="allow-scripts allow-pointer-lock";
     frame.referrerPolicy="no-referrer";
     frame.allow="camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'; fullscreen 'none'";
-    frame.src="/"+release.file;
+    if (release.origin) frame.credentialless=true;
+    frame.src=(release.origin || "")+"/"+release.file;
     const entry=v.entry={view:v.view};
     if (accountOnly && !guest) v.account=BL.net.state.me?.id;
     if (arrival) entry.arrival=arrival;

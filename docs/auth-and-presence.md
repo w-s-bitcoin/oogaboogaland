@@ -8,7 +8,7 @@ PR ownership check are described in [Contributor onboarding](contributor-onboard
 
 ## Independent land visits on the personal fork
 
-The [account pilot](../experiments/breakwater/README.md#test-account-travel) is off by default.
+The [account pilot](../experiments/land-host/README.md#test-account-travel) is off by default.
 The chamber starts the usual `/api/me` lookup without joining an island room. A signed-out
 visitor can play as a guest or use OBL's GitHub sign-in. The return path is the installed
 `/x/<slug>` route. Signing in opens the choice again. Only **Visit as my Ooga** requests a grant.
@@ -16,7 +16,7 @@ visitor can play as a guest or use OBL's GitHub sign-in. The return path is the 
 The host posts to `/api/land-travel/request` with the installed destination, starting body
 digest and an S256 challenge. It posts the resulting code and verifier to
 `/api/land-travel/exchange` before loading the game. Both calls require the site's origin,
-the active OBL session and a matching server catalog entry. The Worker resolves ownership,
+the active OBL session and a matching catalog entry for the file, hostname and route. The Worker resolves ownership,
 the visible publication including any approved rollback, and account restrictions on both
 calls. An owner without a publication can use the pinned island bake or a generated Ooga.
 Replacing the pending grant or redeeming it is a single D1 write scoped to the session and land.

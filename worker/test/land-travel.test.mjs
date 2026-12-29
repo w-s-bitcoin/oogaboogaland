@@ -9,9 +9,9 @@ import { randomToken } from "../src/crypto.js";
 import { appearances } from "../src/appearance-revisions.js";
 
 const origin = "https://site.test";
-const coast = { id: "coast", file: "land-coast-404f365310ed0345.html", path: "/x/coast" };
-const port = { id: "port", file: "land-port-cd32eabcde131415.html", path: "/x/harbor" };
-const catalog = { releases: [{ ...coast, repository: "owner/coast" },
+const coast = { id: "coast", origin: "https://coast.lands.test", file: "land-coast-" + "a".repeat(64) + ".html", path: "/x/coast" };
+const port = { id: "port", origin: "https://port.lands.test", file: "land-port-" + "b".repeat(64) + ".html", path: "/x/harbor" };
+const catalog = { chamber: origin, releases: [{ ...coast, repository: "owner/coast" },
   { ...port, repository: "builder/port", slug: "harbor" }], bundled: {} };
 const verifier = randomToken(), challenge = createHash("sha256").update(verifier).digest("base64url");
 
@@ -60,6 +60,7 @@ test("contract: an authenticated visit belongs to one session, one visible chara
   env.LAND_TRAVEL_LIMITER = limiter;
   assert.equal((await post("request", { ...coast, challenge, revision: null }, "ooga-last-github=ooga-dev")).status, 401);
   assert.equal((await ask(null, { ...coast, file: "other.html" })).status, 403);
+  assert.equal((await ask(null, { ...coast, origin: port.origin })).status, 403);
   assert.equal((await ask(null, { ...coast, handle: "someone" })).status, 403);
   const previous = await issue(), code = await issue();
   assert.equal((await visit(previous)).status, 403);
@@ -77,6 +78,9 @@ test("contract: an authenticated visit belongs to one session, one visible chara
   DB.raw.exec("UPDATE land_travel_grants SET expires_at = unixepoch()");
   assert.equal((await visit(expired)).status, 403);
   const paused = await issue();
+  const moved = { ...coast, origin: "https://coast.moved.test" };
+  env.LAND_TRAVEL_CATALOG = { ...catalog, releases: [{ ...catalog.releases[0], ...moved }] };
+  assert.equal((await visit(paused, cookie, moved)).status, 403);
   env.LAND_TRAVEL_CATALOG = { ...catalog, releases: [catalog.releases[1]] };
   assert.equal((await visit(paused)).status, 403);
   env.LAND_TRAVEL_CATALOG = catalog;

@@ -103,6 +103,22 @@ let samples = 0;
   const rig = sdk.open(input,opts);
   rig.enter(visitor);
   scene.add(rig.pose);
+  // Contract: land props inherit the final draw pose without changing it.
+  const points = ["rightHand","leftHand","head","back","mouth"];
+  assert.deepEqual(sdk.attachmentPoints,points);
+  const props = points.map(()=>new THREE.Group());
+  const remove = props.map((object,i)=>rig.attach(points[i],object));
+  assert.throws(()=>rig.attach("finger",new THREE.Group()),/Unknown attachment/);
+  assert.throws(()=>rig.attach("back",props[0]),/unparented/);
+  assert.throws(()=>rig.attach("back",scene),/unparented/);
+  const origin = new THREE.Vector3();
+  function hands() {
+    for (const [object,part] of [[props[0],"fingersR"],[props[1],"fingersL"]]) {
+      const hand = native.cave.parts[part];
+      assert.equal(object.parent.parent,rig.pose);
+      assert.deepEqual(object.getWorldPosition(origin).toArray(),Array.from(hand.world.slice(12,15)),part);
+    }
+  }
   const send = (k,down) => { key(win,k,down); key(native.win,k,down); };
   const frames = count => {
     for (let f=0; f<count; f++) {
@@ -135,6 +151,8 @@ let samples = 0;
     frames(15);
   };
   frames(45);
+  hands();
+  for (const o of props) assert.ok(o.parent.visible && o.parent.matrix.elements.every(Number.isFinite));
   drag("mouse",120,-40);
   send("w",true); frames(20); send("Shift",true); frames(18);
   send(" ",true); frames(3); send(" ",false);
@@ -150,6 +168,7 @@ let samples = 0;
   frames(70);
   assert.equal(rig.pilot.view,"first-person");
   assert.ok(rig.cave.parts.head.cameraHidden);
+  for (const o of props.slice(2)) assert.equal(o.parent.visible,false,"close view hides head and pack");
   drag("touch",-85,25);
   rig.enter(closed);
   assert.equal(rig.pilot.view,"first-person");
@@ -157,6 +176,7 @@ let samples = 0;
   for (const p of [native.pilot,rig.pilot]) p.exitClose();
   frames(80);
   assert.equal(rig.pilot.view,"orbit");
+  for (const o of props) assert.equal(o.parent.visible,true);
   for (const p of [native.pilot,rig.pilot]) p.hooks.onZoom(1.15);
   frames(20);
   // Contract: compare the *drawn* head with OBL, including personal poses. The
@@ -173,6 +193,14 @@ let samples = 0;
     assert.notDeepEqual(head.world,rig.cave.parts.head.world);
     assert.ok(visibleAt(rig,head.world),"personal head pose rendered");
     assert.ok(head.children.some(n=>n.visible && visibleAt(rig,n.world)),"head attachment rendered");
+    hands();
+    for (const [object,part] of [[props[2],head],[props[3],native.cave.parts.torso],[props[4],head]]) {
+      const local=object.getWorldPosition(origin).applyMatrix4(new THREE.Matrix4().fromArray(part.world).invert());
+      assert.ok(Math.abs(local.x)<1e-5 && local.y>0);
+      if (object===props[2]) assert.ok(Math.abs(local.z)<1e-5);
+      if (object===props[3]) assert.ok(local.z<0);
+      if (object===props[4]) assert.ok(local.z>0);
+    }
   });
   for (const mode of ["idle","walk","run"]) {
     if (mode!=="idle") send(mode==="walk" ? "w" : "Shift",true);
@@ -184,7 +212,18 @@ let samples = 0;
   assert.equal(rig.hatSize,113);
   send("Shift",false); send("w",false);
   BL.characterLive.movements = () => undefined;
+  const other = new THREE.Group();
+  other.position.set(1,2,3);
+  const detach = rig.attach("leftHand",other);
+  assert.equal(props[1].parent,null);
+  remove[1]();
+  assert.equal(other.parent.parent,rig.pose,"stale release must not remove a replacement");
+  assert.deepEqual(other.position.toArray(),[1,2,3]);
+  detach(); detach();
+  assert.equal(other.parent,null);
   rig.dispose();
+  for (const o of props) assert.equal(o.parent,null);
+  assert.throws(()=>rig.attach("back",other),/left/);
   native.dispose();
   assert.equal(scene.children.length,0);
 }
@@ -247,6 +286,13 @@ for (let visit=0; visit<2; visit++) {
   if (visit) rig.enter(local);
   pilot.enterClose(); step(70);
   const original = cave.traits.baked, root = cave.root, at = {...root.position};
+  const carried = new THREE.Group();
+  rig.attach("leftHand",carried);
+  const checkGrip = () => {
+    assert.equal(carried.parent.parent,rig.pose);
+    assert.deepEqual(carried.getWorldPosition(new THREE.Vector3()).toArray(),Array.from(cave.parts.fingersL.world.slice(12,15)));
+    assert.ok(Math.abs(carried.getWorldScale(new THREE.Vector3()).x-1)<1e-5,"held item keeps its size");
+  };
   const changed = JSON.parse(bundled);
   const mesh = changed.geometries[changed.nodes[changed.parts.head].geometry];
   const colors = Buffer.from(mesh.colors,"base64");
@@ -266,6 +312,7 @@ for (let visit=0; visit<2; visit++) {
   assert.equal(await rig.revise(input,2),false);
   step(3);
   assert.notEqual(cave.traits.baked,original);
+  checkGrip();
   assert.equal(cave.traits.baked.geometries[changed.nodes[changed.parts.head].geometry].colors,mesh.colors);
   assert.equal(cave.root,root);
   assert.deepEqual(cave.root.position,at);
@@ -307,6 +354,7 @@ for (let visit=0; visit<2; visit++) {
   assert.equal(await rig.revise(encode(body),4),true);
   step(2);
   assert.equal(cave.pet,null);
+  checkGrip();
   assert.equal(cave.root,root);
   assert.equal(root.position.x,xBefore);
   assert.equal(root.position.z,zBefore);
@@ -317,6 +365,7 @@ for (let visit=0; visit<2; visit++) {
   assert.ok(await rig.revise(input,5));
   step(2);
   assert.ok(cave.pet && !cave.pet.node.visible);
+  checkGrip();
   if (visit) assert.equal(cave.parts.club.geometry,mallet.geometry);
   rig.enter(visitor);
   step(2);
@@ -329,7 +378,7 @@ for (let visit=0; visit<2; visit++) {
   assert.equal(await late,false);
   assert.equal(scene.children.length,0);
 }
-console.log("Python movement, land rules, local weapon, revision ordering, live replacement and remount passed");
+console.log("Attachment points, python movement, land rules, local weapon, live replacement and remount passed");
 
 // Regression: the host must forward actual input to the same pilot before the next frame.
 // Model connected hardware and pointer capture here so failures are reproducible without a controller.
@@ -699,10 +748,11 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
     assert.equal(target,origin);
     port=channel;
   }};
+  const pack=new THREE.Group();
   const visit=attachOogaGame(THREE,{
     ...options(),scene,camera,renderer,paused:()=>paused,
     action:{label:()=>"Talk",run(){ calls++; paused=true; }},
-    ready:v=>{ other=v.player; },
+    ready:v=>{ other=v.player; v.attach("back",pack); },
     dispose:()=>{ disposed=true; }
   },frame);
   async function send(message) {
@@ -722,6 +772,8 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
     assert.ok(visit.walk([{x:2,z:5}]));
     for (let i=0;i<12;i++) visit.step(dt);
     assert.ok(visit.position.x>0 && visit.velocity.x>0);
+    assert.equal(pack.parent.parent,other.pose);
+    assert.equal(pack.parent.visible,false);
     button.dispatchEvent(new Event("click"));
     assert.ok(visit.paused && !visit.walking);
     assert.equal(visit.walk([{x:1,z:1}]),false);
@@ -742,6 +794,7 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
     assert.equal(answer.op,"return");
     assert.equal(answer.view.view,"first-person");
     assert.ok(disposed);
+    assert.equal(pack.parent,null);
     assert.equal(other.pose.parent,null);
     assert.ok(visit.signal.aborted);
     button.dispatchEvent(new Event("click"));

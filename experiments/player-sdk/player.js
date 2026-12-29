@@ -296,7 +296,7 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
     shared.fx.clearParticles();
     display.dispose();
   }
-  return { pose, camera, pilot, crew, cave, state, handle:name, get version() { return cave.traits.baked.body; },
+  return { pose, camera, pilot, crew, cave, state, attach:display.attach, handle:name, get version() { return cave.traits.baked.body; },
     get companion() { return !cave.pet || cave.petAway ? "none" : cave.pet.python ? "python-ground-v1" : (look.pet || look.equipment.wardrobe?.pet)?.species || "pet"; },
     get signatureKey() { return BL.crew.signatureOf(cave) ? BL.crew.signatureKey(cave) : null; },
     get signatureLabel() { return policy.abilities ? BL.crew.SIGNATURES[BL.crew.signatureOf(cave)] : null; },

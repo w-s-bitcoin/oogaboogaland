@@ -11,6 +11,7 @@
   const land = new T.Scene(), camera = new T.PerspectiveCamera(46,1,0.045,160);
   $("loading").hidden = false;
   const world = await makeBreakwater(land);
+  const lantern = pierLantern(T);
   $("loading").hidden = true;
   let elapsed = 0, frames = 0;
   const gate = new T.Scene(), showcase = new T.Group();
@@ -149,6 +150,7 @@
   }
   function load(bytes,appearance,expectedDigest) {
     const previousView=rig?.pilot.viewState();
+    lantern.putAway();
     rig?.dispose();
     sdk = createOogaSDK(T);
     mallet = bellMallet(sdk);
@@ -214,6 +216,7 @@
   function leave(returning) {
     preview = true;
     walkToBell = false;
+    lantern.putAway();
     landRules();
     $("hint").hidden = true;
     tab(false);
@@ -327,13 +330,18 @@
   }
 
   function ringBell(power) {
+    lantern.putAway();
     impact = 0.44+0.56*power;
     rungAt=time;
     ring();
   }
   function begin() {
     wakeAudio();
-    if (!nearBell()) walkToBell = !walkToBell;
+    if (!nearBell()) {
+      walkToBell = !walkToBell;
+      if (walkToBell) lantern.take(rig);
+      else lantern.putAway();
+    }
     else if (rules.weapons==="none") ringBell(0.6);
     else {
       if (!rig.cave.weapon.primaryEquipped) rig.pilot.weaponMode(1);
@@ -392,6 +400,7 @@
     if (walkToBell && (rig.cave.pet?.drive || rig.pilot.controls.moving() || Math.hypot(position().x,position().z-world.bellZ)<1.5)) walkToBell=false;
     guide.z=Math.abs(position().x)>1.2 ? position().z : world.bellZ;
     rig.step(dt,walkToBell ? guide : null);
+    lantern.step(dt,rig);
     if (lastBody !== rig.cave.traits.baked || driving !== !!rig.cave.pet?.drive) {
       lastBody = rig.cave.traits.baked;
       driving = !!rig.cave.pet?.drive;
@@ -438,6 +447,7 @@
       changed:landRules,
       dispose() {
         cancelAnimationFrame(nextFrame);
+        lantern.dispose();
         audio?.close();
         renderer.dispose();
       }

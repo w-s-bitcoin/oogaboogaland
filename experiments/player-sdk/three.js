@@ -33,8 +33,77 @@ function geometry(source) {
   return mesh;
 }
 
+// One land-owned object (or group) per point. Only the parent frame is ours.
+// The native hands turn in opposite directions. Align +Y with a tool's haft
+// and undo the shortened arm scale, as OBL does for the club.
+const attachmentPoints = Object.freeze(["rightHand","leftHand","head","back","mouth"]);
+function attachments(cave, pose) {
+  const slots = new Array(attachmentPoints.length).fill(null);
+  const upright = new T.Matrix4().makeRotationX(Math.PI/2);
+  const right = new T.Matrix4().makeRotationY(-Math.PI/2).multiply(upright);
+  const left = new T.Matrix4().makeRotationY(Math.PI/2).multiply(upright);
+  const offset = new T.Matrix4();
+  let disposed = false;
+  function release(index) {
+    const frame = slots[index];
+    if (!frame) return;
+    slots[index] = null;
+    frame.removeFromParent();
+    frame.clear();
+  }
+  function attach(point, object) {
+    if (disposed) throw new Error("Visitor has left");
+    const index = attachmentPoints.indexOf(point);
+    if (index<0) throw new Error("Unknown attachment point: "+point);
+    if (!(object instanceof T.Object3D) || object.parent || object===pose || object.getObjectById(pose.id))
+      throw new Error("Attach an unparented Three.js object");
+    release(index);
+    const frame = slots[index] = new T.Group();
+    frame.name = point;
+    frame.matrixAutoUpdate = frame.visible = false;
+    frame.add(object);
+    pose.add(frame);
+    return () => { if (slots[index]===frame) release(index); };
+  }
+  function sync(portrait) {
+    const parts = cave.parts;
+    for (let i=0;i<slots.length;i++) {
+      const frame = slots[i];
+      if (!frame) continue;
+      const name = attachmentPoints[i];
+      let part;
+      if (name==="rightHand" || name==="leftHand") {
+        const r = name==="rightHand", scale = 1/cave.armScale;
+        part = r ? parts.fingersR : parts.fingersL;
+        offset.makeScale(scale,scale,scale).multiply(r ? right : left);
+      } else if (name==="back") {
+        part = parts.torso;
+        // OBL's sling line is 0.28 body heights above the hip.
+        offset.makeTranslation(0,.28*cave.traits.height,-cave.back);
+      } else {
+        part = parts.head;
+        const {min,max} = BL.scene.boundsOf(cave.headOpen);
+        if (name==="head") offset.makeTranslation(0,max[1],0);
+        else offset.makeTranslation(0,min[1]+(max[1]-min[1])*.3,max[2]);
+      }
+      frame.visible = portrait || name!=="back" || !BL.scene.hiddenFromCamera(parts.head);
+      for (let n=part;n;n=n.parent) {
+        if (!n.visible || n.smokeOpacity===0 || !portrait && n.cameraHidden) frame.visible = false;
+      }
+      frame.matrix.fromArray(part.world).multiply(offset);
+      frame.matrixWorldNeedsUpdate = true;
+    }
+  }
+  function dispose() {
+    disposed = true;
+    for (let i=0;i<slots.length;i++) release(i);
+  }
+  return {attach,sync,dispose};
+}
+
 function drawPlayer(root, pose, cave) {
   const cache = new Map(), meshes = [], effects = [];
+  const props = attachments(cave,pose);
   // The land lights the body. Preserve OBL's per-face emission, crown finish and veil fades.
   function surface(transparent) {
     const material = new T.MeshPhongMaterial({vertexColors:true, specular:0xaaaaaa, shininess:42,
@@ -112,13 +181,14 @@ function drawPlayer(root, pose, cave) {
     for (let i=0; i<children.length; i++) visit(children[i],companion);
   }
   function clear() {
-    pose.clear();
     for (const mesh of meshes) {
+      mesh.removeFromParent();
       mesh.userData.veil?.dispose();
       mesh.userData.lit?.dispose();
     }
     meshes.length = 0;
     for (const {mesh} of effects) {
+      mesh.removeFromParent();
       mesh.dispose();
       mesh.geometry.dispose();
       mesh.material.dispose();
@@ -134,13 +204,14 @@ function drawPlayer(root, pose, cave) {
     used = 0;
     for (let i=0;i<effects.length;i++) effects[i].mesh.visible = false;
     visit(root,false);
+    props.sync(portrait);
     for (let i=used;i<meshes.length;i++) meshes[i].visible = false;
   });
   function sync(preview = false) { portrait = preview; draw(root); }
-  function dispose() { pose.removeFromParent(); clear(); material.dispose(); }
-  return { sync, clear, dispose };
+  function dispose() { pose.removeFromParent(); props.dispose(); clear(); material.dispose(); }
+  return { sync, clear, dispose, attach:props.attach };
 }
-const sdk = Object.freeze({ apiVersion:1, maxBytes:reader.LIMITS.bytes, open,
+const sdk = Object.freeze({ apiVersion:1, maxBytes:reader.LIMITS.bytes, open, attachmentPoints,
   bodies:Object.freeze({oldest:"hero-1",newest:"hero-1",older:"default",newer:"default"}),
   hats:hats.items, pets:catalog.PET_SPECIES, items:catalog.slotItems, checkEquipment, parseOutfits,
   inspect(bytes) { return decode(bytes).character.handle; },

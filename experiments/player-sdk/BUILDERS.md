@@ -101,6 +101,10 @@ frame(dt, v) {
 - `action` is optional. Its label runs every frame. Return an empty string to hide it. Click, tap or press Enter on the focused canvas. `v.walk(points)` takes a path of world-space points. Manual movement, a blocked route, pet control and pauses cancel it. The game decides when an interaction is in range. Pause during conversations and keep the game's own dialogue buttons active.
 - For a custom HUD or protocol callbacks see [connectOogaLand](visitor.js) and [Breakwater](../breakwater/game.js). For a standalone game run `node experiments/player-sdk/build.mjs` to get the module and controls under `untracked/player-sdk/`. Supply your own supported Three.js instance and use [createOogaSDK](README.md#host-a-player-locally).
 
+### 5. Attach optional props
+
+Use `const release = visit.attach("leftHand", lantern)` in `ready(visit)` or during play. Call `release()` when the visitor puts it away. The [attachment guide](README.md#attach-a-prop) covers hand, head, back and mouth placement. [Breakwater's lantern](../breakwater/ooga-three.js) shows how a land can keep a lamp upright as the hand moves.
+
 ## Try the listing locally
 
 Use the [Breakwater prerequisites](../breakwater/README.md#play-the-example). From the OBL fork, point `--land` at the reviewed four-file folder. The first build fetches and verifies the selected Three.js archives.

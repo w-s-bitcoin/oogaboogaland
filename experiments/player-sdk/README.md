@@ -89,6 +89,29 @@ Keep the terrain callbacks pointed at the active world. Call `resize(width, heig
 
 The rules are independent. Jetpacks and abilities are allowed unless explicitly disabled. For a hosted implementation the room must check equipment ownership, permissions, movement and ability effects. A signature is a built-in OBL action selected from validated traits. New behaviors need trusted SDK support. No visiting character can define a weapon, grant permission or install code through its JSON. The SDK and game share an isolated frame during connected visits. A modified client can ignore local rules.
 
+## Attach a prop
+
+In a connected game, call `visit.attach(point, object)` from `ready(visit)` or later. With `sdk.open`, use `player.attach`. Pass an unparented object made with the same Three.js instance. Use a group for several pieces. Place its origin at the grip or mounting surface and adjust its local transform to fit the prop.
+
+```js
+const release = visit.attach("rightHand", tool);
+// When the visitor puts it down
+release();
+```
+
+`sdk.attachmentPoints` lists the supported names. Each point holds one object. Attaching a replacement removes the old one. Calling an old release function again is harmless. Release a prop before moving it to a different point.
+
+| Point | Placement |
+| --- | --- |
+| `rightHand`, `leftHand` | Center of the animated palm. Local +Y runs along a tool handle. The prop keeps its size on short arms. |
+| `head` | Top of the base head mesh, before hats and accessories. |
+| `mouth` | Approximate lower front of the head for effects. Custom faces may need a local offset. |
+| `back` | Torso at the native sling height. The outward direction is local −Z. |
+
+The next `step` positions the object using the final drawn pose, including personal movement. Props follow live body replacements and outfit changes. Head, mouth and back props disappear when the camera hides the head. Hands follow the visibility of their own arm. Read a prop’s world position after stepping with `prop.getWorldPosition(target)`.
+
+The land owns the props, their resources and any interaction rules. Check for conflicts with equipment, such as a rifle occupying both hands. A prop grants no inventory item or attack. Detach props on a scene change if you reuse the same player. Disposing a visitor detaches every prop. Dispose of land-owned geometry, textures and materials when no longer needed.
+
 ## Carry appearance between scenes
 
 Pass `appearance` to `open`. The optional fields are independent.

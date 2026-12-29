@@ -15,6 +15,10 @@ function attachOogaGame(THREE, {
   let route=null, waypoint=0, stuck=0;
   const visit={
     position, velocity, signal, step, stop, walk,
+    attach(point,object) {
+      if (!player || closed) throw new Error("Attach props during an active visit");
+      return player.attach(point,object);
+    },
     get player() { return player; },
     get walking() { return !!route; },
     get paused() { return held; },

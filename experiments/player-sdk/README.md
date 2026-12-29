@@ -24,6 +24,26 @@ python3 -m http.server 8159 --bind 127.0.0.1 --directory untracked/tidemark/play
 
 The first build downloads the pinned Three.js archive and checks its SHA-512. The coast adds the Poly Haven assets listed in [the manifest](../tidemark/coast-assets.json), checked against their SHA-256 values. The two-land HTML is about 113 MiB per entry point. A fresh build without `--coast` makes a smaller Tidemark-only preview. Once Breakwater exists in the output directory, subsequent builds keep both entry points playable. Generated files and the cache stay under `untracked/tidemark`.
 
+## Walk through the ₿IFRÖST directory
+
+Build the portable OBL page first. The extra flag creates a separate unofficial chamber and a sandboxed visitor page under `untracked/tidemark/play`. Use the same local server as above.
+
+```sh
+npm run build
+node experiments/tidemark/build.mjs --coast --bifrost
+```
+
+To use a local character repository, include the validated bake and `--profile` from the next section. The chamber needs a handle already in its OBL roster. Keep the generated pages local. The host and standalone previews contain the local profile data you supplied.
+
+1. [Open ₿IFRÖST](http://127.0.0.1:8159/bifrost.html). Change view as usual. **OBL loadout** simulates an equipment change or a character publication. Start with the published look or pick a hat and a companion.
+2. Open **Directory** or the chamber's Map. Select any destination to show its actions beneath that row. Select it again to close the card. This local Map lists Tidemark and Breakwater after Other lands and omits the duplicate EntropyLab site.
+3. Visit either test land. Change **OBL loadout** during play and check the applied revision in the panel. **Land rules** can hide pets in one land. **L** switches directly between lands.
+4. Change camera mode, use **Return to ₿IFRÖST**, then visit the other land. The host keeps the view, including zoom and shoulder side where applicable, and attempts to resume pet control where permitted. Each destination sets its own entrance and heading. Gorilla control stays behind. Reloading ends the demo session.
+
+The chamber owns the active look. Its local fixture uses OBL's equipment and character notifications. `watchOoga` waits for loaded equipment, sends the body once and on replacement, and publishes the current wearable slots, chosen pet, visibility and motion when they change. The visitor gets no outfit library, inactive pet sizes, account data or account write access. The host checks the sending window, accepts a single channel from its opaque sandbox and validates returned camera values. The two demo worlds share a paused visitor between visits.
+
+A deployed version needs this host inside signed-in OBL, tied to the verified player and approved destination. The demo cannot read another site's account. Keep authentication and the subscriptions to `BL.equipment` and `BL.characterLive` in OBL. End the session on account change, withdrawal or loss of authorization. A digest checks the data against the host's copy. It cannot prove who owns it.
+
 ## Try a published look
 
 Click your name, then **Appearance**. Select a saved outfit, change the hat and its size, choose a pet, or try a movement clip. **Original** restores the character’s own hat or companion. **No hat** and **No pet** explicitly remove them. **Sway (demo)** is an optional format 2 example. Tidewalker demonstrates a Studio shirt and pixie dust. Use **L** to switch lands with the same appearance. A land’s Pets switch never overwrites the visitor’s choice. The gate frames large pets separately for the portrait. In the world, the engine uses the selected size.

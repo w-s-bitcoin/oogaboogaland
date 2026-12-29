@@ -8,12 +8,13 @@ function decode(bytes) {
   if (error) throw new Error(error);
   return data;
 }
-function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, equipment = false, jetpack = false, spare = false, appearance = {}, reloadPolicy, rules = {pets:true,weapons:"visitor"}, hint = () => {}, onStrike = () => {} }) {
+function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, equipment = false, jetpack = false, spare = false, appearance = {}, expectedDigest, reloadPolicy, rules = {pets:true,weapons:"visitor"}, hint = () => {}, onStrike = () => {} }) {
   const data = decode(bytes), name = data.character.handle;
   if (roster.length) throw new Error("Create a fresh player instance for a different visitor");
   // The registry applies an archived fit only to its exact pre-profile bake.
   // Compute the digest here, never take it from the visiting character.
   const digest = BL.lifehash.hash(JSON.stringify(data));
+  if (expectedDigest !== undefined && digest !== expectedDigest) throw new Error("Character digest mismatch");
   let look = appearanceOf(appearance,{equipment:checkEquipment({}),away:false}), lookDirty = true;
   BL.characters.add(entryFor(data,digest));
   // The offline host replaces the room's two side feeds. The crew still samples the native clips.

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { modules } from "../player-sdk/assemble.mjs";
-import { createOogaSDK } from "../../untracked/tidemark/ooga-three-1.mjs";
+import { createOogaSDK, watchOoga, oogaView, adoptOogaView } from "../../untracked/tidemark/ooga-three-1.mjs";
 import THREE from "../../untracked/tidemark/three.cjs";
 
 const bundled = readFileSync(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url));
@@ -623,6 +623,66 @@ console.log("Personal clips, pinned hats, Studio outfits, auras and companion ch
   rig.dispose();
 }
 console.log("Flames, gills, ground sigils, veil opacity and landing passed");
+
+// Contract: carry the host's current selection and camera into a fresh land.
+// A notification about the same look, a private field or a different visitor
+// changes nothing. Withdrawal stops both subscriptions.
+{
+  const sdk=createOogaSDK(THREE,host()), baked=JSON.parse(input);
+  const row={handle:baked.character.handle,baked,digest:BL.lifehash.hash(JSON.stringify(baked))};
+  const listeners=new Set(), subscribe=fn=>{ listeners.add(fn); return ()=>listeners.delete(fn); };
+  const emit=()=>{ for (const fn of listeners) fn(row.handle); };
+  const record={selection:straw(sdk),size:110,wardrobe:null,revision:5,declined:"private"};
+  const source={
+    net:{state:{me:{id:1}}},characters:{get:()=>row},characterWardrobe:BL.characterWardrobe,
+    equipment:{state:{loaded:false,record},subscribe},
+    characterLive:{subscribe,movements:()=>movements,pet:()=>({item:"custom",species:"crocodile",size:125})}
+  };
+  let packet, withdrawn=false;
+  const stop=watchOoga(source,row.handle,p=>{packet=p;},()=>{withdrawn=true;});
+  assert.equal(packet,undefined);
+  source.equipment.state.loaded=true;
+  emit();
+  assert.equal(packet.sequence,1);
+  assert.deepEqual(packet.appearance.equipment,{selection:record.selection,size:110,wardrobe:null});
+  assert.deepEqual(packet.appearance.pets,pets("crocodile",125));
+  const spec={...options(),appearance:packet.appearance,expectedDigest:packet.digest};
+  assert.throws(()=>sdk.open(packet.bytes,{...spec,expectedDigest:"wrong"}),/digest mismatch/);
+  const rig=sdk.open(packet.bytes,spec);
+  rig.step(dt);
+  assert.equal(rig.companion,"crocodile");
+  assert.deepEqual(rig.hat,record.selection);
+  assert.ok(rig.cave.personalPose);
+  record.revision++;
+  emit();
+  assert.equal(packet.sequence,1);
+  record.selection=null;
+  record.trip=1;
+  emit();
+  assert.equal(packet.sequence,2);
+  assert.equal(packet.bytes,undefined);
+  assert.ok(rig.updateAppearance(packet.appearance,packet.sequence));
+  rig.step(dt);
+  assert.equal(rig.hat,null);
+  assert.ok(rig.cave.petAway);
+  rig.pilot.enterClose();
+  rig.step(dt);
+  const view=oogaView(rig.pilot);
+  assert.equal(view.view,"first-person");
+  const other=createOogaSDK(THREE,host()).open(input,{...options(),appearance:packet.appearance});
+  other.step(dt);
+  assert.equal(adoptOogaView(other.pilot,{...view,distance:NaN}),false);
+  assert.ok(adoptOogaView(other.pilot,view));
+  other.step(dt);
+  assert.equal(other.pilot.view,"first-person");
+  source.net.state.me=null;
+  emit();
+  assert.ok(withdrawn);
+  assert.equal(listeners.size,0);
+  stop();
+  rig.dispose();
+  other.dispose();
+}
 
 // Rule: only the matching reviewed builder supplies the rig-specific actions.
 {

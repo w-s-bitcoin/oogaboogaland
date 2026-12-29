@@ -38,6 +38,9 @@
   $("jump").after($("attack-hud"));
   const gatePose = new T.Group();
   showcase.add(gatePose);
+  const linked = original.length===0;
+  let innerWidth=window.innerWidth, innerHeight=window.innerHeight;
+  let channel, parked=false, receipt=0, nextFrame;
   const incoming = new URLSearchParams(location.hash.slice(1));
   const preferences = new Map();
   for (const destination of [island,sea]) if (destination) {
@@ -61,6 +64,7 @@
     if (appearance) picker.render(rig);
     $("note").textContent = appearance ? reportLook() : rig.signatureKey==="u" ?
       "Drop your updated look into the land. Files stay local." : originalLabel;
+    if (linked) $("note").textContent="Your look follows OBL. These rules apply only in "+$("title").textContent+".";
     measurePanel();
   }
   $("dress").onclick = ()=>tab(true);
@@ -96,7 +100,17 @@
     camera.updateProjectionMatrix();
     rig?.resize(innerWidth,innerHeight);
   }
-  window.addEventListener("resize",fit);
+  function resize(width,height) {
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width<1 || height<1 || width>16384 || height>16384) return;
+    innerWidth=width;
+    innerHeight=height;
+    if (linked) {
+      document.body.style.width=width+"px";
+      document.body.style.height=height+"px";
+    }
+    fit();
+  }
+  if (!linked) window.addEventListener("resize",()=>resize(window.innerWidth,window.innerHeight));
   // Local practice supplies, never drawn from the shared pile or a player's account.
   const reloadPolicy = {
     near(cave) {
@@ -142,16 +156,18 @@
     bananas.visible = rules.weapons==="visitor";
     land.add(bananas);
     const pet = rig.companion==="python-ground-v1" ? "Slithering python" : sdk.pets[rig.companion];
-    $("summary").textContent = rig.handle + (pet ? " · "+pet : "") + (rig.movements ? " · Custom motion" : "");
+    const hat=linked && rig.hat ? sdk.hats.find(item=>item.id===rig.hat.item) : null;
+    $("summary").textContent = rig.handle + (hat ? " · "+hat.label : "") + (pet ? " · "+pet : "") + (rig.movements ? " · Custom motion" : "");
   }
-  function load(bytes) {
+  function load(bytes,appearance,expectedDigest) {
     const previousView=rig?.pilot.viewState();
     rig?.dispose();
     sdk = createOogaSDK(T);
     mallet = bellMallet(sdk);
     bananas ||= practicePile();
     rig = sdk.open(bytes,{
-      appearance:picker.init(sdk,bytes===original,bytes===guest),
+      expectedDigest,
+      appearance:appearance || picker.init(sdk,bytes===original,bytes===guest),
       rules:rulesForLand(), equipment:true, jetpack:true, spare:true, reloadPolicy,
       canvas, jump:$("jump"), width:innerWidth, height:innerHeight, hint,
       spawn:{x:0,z:5.45}, groundAt:()=>0.067, walkable:(_x,_z,x,z)=>walkable(x,z),
@@ -236,7 +252,7 @@
     landRules();
     $("hint").hidden = true;
     tab(false);
-    $("gateTitle").textContent = returning ? "Back at the gate" : "Choose your Ooga";
+    $("gateTitle").textContent = linked ? "Land rules" : returning ? "Back at the gate" : "Choose your Ooga";
     $("gate").hidden = false;
     $("island").hidden = true;
     present();
@@ -276,7 +292,7 @@
   canvas.addEventListener("dragover",e=>e.preventDefault());
   canvas.addEventListener("drop",e=>{
     e.preventDefault();
-    if (!preview && e.dataTransfer.files.length===1) readCharacter(e.dataTransfer.files[0],true);
+    if (!linked && !preview && e.dataTransfer.files.length===1) readCharacter(e.dataTransfer.files[0],true);
   });
   async function readCharacter(file,update) {
     const session=rig, sequence=++revision;
@@ -375,7 +391,7 @@
   window.addEventListener("keydown",e=>{
     if (e.repeat || e.defaultPrevented || preview || e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.code==="KeyL" || e.key.toLowerCase()==="l") switchLand();
-    else if (e.code==="KeyU" && rig.signatureKey!=="u") { updating=true; $("file").click(); }
+    else if (!linked && e.code==="KeyU" && rig.signatureKey!=="u") { updating=true; $("file").click(); }
     else if (e.code==="Backquote") $("meter").hidden=!$("meter").hidden;
     else if (e.code==="KeyV") wakeAudio();
   },true);
@@ -393,9 +409,15 @@
     return true;
   }
 
+  function confirmLook() {
+    channel.postMessage({op:"applied",sequence:receipt,fitted:rig.state.fitted,
+      first:rig.pilot.view==="first-person",coast:world===sea});
+    receipt=0;
+  }
   let lastBody, driving = false;
   function frame(ms) {
-    requestAnimationFrame(frame);
+    if (parked) return;
+    nextFrame=requestAnimationFrame(frame);
     if (lastTime && ms-lastTime<15) return;
     const duration=lastTime ? (ms-lastTime)/1000 : 1/60, dt=Math.min(duration,0.07);
     lastTime=ms;
@@ -415,6 +437,10 @@
     if (walkToBell && (rig.cave.pet?.drive || rig.pilot.controls.moving() || Math.hypot(position().x,position().z-world.bellZ)<1.5)) walkToBell=false;
     guide.z=Math.abs(position().x)>1.2 ? position().z : world.bellZ;
     rig.step(dt,walkToBell ? guide : null);
+    if (receipt) {
+      landRules();
+      confirmLook();
+    }
     if (lastBody !== rig.cave.traits.baked || driving !== !!rig.cave.pet?.drive) {
       lastBody = rig.cave.traits.baked;
       driving = !!rig.cave.pet?.drive;
@@ -447,9 +473,90 @@
       }
     }
   }
+  if (linked) {
+    if (window.parent===window) { $("loading").hidden=false; $("loading").textContent="Open this land through the ₿IFRÖST directory."; return; }
+    $("gateTabs").hidden=$("original").parentElement.hidden=$("import").parentElement.hidden=true;
+    $("return").setAttribute("aria-label","Return to ₿IFRÖST");
+    $("return").querySelector("span").textContent="₿IFRÖST";
+    $("avatar").setAttribute("aria-label","Land rules");
+    $("return").onclick=()=>{
+      if (parked || !rig) return;
+      const view=oogaView(rig.pilot);
+      rig.pause(true);
+      walkToBell=false;
+      parked=true;
+      cancelAnimationFrame(nextFrame);
+      document.exitPointerLock?.();
+      channel.postMessage({op:"return",view});
+    };
+    function enterLand(entry) {
+      resize(entry.width,entry.height);
+      if ((entry.land==="breakwater")!==(world===sea)) switchLand();
+      parked=false;
+      start();
+      if (entry.held===1 || entry.held===2) rig.crew.selectWeapon(entry.held,rig.cave);
+      // Bring pending equipment and pet changes up to date before taking control.
+      rig.step(0);
+      if (entry.view) adoptOogaView(rig.pilot,entry.view);
+      lastTime=0;
+      receipt=revision;
+      nextFrame=requestAnimationFrame(frame);
+    }
+    // Serialize async body validation. Keep at most one newer snapshot, carrying
+    // its body forward if a subsequent equipment-only message supersedes it.
+    let applying=false, pending=null;
+    const pair=new MessageChannel();
+    channel=pair.port1;
+    channel.onmessage=async({data:m})=>{
+      if (m?.op==="resize") { resize(m.width,m.height); return; }
+      if (m?.op==="check" && rig && !parked) {
+        if (applying) return;
+        receipt=revision;
+        if (preview) confirmLook();
+        return;
+      }
+      if (m?.op==="enter" && parked) { enterLand(m); return; }
+      if (m?.op!=="look") return;
+      const packet=m.packet;
+      if (!Number.isSafeInteger(packet.sequence) || packet.sequence<=revision) return;
+      revision=packet.sequence;
+      if (!packet.bytes && pending?.bytes) {
+        packet.bytes=pending.bytes;
+        packet.digest=pending.digest;
+      }
+      pending=packet;
+      if (applying) return;
+      applying=true;
+      try {
+        while (pending) {
+          const {bytes,digest,sequence,appearance}=pending;
+          pending=null;
+          if (!rig) {
+            load(bytes,appearance,digest);
+            revision=sequence;
+            enterLand(m.entry);
+          } else {
+            const ok=bytes ? await rig.revise(bytes,sequence,digest,appearance) : rig.updateAppearance(appearance,sequence);
+            if (!ok) throw new Error("Invalid publication");
+            receipt=sequence;
+            if (preview && !parked) {
+              rig.step(1/60);
+              landRules();
+              present();
+              confirmLook();
+            }
+          }
+        }
+      } catch { channel.postMessage({op:"failed"}); }
+      finally { applying=false; }
+    };
+    window.parent.postMessage("ooga.preview.1",location.origin,[pair.port2]);
+    window.addEventListener("pagehide",()=>{ cancelAnimationFrame(nextFrame); channel.close(); rig?.dispose(); },{once:true});
+    return;
+  }
   if (sea && location.pathname.endsWith("/breakwater.html")) switchLand();
   load(original);
   fit();
   if (incoming.has("gate")) leave(false);
-  requestAnimationFrame(frame);
+  nextFrame=requestAnimationFrame(frame);
 })();

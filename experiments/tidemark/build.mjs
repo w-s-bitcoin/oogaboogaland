@@ -1,5 +1,6 @@
 // Local only. Make one portable page with a pinned copy of Three, two data files and no runtime requests.
 import { assemble, equipmentMarkup, aimMarkup, aimStyles } from "../player-sdk/assemble.mjs";
+import { buildDirectory } from "./directory.mjs";
 import { MANIFEST_BYTES, parseManifest } from "../../worker/src/ooga-manifest.js";
 import { OUTFITS_PATH, OUTFITS_BYTES, parseOutfits } from "../../worker/src/repository-outfits.js";
 import { createHash } from "node:crypto";
@@ -70,8 +71,8 @@ writeFileSync(resolve(out, "three.cjs"), member("build/three.cjs"));
 const three = "/* " + member("LICENSE") + " */\nconst THREE = (() => { const exports = {};\n" +
   member("build/three.cjs") + "\nreturn exports; })();";
 // The same isolated adapter can be used by a different Three.js host.
-const sdk = assemble(guest);
-writeFileSync(resolve(out, "ooga-three-1.mjs"), sdk + "\nexport { createOogaSDK };\n");
+const sdk = assemble(guest)+"\n"+read("../player-sdk/crossing.js");
+writeFileSync(resolve(out, "ooga-three-1.mjs"), sdk + "\nexport { createOogaSDK, watchOoga, oogaView, adoptOogaView };\n");
 const contents = [three, sdk, read("ooga-three.js"), read("island.js"), read("looks.js"), read("game.js")];
 const assets = [];
 if (coast) {
@@ -97,18 +98,32 @@ if (coast) {
     "const Water = (() => {" + water + "})();", read("breakwater.js"));
 }
 const style = read("style.css")+"\n"+aimStyles(), script = contents.join("\n;\n").replace(/<\/script/gi, "<\\/script");
-const html = read("index.html")
+const page = read("index.html")
   .replace("<!-- AIM -->", aimMarkup)
   .replace("<!-- EQUIPMENT -->", equipmentMarkup)
   .replace("<!-- COAST -->", () => assets.join("\n"))
   .replace("STYLE_HASH", hash(style)).replace("SCRIPT_HASH", hash(script))
-  .replace("PLAYER_DATA", player.toString("base64"))
-  .replace("LOOKS_DATA", Buffer.from(JSON.stringify(looks)).toString("base64"))
-  .replace("GUEST_DATA", Buffer.from(JSON.stringify(data)).toString("base64"))
   .replace("/* STYLE */", () => style).replace("/* SCRIPT */", () => script);
+const html=page.replace("PLAYER_DATA",player.toString("base64"))
+  .replace("LOOKS_DATA",Buffer.from(JSON.stringify(looks)).toString("base64"))
+  .replace("GUEST_DATA",Buffer.from(JSON.stringify(data)).toString("base64"));
 mkdirSync(resolve(out, "play"), { recursive: true });
 const output = resolve(out, "play/index.html");
 writeFileSync(output, html);
 if (coast) writeFileSync(resolve(out,"play/breakwater.html"), html);
 console.log("Player SHA-256", hash(player, "sha256", "hex"));
 console.log(output);
+
+if (process.argv.includes("--bifrost")) {
+  if (!coast) throw new Error("Include --coast for the two-land directory");
+  // Connected visits start empty. The frame has no local wardrobe book or second visitor.
+  // Size the embedded HUD against its visible host rectangle even if a sandbox
+  // reports device pixels as its viewport. Standalone pages keep their media rules.
+  const contained = "body{contain:layout size;container-type:size;width:100vw;height:100vh}\n"+
+    read("style.css").replace(/@media\s*(?:\(pointer:\s*coarse\),\s*)?/g,"@container ")
+      .replaceAll("vw","cqw")+"\n"+aimStyles();
+  const visitor=page.replace(hash(style),hash(contained)).replace(style,()=>contained);
+  writeFileSync(resolve(out,"play/visitor.html"),visitor.replace("PLAYER_DATA","")
+    .replace("GUEST_DATA","").replace("LOOKS_DATA","e30="));
+  buildDirectory(out,player,looks);
+}

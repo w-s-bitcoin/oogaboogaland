@@ -37,12 +37,21 @@ if (hash(pkg, "sha512") !== "o+qycAMZrh+TsE01GqWUxUIKR1AL0S8pq7zDkYOQw8GqfX8b8Vo
 const member = name => execFileSync("tar", ["-xzOf", "-", "package/" + name], {
   input: pkg, encoding: "utf8", maxBuffer: 5 * 1024 * 1024
 });
+writeFileSync(resolve(out, "three.cjs"), member("build/three.cjs"));
 const three = "/* " + member("LICENSE") + " */\nconst THREE = (() => { const exports = {};\n" +
   member("build/three.cjs") + "\nreturn exports; })();";
-const contents = [
-  three, ...["math", "scene", "character-baked"].map(file => read("../../src/js/" + file + ".js")),
-  read("ooga-three.js"), read("island.js"), read("game.js")
-];
+// The same isolated adapter can be used by a different Three.js host.
+const shared = ["math", "scene", "models", "character-baked", "python-pet"]
+  .map(file => read("../../src/js/" + file + ".js")).join("\n;\n");
+const sdk = `function createOogaSDK(THREE) {
+  "use strict";
+  const window = { BL: {} }, BL = window.BL;
+  ${shared}
+  ${read("ooga-three.js")}
+  return OogaThree;
+}`;
+writeFileSync(resolve(out, "ooga-three-1.mjs"), sdk + "\nexport { createOogaSDK };\n");
+const contents = [three, sdk, "const OogaThree = createOogaSDK(THREE);", read("island.js"), read("game.js")];
 const style = read("style.css"), script = contents.join("\n;\n").replace(/<\/script/gi, "<\\/script");
 const html = read("index.html")
   .replace("STYLE_HASH", hash(style)).replace("SCRIPT_HASH", hash(script))

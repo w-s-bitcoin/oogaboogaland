@@ -42,6 +42,13 @@ const OogaThree = (() => {
   function create(bytes) {
     const data = decode(bytes), handle = data.character.handle;
     const model = baked.restore(data, { name: handle });
+    // Reuse the island's ground track, articulated sections and tongue. Only trusted
+    // host code runs. A differently shaped pet keeps its normal static appearance.
+    const dog = model.parts.dog;
+    const python = dog?.skins?.neck && BL.pythonPet.create({
+      root: model.root, parts: model.parts, baseY: 0,
+      pet: { node: dog, side: dog.position.x, back: -dog.position.z, lift: 0, feet: 0, eye: {} }
+    });
     const nodes = new Map(), geometries = new Map();
     // A sheet can have two coincident, oppositely wound faces with distinct colors.
     // Cull the back face, as OBL does, so the two colors never fight for depth.
@@ -77,6 +84,28 @@ const OogaThree = (() => {
       pet.position.set(1.3, 0, 0);
       pet.scale.multiplyScalar(scale * 0.82);
     }
+    const joints = [];
+    if (python) {
+      dog.scale.x = pet.scale.x;
+      // The tongue begins hidden. Keep it in the pose update so it can flick.
+      for (const section of dog.children) joints.push(section, ...section.children);
+    }
+    function stepPython(dt) {
+      dog.position.x = pet.position.x;
+      dog.position.z = pet.position.z;
+      dog.rotation.y = pet.rotation.y;
+      python.update(dt);
+      for (let i = 0; i < joints.length; i++) {
+        const source = joints[i], target = nodes.get(source);
+        target.position.copy(source.position);
+        target.rotation.set(source.rotation.x, source.rotation.y, source.rotation.z, "YXZ");
+        target.scale.copy(source.scale);
+        target.visible = source.visible;
+      }
+    }
+    const capabilities = Object.freeze({
+      body: data.body, carriedItem: !!item, companion: python ? "python-ground-v1" : pet ? "static" : "none"
+    });
     let phase = 0;
     function animate(dt, time, speed, charge, strike, carrying) {
       phase += speed * dt * 4.4 / height;
@@ -92,7 +121,7 @@ const OogaThree = (() => {
       right.rotation.z = model.parts.armR.rotation.z - 0.27 * charge;
       head.rotation.y = headY + Math.sin(time * 1.1) * 0.07 - root.rotation.y * 0.65;
       item.visible = carrying;
-      if (pet) pet.position.y = moving * 0.08 * Math.abs(Math.sin(phase * 0.8));
+      if (python) stepPython(dt);
     }
     function dispose() {
       actor.removeFromParent();
@@ -100,7 +129,7 @@ const OogaThree = (() => {
       for (const g of geometries.values()) g.dispose();
       material.dispose();
     }
-    return { actor, pet, handle, version: data.body, animate, dispose };
+    return { actor, pet, handle, capabilities, version: data.body, animate, dispose };
   }
-  return Object.freeze({ create, bodies, maxBytes: baked.LIMITS.bytes });
+  return Object.freeze({ create, bodies, apiVersion: 1, maxBytes: baked.LIMITS.bytes });
 })();

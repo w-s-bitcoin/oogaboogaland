@@ -67,7 +67,7 @@
     rig = next;
     player.add(rig.actor);
     $("name").textContent = rig.handle;
-    $("summary").textContent = rig.handle + "  ·  " + rig.version + "  ·  Three.js";
+    $("summary").textContent = rig.handle + "  ·  " + rig.version + (rig.capabilities.companion === "python-ground-v1" ? "  ·  Slithering python" : "  ·  Three.js");
     $("original").setAttribute("aria-pressed",bytes===original);
     $("guest").setAttribute("aria-pressed",bytes===guest);
     $("note").textContent = note;
@@ -80,7 +80,7 @@
     if (rig.pet) {
       showcase.add(rig.pet);
       rig.pet.position.set(1.21,0,0.13);
-      rig.pet.rotation.y = -0.17;
+      rig.pet.rotation.y = -0.63;
     }
   }
   function leave(returning) {
@@ -114,7 +114,7 @@
   function portrait() {
     facing = yaw - 0.21;
     walkToBell = false;
-    distance = distance<4 ? 5.3 : 3.35;
+    distance = distance<4.5 ? 5.7 : 4.2;
     pitch = 0.14;
   }
   $("carry").onclick = carry;
@@ -309,7 +309,7 @@
       action.setAttribute("aria-label",label);
     }
     rig.animate(dt,time,speed,strength,swing<0.37 ? impact*Math.sin(swing*8.49) : 0,holding);
-    if (rig.pet) rig.pet.position.y += 0.066;
+    if (rig.pet) rig.pet.position.y = 0.066;
     world.update(time,time-rungAt,impact);
     const p = player.position, r = distance*(camera.aspect<0.8 ? 1.18 : 1);
     camera.position.set(p.x+Math.sin(yaw)*Math.cos(pitch)*r,1.35+Math.sin(pitch)*r,p.z+Math.cos(yaw)*Math.cos(pitch)*r);

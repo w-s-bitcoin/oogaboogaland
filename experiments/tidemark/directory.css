@@ -49,6 +49,8 @@
   content:""; flex:none; width:6px; height:6px; margin:0 4px 3px 2px;
   border:solid currentColor; border-width:0 1.5px 1.5px 0; opacity:.75; transform:rotate(45deg);
 }
+/* Keep the camera preset available to assistive technology. Only the open row gets a stripe. */
+#minimap-places[data-directory] > section > button[aria-current=true][aria-expanded=false] { box-shadow:none; }
 #minimap-places[data-directory] > section > button[aria-expanded=true]::after { transform:rotate(225deg); }
 #minimap-places[data-directory] > section > button[aria-expanded=true],
 #minimap-places[data-directory] .minimap-card {

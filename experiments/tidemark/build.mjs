@@ -1,5 +1,5 @@
 // Local only. Make one portable page with a pinned copy of Three, two data files and no runtime requests.
-import { assemble } from "../player-sdk/assemble.mjs";
+import { assemble, equipmentMarkup, aimMarkup, aimStyles } from "../player-sdk/assemble.mjs";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -70,8 +70,10 @@ if (coast) {
   contents.splice(-1, 0, "const HDRLoader = (() => {" + loader + "})();",
     "const Water = (() => {" + water + "})();", read("breakwater.js"));
 }
-const style = read("style.css"), script = contents.join("\n;\n").replace(/<\/script/gi, "<\\/script");
+const style = read("style.css")+"\n"+aimStyles(), script = contents.join("\n;\n").replace(/<\/script/gi, "<\\/script");
 const html = read("index.html")
+  .replace("<!-- AIM -->", aimMarkup)
+  .replace("<!-- EQUIPMENT -->", equipmentMarkup)
   .replace("<!-- COAST -->", () => assets.join("\n"))
   .replace("STYLE_HASH", hash(style)).replace("SCRIPT_HASH", hash(script))
   .replace("PLAYER_DATA", player.toString("base64"))

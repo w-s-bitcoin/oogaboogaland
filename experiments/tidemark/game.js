@@ -35,14 +35,15 @@
   const original = Uint8Array.from(atob($("playerData").textContent), c => c.charCodeAt(0));
   const guest = Uint8Array.from(atob($("guestData").textContent), c => c.charCodeAt(0));
 
+  $("jump").after($("attack-hud"));
   const gatePose = new T.Group();
   showcase.add(gatePose);
   const incoming = new URLSearchParams(location.hash.slice(1));
   const preferences = new Map();
   for (const destination of [island,sea]) if (destination) {
-    preferences.set(destination,{pets:true,weapons:"visitor"});
+    preferences.set(destination,{pets:true,weapons:"visitor",jetpack:true,abilities:true});
   }
-  let rig, sdk, mallet, lastTime, audio, hintUntil=0, time=0, rungAt=-10, impact=1;
+  let rig, sdk, mallet, bananas, lastTime, audio, hintUntil=0, time=0, rungAt=-10, impact=1;
   let preview=false, walkToBell=false, revision=0, updating=false;
   const guide = {x:0,z:island.bellZ};
   const action = $("action"), originalLabel = "Press U in the land to update your look. Files stay local.";
@@ -61,16 +62,50 @@
     rig?.resize(innerWidth,innerHeight);
   }
   window.addEventListener("resize",fit);
+  // Local practice supplies, never drawn from the shared pile or a player's account.
+  const reloadPolicy = {
+    near(cave) {
+      const p = cave.root.position;
+      return cave.weapon.secondaryOwned && p.y-cave.baseY<=bananas.position.y+1.2 &&
+        Math.hypot(p.x-bananas.position.x,p.z-bananas.position.z)<1.85;
+    },
+    available:()=>true, consume() {}
+  };
+  function practicePile() {
+    const pile = new T.Group(), fruit = sdk.bananaGeometry(), skin = new T.MeshLambertMaterial({vertexColors:true});
+    pile.position.set(1.16,0.075,0);
+    for (let i=0;i<6;i++) {
+      const banana = new T.Mesh(fruit,skin);
+      banana.scale.setScalar(0.68);
+      banana.rotation.y = i*1.23;
+      banana.position.y = i*0.067;
+      pile.add(banana);
+    }
+    return pile;
+  }
+  function showSignature() {
+    const button = $("signature"), label = rig.signatureLabel;
+    button.hidden = !label || !!rig.cave.pet?.drive;
+    if (label) {
+      button.textContent = rig.signatureKey.toUpperCase();
+      button.title = label + " (" + button.textContent + ")";
+      button.setAttribute("aria-label",button.title);
+    }
+  }
   function rulesForLand() {
     const rules = preferences.get(world);
-    return {pets:rules.pets,weapons:rules.weapons,primary:rules.weapons==="local" ? mallet : null};
+    return {...rules,primary:rules.weapons==="local" ? mallet : null};
   }
   function landRules() {
     const rules = rulesForLand();
     rig.enter(rules);
     $("pets").checked = rules.pets;
     $("weapon").value = rules.weapons;
-    $("carry").hidden = rules.weapons==="none";
+    $("jetAllowed").checked = rules.jetpack;
+    $("abilities").checked = rules.abilities;
+    showSignature();
+    bananas.visible = rules.weapons==="visitor";
+    land.add(bananas);
     $("summary").textContent = rig.handle + " · " + rig.version + (rig.companion==="python-ground-v1" ? " · Slithering python" : "");
   }
   function load(bytes) {
@@ -78,8 +113,9 @@
     rig?.dispose();
     sdk = createOogaSDK(T);
     mallet = bellMallet(sdk);
+    bananas ||= practicePile();
     rig = sdk.open(bytes,{
-      rules:rulesForLand(),
+      rules:rulesForLand(), equipment:true, jetpack:true, spare:true, reloadPolicy,
       canvas, jump:$("jump"), width:innerWidth, height:innerHeight, hint,
       spawn:{x:0,z:5.45}, groundAt:()=>0.067, walkable:(_x,_z,x,z)=>walkable(x,z),
       onStrike:power=>{ if (nearBell()) ringBell(power); }
@@ -118,7 +154,6 @@
     elapsed = frames = 0;
     rungAt = -10;
     $("hint").hidden = true;
-    $("note").textContent = originalLabel;
   }
   function present() {
     rig.pause(true);
@@ -134,6 +169,8 @@
     preview = true;
     walkToBell = false;
     landRules();
+    $("hint").hidden = true;
+    $("note").textContent = rig.signatureKey==="u" ? "Drop your updated look into the land. Files stay local." : originalLabel;
     $("gateTitle").textContent = returning ? "Back at the gate" : "Choose your Ooga";
     $("gate").hidden = false;
     $("island").hidden = true;
@@ -150,10 +187,17 @@
     fit();
     canvas.focus();
   }
-  $("quality").onclick = switchLand;
+  $("quality").onclick = () => { switchLand(); canvas.focus(); };
   $("return").onclick = () => leave(true);
   $("avatar").onclick = () => leave(false);
   $("enter").onclick = start;
+  $("gate").onkeydown = e => {
+    if (e.key==="Escape" && e.target.tagName!=="SELECT" && !e.repeat) {
+      e.preventDefault();
+      e.stopPropagation();
+      start();
+    }
+  };
   $("original").onclick = () => load(original);
   $("guest").onclick = () => load(guest);
   $("import").onclick = () => { updating=false; $("file").click(); };
@@ -194,9 +238,11 @@
       load(bytes);
     }
   }
-  $("pets").onchange = $("weapon").onchange = () => {
+  $("jetAllowed").onchange = $("abilities").onchange = $("pets").onchange = $("weapon").onchange = () => {
     const rules=preferences.get(world);
     rules.pets=$("pets").checked;
+    rules.jetpack=$("jetAllowed").checked;
+    rules.abilities=$("abilities").checked;
     rules.weapons=$("weapon").value;
     landRules();
     rig.step(1/60);
@@ -204,12 +250,12 @@
     $("note").textContent="These rules apply only in "+$("title").textContent+".";
   };
   $("perspective").onclick = () => {
-    if (rig.pilot.closeWanted) rig.pilot.exitClose();
+    if (rig.pilot.view==="first-person") rig.pilot.exitClose();
     else rig.pilot.enterClose();
     canvas.focus();
   };
   $("camera").onclick = () => { rig.pilot.resetCamera(); canvas.focus(); };
-  $("carry").onclick = () => { rig.pilot.weaponMode(1); canvas.focus(); };
+  $("signature").onclick = () => { rig.signature(); canvas.focus(); };
   function nearBell() { return Math.hypot(position().x,position().z-world.bellZ)<2.35; }
   function wakeAudio() {
     if (!window.AudioContext) return;
@@ -258,17 +304,10 @@
   window.addEventListener("keydown",e=>{
     if (e.repeat || e.defaultPrevented || preview || e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.code==="KeyL" || e.key.toLowerCase()==="l") switchLand();
-    else if (e.code==="KeyU") { updating=true; $("file").click(); }
+    else if (e.code==="KeyU" && rig.signatureKey!=="u") { updating=true; $("file").click(); }
+    else if (e.code==="Backquote") $("meter").hidden=!$("meter").hidden;
+    else if (e.code==="KeyV") wakeAudio();
   },true);
-  window.addEventListener("keydown",e=>{
-    if (e.repeat || e.defaultPrevented || preview || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (e.code==="Backquote") $("meter").hidden=!$("meter").hidden;
-    else if (e.code==="Escape") leave(true);
-    else {
-      if (e.code==="KeyV") wakeAudio();
-      if (rig.shortcut(e)) e.preventDefault();
-    }
-  });
   const obstacles = [[0,world.bellZ,1.1],[-4.31,-0.91,0.84],[4.7,-3.8,0.8],[-3.9,-5.72,0.8],[4.52,0.7,0.64],[5.22,-0.65,0.65]];
   for (const side of [-1,1]) {
     obstacles.push([side*1.72,world.bellZ,0.75],[side*1.98,-2.45,0.63],[side*1.98,1.12,0.63]);
@@ -283,6 +322,7 @@
     return true;
   }
 
+  let lastBody, driving = false;
   function frame(ms) {
     requestAnimationFrame(frame);
     if (lastTime && ms-lastTime<15) return;
@@ -301,9 +341,15 @@
       renderer.render(gate,camera);
       return;
     }
-    if (walkToBell && (rig.pilot.controls.moving() || Math.hypot(position().x,position().z-world.bellZ)<1.5)) walkToBell=false;
+    if (walkToBell && (rig.cave.pet?.drive || rig.pilot.controls.moving() || Math.hypot(position().x,position().z-world.bellZ)<1.5)) walkToBell=false;
     guide.z=Math.abs(position().x)>1.2 ? position().z : world.bellZ;
     rig.step(dt,walkToBell ? guide : null);
+    if (lastBody !== rig.cave.traits.baked || driving !== !!rig.cave.pet?.drive) {
+      lastBody = rig.cave.traits.baked;
+      driving = !!rig.cave.pet?.drive;
+      action.hidden = driving;
+      showSignature();
+    }
     rig.applyCamera(camera);
     if (walkToBell && !rig.state.speed) walkToBell=false;
     const weapon=rig.cave.weapon;
@@ -311,9 +357,8 @@
       nearBell() ? preferences.get(world).weapons==="none" ? "Ring the bell" : "Hold to ring" :
       walkToBell ? "Stop walking" : "Walk to the bell";
     if ($("goal").textContent!==label) { $("goal").textContent=label; action.setAttribute("aria-label",label); }
-    const view=rig.pilot.closeWanted ? "3rd person" : "1st person";
+    const view=rig.pilot.view==="first-person" ? "3rd person" : "1st person";
     if ($("perspective").textContent!==view) $("perspective").textContent=view;
-    if ($("carry").getAttribute("aria-pressed")!==String(weapon.primaryEquipped)) $("carry").setAttribute("aria-pressed",weapon.primaryEquipped);
     if (weapon.meleeHeld || $("bar").style.transform!=="scaleX(0)") $("bar").style.transform="scaleX("+(weapon.meleeHeld ? weapon.meleeCharge : 0)+")";
     if (time>hintUntil && !$("hint").hidden) $("hint").hidden=true;
     world.update(time,time-rungAt,impact);

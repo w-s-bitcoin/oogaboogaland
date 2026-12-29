@@ -27,12 +27,38 @@ function geometry(source) {
 }
 
 function drawPlayer(root, pose) {
-  const cache = new Map(), meshes = [];
+  const cache = new Map(), meshes = [], effects = [];
   const material = new T.MeshLambertMaterial({ vertexColors:true, side:T.FrontSide });
   let used = 0, portrait = false;
+  // Power bursts and mask puffs are world-space batches, not single parts of the skeleton.
+  // Each engine instance carries a matrix and four appearance values. Reuse the GPU buffers.
+  function effect(node) {
+    const data = node.instanceData, count = node.instanceCount;
+    if (!count) return;
+    let batch = 0;
+    while (batch<effects.length && effects[batch].node!==node) batch++;
+    if (batch===effects.length) {
+      const capacity = data.length/20, geo = geometry(node.geometry), rgb = geo.getAttribute("color").array;
+      const tint = new T.InstancedBufferAttribute(new Float32Array(capacity*4),4);
+      geo.setAttribute("color",tint);
+      const mesh = new T.InstancedMesh(geo,new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false}),capacity);
+      mesh.frustumCulled = false;
+      effects.push({node,mesh,tint,rgb});
+      pose.add(mesh);
+    }
+    const {mesh,tint,rgb} = effects[batch], matrix = mesh.instanceMatrix.array;
+    for (let i=0;i<count;i++) {
+      const at = i*20, light = data[at+16], opacity = data[at+18];
+      for (let j=0;j<16;j++) matrix[i*16+j] = data[at+j];
+      tint.setXYZW(i,rgb[0]*light,rgb[1]*light,rgb[2]*light,opacity<=-1 ? -1-opacity : 1);
+    }
+    mesh.count = count;
+    mesh.visible = mesh.instanceMatrix.needsUpdate = tint.needsUpdate = true;
+  }
   function visit(node) {
     if (!node.visible || !portrait && node.cameraHidden || node.smokeOpacity === 0) return;
-    if (node.geometry) {
+    if (node.instanceData) effect(node);
+    else if (node.geometry) {
       const source = node.geometry;
       let geo = cache.get(source);
       if (!geo) { geo = geometry(source); cache.set(source,geo); }
@@ -56,12 +82,19 @@ function drawPlayer(root, pose) {
   function clear() {
     pose.clear();
     meshes.length = 0;
+    for (const {mesh} of effects) {
+      mesh.dispose();
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
+    effects.length = 0;
     for (const g of cache.values()) g.dispose();
     cache.clear();
   }
   function sync(preview = false) {
     portrait = preview;
     used = 0;
+    for (let i=0;i<effects.length;i++) effects[i].mesh.visible = false;
     visit(root);
     for (let i=used;i<meshes.length;i++) meshes[i].visible = false;
   }
@@ -71,6 +104,7 @@ function drawPlayer(root, pose) {
 const sdk = Object.freeze({ apiVersion:1, maxBytes:reader.LIMITS.bytes, open,
   bodies:Object.freeze({oldest:"hero-1",newest:"hero-1",older:"default",newer:"default"}),
   inspect(bytes) { return decode(bytes).character.handle; },
+  bananaGeometry() { return geometry(BL.models.bananaGeometry()); },
   // Trusted local model builders get geometry helpers only.
   primary(build) { return build(BL.models); }
 });

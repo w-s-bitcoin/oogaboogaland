@@ -19,7 +19,7 @@ button svg { width: 19px; height: 19px; stroke: currentColor; stroke-width: 1.85
 #name { max-width: 22vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #controls { position: absolute; bottom: max(28px,env(safe-area-inset-bottom)); right: 26px; gap: 8px; }
 .icon { width: 43px; padding: 0; }
-#carry[aria-pressed="true"],#action svg { color: #ffcd76; }
+#action svg { color: #ffcd76; }
 #guide { position: absolute; bottom: max(24px,env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); flex-direction: column; gap: 11px; white-space: nowrap; }
 #action { overflow: hidden; position: relative; font-size: 16px; min-width: 216px; height: 48px; padding: 0 22px; border-color: #ffe0a375; }
 #action svg { width: 22px; height: 22px; }
@@ -106,23 +106,59 @@ button svg { width: 19px; height: 19px; stroke: currentColor; stroke-width: 1.85
   #controls button { height: 34px; padding: 0 10px; }
 }
 
-#rules { display:flex; align-items:center; justify-content:space-between; margin:14px 0 6px; gap:6px; }
+#rules { display:grid; grid-template-columns:auto auto; align-items:center; justify-content:space-between; margin:14px 0 6px; gap:6px; }
 #rules label { display:flex; align-items:center; gap:5px; font-size:14px; }
 #rules input { width:18px; height:18px; accent-color:#63ccba; }
 #rules select { color:#fef5e8; font:inherit; background:#15384b; border:1px solid #90caba80; border-radius:6px; padding:5px; }
 #pet-note,#hint { position:absolute; top:18%; left:50%; transform:translateX(-50%); }
 #hint { top:11%; text-align:center; background:#122736ed; padding:9px 16px; border-radius:19px; }
-#weapon-reticle { position:absolute; top:50%; left:50%; border:2px solid white; width:10px; height:10px; margin:-5px; border-radius:50%; box-shadow:0 0 3px black; }
-#carry-cursor { position:absolute; width:10px; height:10px; background:white; border-radius:100%; }
-#jump { display:none; }
+#actions { display:none; gap:6px; }
 #view:focus { outline:none; }
 @media (pointer:coarse), (max-width:720px) {
-  #jump { display:flex; height:38px; }
+  #actions { display:flex; }
+  #actions button { height:41px; padding:0 12px; }
   #controls { bottom:194px; gap:5px; }
 }
 @media (max-height: 480px) {
   #rules { margin:5px 0; }
   #guide { right:8px; bottom:8px; }
-  #controls { bottom:auto; top:64px; }
+  #controls { bottom:auto; top:88px; }
   #touch { display:none; }
+}
+
+#equipment { display:flex; margin:0 auto 0 14px; gap:7px; }
+#equipment button { width:44px; height:44px; padding:0; position:relative; }
+#equipment button[aria-pressed=true],#jetpack-hud[data-equipped=true] { border-color:#ffcd76; background:#235365; color:#ffcd76; }
+#equipment svg,#primary-icon { width:34px; height:34px; fill:revert; stroke:none; stroke-width:1; display:block; }
+#equipment .view-hud-icon { width:23px; height:23px; }
+#jetpack-fuel-compact-fill { transform-box:fill-box; transform-origin:center bottom; }
+#jetpack-fuel-compact[data-level=low] #jetpack-fuel-compact-fill { fill:#ff6947; }
+#weapon-hud[data-level=low] .weapon-ammo,#weapon-hud[data-level=empty] .weapon-ammo { color:#ff896f; }
+.weapon-art-ghost,.weapon-compact,.weapon-hud[data-weapon=melee] :is(.weapon-icon,.weapon-ammo),
+.weapon-hud[data-weapon=rifle] .primary-icon,#weapon-bananas use:not([data-filled]),
+.magazine-hud:not([data-count="2"]) :is(#magazine-back,.magazine-ammo-low),
+#jetpack-hud[data-equipped=false] .jetpack-flames { display:none !important; }
+.weapon-ammo,.magazine-readout { position:absolute; right:-2px; top:-2px; padding:1px 4px; background:#102535; color:#ffcd76; border-radius:9px; font-size:11px; }
+#magazine-hud:disabled { opacity:.8; }
+#signature { color:#ffcd76; font-size:18px; }
+@media (max-width:965px) {
+  #equipment { position:absolute; margin:0; left:15px; top:90px; }
+  #hint,#meter { top:142px; }
+  #pet-note { top:190px; }
+}
+@media (max-width:720px) {
+  #equipment { top:calc(max(14px,env(safe-area-inset-top)) + 56px); }
+  #controls { bottom:207px; }
+}
+@media (min-width:966px) {
+  #hint { top:98px; }
+  #pet-note { top:146px; }
+}
+@media (max-height:480px) {
+  #controls { bottom:auto; right:12px; }
+  #equipment { width:170px; }
+  #guide { gap:4px; }
+  #equipment { flex-wrap:wrap; }
+  #panel { max-height:100%; overflow:auto; touch-action:pan-y; }
+  #hint { top:25%; }
 }

@@ -21,23 +21,26 @@
       </svg>
       <div><h1 id="title">Tidemark</h1><span>Unofficial land</span></div>
     </div>
+    <div class="equipment-hud" id="equipment">
+      <!-- EQUIPMENT -->
+      <button type="button" id="signature" hidden></button>
+    </div>
     <nav>
       <button id="avatar" aria-label="Choose Ooga"><svg viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="4"/><path d="M4 20v-1a8 6 0 0 1 16 0v1z"/></svg><span id="name"></span></button>
       <button id="return" aria-label="Return to the local gate"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M3 12h12M13 4h7v16h-7"/></svg><span>Return</span></button>
     </nav>
   </header>
   <button id="pet-note" hidden><span>Return to Ooga</span></button>
-  <div id="carry-cursor" hidden></div><div id="weapon-reticle" hidden></div>
+  <!-- AIM -->
   <div id="hint" role="status" hidden></div>
   <div id="meter" hidden></div>
   <div id="controls">
     <button class="icon" id="quality" hidden aria-label="Switch land" title="Switch land (L)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg></button>
     <button id="perspective" title="Zoom between first person and orbit">1st person</button>
-    <button class="icon" id="carry" title="Toggle carried item (1)" aria-label="Toggle carried item" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 21L17 4M9 7l4-4 8 7-4 5-2-4z"/></svg></button>
     <button class="icon" id="camera" title="Reset camera (0)" aria-label="Reset camera"><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg></button>
   </div>
   <div id="guide">
-    <button id="jump">Jump</button>
+    <div id="actions" class="equipment-hud"><button id="jump">Jump</button></div>
     <button id="action">
       <svg viewBox="0 0 24 24"><path d="M4 17h16l-2-4V9a6 6 0 0 0-12 0v4zM10 20q2 2 4 0M12 3V2"/></svg>
       <span id="goal" role="status">Walk to the bell</span>
@@ -48,7 +51,7 @@
   </div>
   <div id="joy-move" aria-hidden="true"><div id="stick"></div></div>
 </main>
-<section id="gate" hidden>
+<section id="gate" hidden role="dialog" aria-labelledby="gateTitle">
   <div id="panel">
     <div class="label">₿IFRÖST &nbsp; / &nbsp; LOCAL PREVIEW</div>
     <h2 id="gateTitle">Choose your Ooga</h2>
@@ -58,6 +61,8 @@
     <div id="rules">
       <label><input id="pets" type="checkbox" checked> Pets</label>
       <label>Weapon <select id="weapon"><option value="visitor">Visitor’s</option><option value="none">None</option><option value="local">Land mallet</option></select></label>
+      <label><input id="jetAllowed" type="checkbox" checked> Jetpack</label>
+      <label><input id="abilities" type="checkbox" checked> Character abilities</label>
     </div>
     <p role="status" id="note">Appearance only. Your file stays on this device.</p>
     <button id="enter"><strong id="entry">Enter Tidemark</strong> <span>→</span></button>

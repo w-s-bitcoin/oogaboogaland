@@ -8,10 +8,13 @@ function decode(bytes) {
   if (error) throw new Error(error);
   return data;
 }
-function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, rules = {pets:true,weapons:"visitor"}, hint = () => {}, onStrike = () => {} }) {
+function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, equipment = false, jetpack = false, spare = false, reloadPolicy, rules = {pets:true,weapons:"visitor"}, hint = () => {}, onStrike = () => {} }) {
   const data = decode(bytes), name = data.character.handle;
   if (roster.length) throw new Error("Create a fresh player instance for a different visitor");
-  BL.characters.add(reader.entry(data));
+  // The registry applies an archived fit only to its exact pre-profile bake.
+  // Compute the digest here, never take it from the visiting character.
+  const digest = BL.lifehash.hash(JSON.stringify(data));
+  BL.characters.add(reader.entry(data,digest));
   roster.push({ name });
   const root = BL.scene.createNode(), camera = BL.scene.createCamera({fov:48,near:0.5,far:900});
   const up = {x:0,y:1,z:0};
@@ -34,11 +37,20 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, r
   window.addEventListener("keydown",petShortcut,true);
   const hud = { el:{act:jump}, hint, toast:hint, setRosterRow:noop, setMode:noop, setAct:noop, setWeapon:noop, setMagazine:noop,
     setJetpack:noop, fadeDetachedName:noop, placeMic:noop, tooltip:{hide:noop,show:noop} };
+  // Pilot callbacks drive the same buttons as a walking scene, including held attacks and fuel.
+  if (equipment) Object.assign(hud,bindEquipment(canvas,jump,action));
   BL.hud = hud;
+  const jetStatus = { owned:false, equipped:false, fuel:1, blocked:false };
+  function jetpackStatus(body) {
+    jetStatus.owned = !!body?.jetpackOwned && policy?.jetpack !== false;
+    jetStatus.equipped = !!body?.jet;
+    jetStatus.fuel = body?.jetFuel ?? 1;
+    return jetStatus;
+  }
   const hooks = {}, input = BL.interact.create({canvas, renderer, camera, hooks});
   const start = { yaw:0, pitch:FOLLOW.view.pitch, dist:FOLLOW.view.dist, target:{x:spawn.x,y:FOLLOW.y,z:spawn.z} };
   const pilot = BL.pilot.create({
-    carry:true, renderer, canvas, camera, hud, presets:{start}, landing:"start", pitch:[PITCH_MIN,PITCH_MAX],
+    carry:true, renderer, canvas, camera, hud, jetpackStatus, presets:{start}, landing:"start", pitch:[PITCH_MIN,PITCH_MAX],
     dist:[DIST_MIN,DIST_MAX], follow:FOLLOW, clampTarget:noop,
     birdsEyeMin:BIRDS_EYE_MIN,
     // The hub's outdoor clip planes. The land supplies the floor beneath the camera.
@@ -50,7 +62,8 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, r
   });
   Object.assign(hooks,pilot.hooks);
   const shared = { root, input, hud, game:{}, world:{level:0}, playerName:name, weaponsEnabled:true,
-    viewYaw:0, groundAt, walkable, fx:{say:noop, burst:noop, spawnParticle:noop, damageNumber:noop, zzzAt:noop} };
+    viewYaw:0, groundAt, walkable, jetpackAllowed:()=>policy?.jetpack!==false, reloadPolicy:reloadPolicy || {near:()=>false, available:()=>false},
+    fx:{camera, say:noop, burst:noop, spawnParticle:noop, damageNumber:noop, zzzAt:noop} };
   const crew = shared.crew = BL.crew.create(shared);
   pilot.bind(shared);
   const cave = crew.cavemen.get(name);
@@ -58,6 +71,30 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, r
     position:{x:spawn.x,y:groundAt(spawn.x,spawn.z),z:spawn.z}, yaw:0, pitch:FOLLOW.view.pitch, dist:FOLLOW.view.dist
   });
   crew.configureWeapon(cave,1);
+  if (jetpack) crew.setJetpackOwnership(cave,true,BL.hubModels.jetpack(),BL.hubModels.jetFlame());
+  if (spare) crew.collectMagazine(cave);
+  pilot.showAct();
+  function toggleJetpack() {
+    if (!policy.jetpack) { hint("Jetpacks are off in this land."); return; }
+    if (!cave.jetpackOwned || cave.grabbedBy) return;
+    if (cave.jet) crew.removeJetpack(cave);
+    else crew.wearJetpack(cave,cave.jetpackGeometry,cave.jetpackFlameGeometry);
+    pilot.showAct();
+    hint(cave.jet ? "Jetpack on!" : "Jetpack off");
+    if (cave.jetRecovering && cave.jet) hint("Fuel recovering · wait until the gauge is above 20%");
+  }
+  function signature() {
+    if (paused || cave.pet?.drive) return false;
+    if (!policy.abilities) { hint("Abilities are off in this land."); return false; }
+    return crew.signature();
+  }
+  function action(name) {
+    if (paused) return;
+    if (name==="act") pilot.action();
+    else if (name==="jetpack-toggle") toggleJetpack();
+    else if (name==="mode-toggle") pilot.modeAction(name);
+    else pilot.weaponAction(name);
+  }
   const owner = BL.characters.ownerOf(name);
   let newest = 0;
   // Local stand-in for ordered notifications. Validate before touching any live object.
@@ -82,10 +119,22 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, r
   // A host supplies its own trusted item via the same primary slot as the Keep.
   // A visiting player's JSON cannot select permissions, item code or attack logic.
   const weapon = cave.weapon;
+  let parkedJet = false, parkedPower = false;
+  function restAbilities() {
+    if (cave.legDirection || cave.legForm) BL.appleLegs.set(cave,false);
+    if (cave.traits.power) {
+      cave.powered = false;
+      BL.characterPower.rest(cave);
+    }
+    cave.twirlUntil = -Infinity;
+  }
   function enter(rules = {pets:true,weapons:"visitor"}) {
     const allowed = rules.weapons === "visitor", tool = rules.weapons === "local" && rules.primary;
     if (rules.weapons === "local" && !tool?.geometry) throw new Error("Land primary is missing");
-    if (policy && policy.weapons === rules.weapons && policy.pets === rules.pets && policy.primary === rules.primary) return;
+    const flight = rules.jetpack !== false, abilities = rules.abilities !== false;
+    const previous = policy;
+    if (policy && policy.weapons === rules.weapons && policy.pets === rules.pets && policy.primary === rules.primary &&
+        policy.jetpack === flight && policy.abilities === abilities) return;
     if (!policy || policy.weapons !== rules.weapons || policy.primary !== rules.primary) {
       cancel();
       if (cave.placeClub) crew.setClub(cave,null);
@@ -103,8 +152,23 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, r
       cave.pet.stopControl?.();
       cave.pet.warm = cave.pet.node.visible = false;
     }
-    policy = { pets: !cave.petAway, weapons: rules.weapons, primary: rules.primary };
+    policy = { pets: !cave.petAway, weapons: rules.weapons, primary: rules.primary, jetpack:flight, abilities };
+    shared.fx.smokeFree = !abilities;
+    if (!flight && previous?.jetpack !== false) {
+      parkedJet = !!cave.jet;
+      crew.removeJetpack(cave);
+    } else if (flight && previous?.jetpack === false && parkedJet && cave.jetpackOwned) {
+      crew.wearJetpack(cave,cave.jetpackGeometry,cave.jetpackFlameGeometry);
+    }
+    if (!abilities && previous?.abilities !== false) {
+      parkedPower = !!cave.powered;
+      restAbilities();
+    } else if (abilities && previous?.abilities === false) {
+      if (BL.crew.stretches(cave) && BL.crew.longLegs) BL.appleLegs.set(cave,true);
+      if (cave.traits.power && parkedPower) cave.powered = true;
+    }
     pilot.refreshCombat();
+    pilot.showAct();
   }
   enter(rules);
   function attack(pressed) {
@@ -112,28 +176,36 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, r
     return pilot.weaponAction(pressed ? "weapon-attack-down" : "weapon-attack-up");
   }
   function cancel() {
+    hud.finishWeapon?.(true);
     pilot.weaponAction("weapon-attack-cancel");
     crew.releaseSwing(cave,true);
     lastSwing = weapon.meleeTime;
   }
   function shortcut(e) {
+    if (paused || e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || BL.controls.uiKey(e)) return false;
     const matches = BL.controls.matches;
-    if (matches(e,"resetView")) pilot.resetCamera();
+    if (e.repeat && !matches(e,"attack") && !matches(e,"swapWeapon") && !matches(e,"weapon")) return false;
+    if (matches(e,"escape")) pilot.escape();
+    else if (matches(e,"resetView")) pilot.resetCamera();
     else if (matches(e,"view")) pilot.modeAction("mode-toggle");
     else if (matches(e,"weapon")) pilot.weaponMode(Number(e.key));
-    else if (BL.crew.signatureMatch(e,cave)) crew.signature();
-    else if (matches(e,"twirl")) crew.twirl();
+    else if (BL.crew.signatureMatch(e,cave)) signature();
+    else if (matches(e,"jetpack")) toggleJetpack();
+    else if (matches(e,"twirl") && policy.abilities) crew.twirl();
     else if (matches(e,"swapWeapon")) pilot.weaponAction("weapon-toggle");
     else if (matches(e,"attack")) pilot.weaponAction("weapon-fire");
     else return false;
     return true;
   }
+  window.addEventListener("keydown",e=>{ if (shortcut(e)) e.preventDefault(); });
+  BL.gamepad.setContext("foot");
   let time=0, lastBody=data;
   const pose = new THREE.Group();
   const display = drawPlayer(root,pose);
   const state = { speed:0, time:0 };
   function step(dt, guide = null) {
     time += dt;
+    BL.gamepad.poll();
     pilot.readInput(dt);
     if (guide && !pilot.controls.moving()) {
       const dx = guide.x - cave.root.position.x, dz = guide.z - cave.root.position.z;
@@ -142,6 +214,7 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, r
     }
     const x = cave.root.position.x, z = cave.root.position.z;
     crew.update(dt,time);
+    if (lastBody !== cave.traits.baked && !policy.abilities) restAbilities();
     pilot.update(dt);
     BL.pilot.settle(camera);
     BL.scene.updateWorld(root);
@@ -157,8 +230,15 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, r
     lastSwing = weapon.meleeTime;
   }
   function pause(on) {
+    if (on) {
+      cancel();
+      input.suspend();
+    } else {
+      input.resume();
+      if (paused) BL.gamepad.requireNeutral();
+    }
     paused = on;
-    if (on) cancel();
+    BL.gamepad.hold(on);
     pilot.setActive(!on);
     display.sync(on);
   }
@@ -177,6 +257,8 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, r
     target.projectionMatrixInverse.copy(target.projectionMatrix).invert();
   }
   function dispose() {
+    cancel();
+    BL.gamepad.hold(true);
     pilot.dispose();
     crew.dispose();
     input.dispose();
@@ -185,5 +267,7 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, r
   }
   return { pose, camera, pilot, crew, cave, state, handle:name, get version() { return cave.traits.baked.body; },
     get companion() { return !cave.pet || cave.petAway ? "none" : cave.pet.python ? "python-ground-v1" : "pet"; },
-    revise, enter, attack, cancel, shortcut, pause, step, resize, applyCamera, dispose };
+    get signatureKey() { return BL.crew.signatureOf(cave) ? BL.crew.signatureKey(cave) : null; },
+    get signatureLabel() { return policy.abilities ? BL.crew.SIGNATURES[BL.crew.signatureOf(cave)] : null; },
+    signature, revise, enter, attack, cancel, shortcut, pause, step, resize, applyCamera, dispose };
 }

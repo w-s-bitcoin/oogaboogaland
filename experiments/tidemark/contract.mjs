@@ -10,6 +10,7 @@ const input = process.argv[2] ? readFileSync(process.argv[2]) : bundled;
 const noop = () => {};
 function element() {
   return Object.assign(new EventTarget(), {
+    setPointerCapture:noop, releasePointerCapture:noop, hasPointerCapture:()=>true,
     classList:{ remove:noop, add:noop, toggle:noop, contains:()=>false }, dataset:{}, lastElementChild:{},
     style:{ setProperty:noop, removeProperty:noop }, setAttribute:noop, toggleAttribute:noop, removeAttribute:noop,
     getBoundingClientRect:()=>({x:0,y:0,width:1280,height:720,left:0,top:0}), closest:()=>null,
@@ -28,7 +29,7 @@ const groundAt = () => 0, walkable = () => true;
 const options = () => ({canvas:element(),jump:element(),width:1280,height:720,spawn:{x:0,z:5},groundAt,walkable});
 const visitor = {pets:true,weapons:"visitor"}, closed = {pets:false,weapons:"none"};
 function key(target,k,down) {
-  const code = k===" " ? "Space" : k==="Shift" ? "ShiftLeft" : "Key"+k.toUpperCase();
+  const code = k===" " ? "Space" : k==="Shift" ? "ShiftLeft" : k.length>1 ? k : /[0-9]/.test(k) ? "Digit"+k : "Key"+k.toUpperCase();
   target.dispatchEvent(Object.assign(new Event(down ? "keydown" : "keyup",{cancelable:true}),{code,key:k}));
 }
 async function reference() {
@@ -38,7 +39,8 @@ async function reference() {
   const roster = [{name}];
   BL.contributors = {roster,activeRoster:roster,traitsFor:n=>BL.characters.traitsFor(n),ageLabel:()=>"",stateFor:()=>"working"};
   for (const name of modules) await import("../../src/js/"+name+".js");
-  BL.characters.add(BL.characterBaked.entry(JSON.parse(input)));
+  const data = JSON.parse(input);
+  BL.characters.add(BL.characterBaked.entry(data,await BL.characterBaked.sha256(JSON.stringify(data))));
   const canvas = element(), root = BL.scene.createNode(), camera = BL.scene.createCamera({fov:48,near:0.5,far:900});
   const renderer = {size:{width:1280,height:720}}, hooks = {};
   const hud = BL.hud = {el:{act:element()}, hint:noop, toast:noop, setRosterRow:noop, setMode:noop, setAct:noop,
@@ -77,7 +79,6 @@ let samples = 0;
 {
   const win = host(), sdk = createOogaSDK(THREE,win);
   const opts = options();
-  opts.canvas.setPointerCapture = noop;
   const rig = sdk.open(input,opts);
   rig.enter(visitor);
   scene.add(rig.pose);
@@ -117,8 +118,13 @@ let samples = 0;
   send("w",true); frames(20); send("Shift",true); frames(18);
   send(" ",true); frames(3); send(" ",false);
   assert.ok(rig.cave.hop>0,"Space jumps");
-  send("Shift",false); send("w",false); frames(60);
-  send("q",true); frames(17); send("q",false); frames(25);
+  frames(14); send(" ",true); frames(2); send(" ",false);
+  assert.equal(rig.cave.jumps,2,"Space again double jumps");
+  send("Shift",false); send("w",false); frames(90);
+  for (const k of ["a","s","d","ArrowUp","ArrowLeft","ArrowRight","ArrowDown","q","e","r","f"]) {
+    send(k,true); frames(17); send(k,false); frames(6);
+  }
+  frames(25);
   for (const p of [native.pilot,rig.pilot]) p.enterClose();
   frames(70);
   assert.equal(rig.pilot.view,"first-person");
@@ -178,7 +184,7 @@ for (let visit=0; visit<2; visit++) {
   key(win,"w",true); step(8); key(win,"w",false);
   rig.enter(closed); step(5);
   assert.ok(!cave.pet.drive && !cave.pet.node.visible);
-  tap("p"); rig.shortcut({key:"1"}); rig.shortcut({key:"v"}); step();
+  tap("p"); tap("1"); tap("v"); step();
   assert.ok(!w.primaryOwned && !w.secondaryOwned && !cave.pet.drive && !cave.pet.node.visible);
   assert.ok(!cave.parts.club.visible && !cave.parts.gun.visible);
   assert.equal(rig.attack(true),false);
@@ -272,3 +278,178 @@ for (let visit=0; visit<2; visit++) {
   assert.equal(scene.children.length,0);
 }
 console.log("Python movement, land rules, local weapon, revision ordering, live replacement and remount passed");
+
+// Regression: the host must forward actual input to the same pilot before the next frame.
+// Model connected hardware and pointer capture here so failures are reproducible without a controller.
+{
+  const win=host(), opts=options(), {canvas,jump}=opts, doc=win.document, stick=element();
+  stick.firstElementChild=element();
+  const get=doc.getElementById;
+  doc.getElementById=id=>id==="joy-move" ? stick : get(id);
+  doc.exitPointerLock=()=>{ doc.pointerLockElement=null; doc.dispatchEvent(new Event("pointerlockchange")); };
+  canvas.requestPointerLock=()=>{ doc.pointerLockElement=canvas; doc.dispatchEvent(new Event("pointerlockchange")); };
+  const pad={id:"Xbox",index:0,mapping:"standard",connected:true,buttons:Array.from({length:18},()=>({pressed:false,value:0})),axes:[0,0,0,0]};
+  win.navigator={getGamepads:()=>[pad]};
+  win.KeyboardEvent=class extends Event {
+    constructor(type,{bubbles,cancelable,...fields}) { super(type,{bubbles,cancelable}); Object.assign(this,fields); }
+  };
+  doc.body.dispatchEvent=e=>win.dispatchEvent(e);
+  let near=false, rounds=0;
+  const reloadPolicy={near:()=>near,available:()=>true,consume:(_,n)=>{ rounds+=n; }};
+  const rig=createOogaSDK(THREE,win).open(input,{...opts,jetpack:true,spare:true,reloadPolicy});
+  const {cave,pilot}=rig, w=cave.weapon, position=cave.root.position;
+  const step=(n=1)=>{ for(let i=0;i<n;i++) rig.step(dt); };
+  const tap=k=>{ key(win,k,true); key(win,k,false); };
+  function press(i,n=1) {
+    const button=pad.buttons[i];
+    button.pressed=true; button.value=1; step(n);
+    button.pressed=false; button.value=0; step();
+  }
+  function pointer(target,type,x,y,id=1,button=0,kind="touch",buttons=type==="down" ? (button===2 ? 2 : 1) : 0) {
+    target.dispatchEvent(Object.assign(new Event("pointer"+type,{cancelable:true}),{
+      pointerId:id,pointerType:kind,isPrimary:id===1,clientX:x,clientY:y,button,buttons
+    }));
+  }
+  step(30);
+  const start=position.z;
+  pointer(stick,"down",640,10); step(12); pointer(stick,"cancel",640,10); step(8);
+  assert.ok(position.z<start && !pilot.controls.moving(),"stick moves and releases on cancellation");
+  pointer(jump,"down",100,200); step(2); pointer(jump,"up",100,200);
+  assert.ok(cave.hop>0,"on-screen jump");
+  step(80);
+  const beforeChord=position.z;
+  pointer(canvas,"down",635,333,1,0,"mouse");
+  pointer(canvas,"move",635,333,1,2,"mouse",3); step(10);
+  pointer(canvas,"up",635,333,1,0,"mouse"); step(8);
+  assert.ok(position.z<beforeChord && !pilot.controls.moving(),"mouse chord walks");
+  const far=pilot.viewState().distance;
+  pointer(canvas,"down",420,360); pointer(canvas,"down",860,360,2);
+  pointer(canvas,"move",1040,360,2); pointer(canvas,"up",1040,360,2); pointer(canvas,"up",420,360);
+  step(50);
+  assert.ok(pilot.viewState().distance<far,"pinch to zoom");
+  const wheel=deltaY=>canvas.dispatchEvent(Object.assign(new Event("wheel",{cancelable:true}),{deltaY,deltaMode:0,clientX:640,clientY:360}));
+  wheel(-1200); step(75);
+  assert.equal(pilot.view,"first-person");
+  wheel(1200); step(75);
+  assert.notEqual(pilot.view,"first-person");
+  tap("0"); step(55);
+  tap("p"); step(5); assert.ok(cave.pet.drive);
+  tap("Escape"); step(5); assert.ok(!cave.pet.drive);
+  tap("b"); step(90); assert.ok(cave.legForm,"apple signature");
+  tap("j"); step(); assert.ok(cave.jet);
+  key(win," ",true); step(25); key(win," ",false);
+  assert.ok(cave.jetFuel<1 && position.y>0,"jetpack burns fuel and lifts the player");
+  rig.enter({...visitor,jetpack:false}); step(80);
+  tap("j"); step(); assert.ok(!cave.jet && cave.legForm);
+  rig.enter({...visitor,abilities:false}); step();
+  tap("b"); step(50); assert.ok(cave.jet && !cave.legForm);
+  rig.enter({...closed,abilities:false,jetpack:false}); step();
+  tap("j"); tap("b"); tap("p"); tap("2"); step();
+  assert.ok(!cave.jet && !cave.legForm && !cave.pet.drive && !w.secondaryOwned);
+  const changed=JSON.parse(input);
+  // A published update with the explicit current shell can choose its signature key.
+  changed.character.look.shell = cave.traits.shell;
+  changed.character.look.signatureKey="u";
+  assert.ok(await rig.revise(Buffer.from(JSON.stringify(changed)),1)); step(3);
+  assert.ok(!cave.jet && !cave.legForm);
+  rig.enter(visitor); step(3);
+  assert.ok(cave.jet && cave.legForm && w.primaryEquipped);
+  assert.equal(rig.signatureKey,"u");
+  tap("u"); tap("j"); step(90); assert.ok(!cave.jet && !cave.legForm);
+  tap("v"); step(); assert.ok(w.meleeTime>0);
+  step(45);
+  tap("g"); step(45); assert.ok(w.equipped);
+  const full=w.ammo;
+  tap("v"); step(45); assert.ok(w.ammo<full);
+  tap("r"); step(80); assert.equal(w.ammo,full);
+  tap("x"); step(50); assert.ok(w.aiming && doc.pointerLockElement===canvas);
+  const yaw=pilot.viewState().relYaw, facing=cave.root.rotation.y;
+  win.dispatchEvent(Object.assign(new Event("mousemove"),{movementX:110,movementY:10}));
+  step(12); assert.ok(yaw!==pilot.viewState().relYaw || facing!==cave.root.rotation.y);
+  const side=pilot.viewState().side;
+  for (const type of ["keydown","keyup"]) win.dispatchEvent(new win.KeyboardEvent(type,{key:"Shift",code:"ShiftRight",location:2}));
+  step(30);
+  assert.equal(pilot.viewState().side,-side,"right Shift swaps shoulder");
+  const wide=rig.camera.fov;
+  pointer(canvas,"down",635,333,1,2,"mouse"); step(40);
+  assert.ok(rig.camera.fov<wide,"hold right mouse to aim");
+  pointer(canvas,"down",635,333,1,0,"mouse",3); step(15);
+  pointer(canvas,"up",635,333,1,0,"mouse",2);
+  pointer(canvas,"up",635,333,1,2,"mouse"); step(40);
+  assert.ok(w.ammo<full && !w.triggerHeld,"release trigger");
+  tap("f"); step(); assert.ok(w.bashTime>0);
+  step(60); tap("Tab"); step(); assert.ok(!doc.pointerLockElement);
+  tap("x"); step(40);
+  tap("v"); step(40);
+  near=true; key(win," ",true); step(1); key(win," ",false);
+  for (let i=0;i<360 && (w.reloading || w.reloadHandoff);i++) step();
+  assert.equal(w.spareAmmo[0],full,"pile refills spare after loaded magazine");
+  assert.ok(rounds>0 && w.ammo===full,"Space reloads by the pile");
+  near=false; tap("1"); step(30); assert.ok(w.primaryEquipped);
+  tap("2"); step(30); assert.ok(w.equipped);
+  const at=position.z;
+  pad.axes[1]=-1; step(12); pad.axes[1]=0; step(5);
+  assert.notEqual(position.z,at,"gamepad stick");
+  press(0); assert.ok(cave.hop>0); step(80);
+  press(12); assert.ok(cave.jet); press(12); assert.ok(!cave.jet);
+  press(14); step(30); assert.ok(w.primaryEquipped);
+  press(15); step(30); assert.ok(w.equipped);
+  press(7,10); step(30); assert.ok(w.ammo<full);
+  press(3); step(30); assert.ok(w.primaryEquipped);
+  press(8); step(20); assert.ok(w.aiming);
+  const heading=cave.root.rotation.y;
+  pad.axes[2]=.7; step(15); pad.axes[2]=0; step(10);
+  assert.notEqual(cave.root.rotation.y,heading,"right stick aims");
+  press(3); step(35); assert.ok(w.equipped);
+  press(1); assert.ok(w.bashTime>0); step(45);
+  press(2); step(80); assert.equal(w.ammo,full);
+  const fov=rig.camera.fov;
+  pad.buttons[6].value=1; step(35);
+  assert.ok(rig.camera.fov<fov,"left trigger aims");
+  pad.buttons[6].value=0; step(30);
+  press(8); step(20); assert.ok(!w.aiming);
+  rig.pause(true); tap("j"); tap("u"); press(12); rig.pause(false); step(50);
+  assert.ok(!cave.jet && !cave.legForm,"gate cannot equip or activate");
+  rig.dispose();
+}
+console.log("Touch, wheel, keyboard, captured aim, simulated gamepad, ammunition, jetpack and signature rules passed");
+
+// Regression: a change to a pre-profile bake invalidates the archived fit, even under the same handle.
+{
+  const old=JSON.parse(bundled);
+  const open=data=>createOogaSDK(THREE,host()).open(Buffer.from(JSON.stringify(data)),options());
+  const known=open(old);
+  assert.equal(known.signatureKey,"b");
+  known.dispose();
+  old.character.look.eyeGlow=0.3;
+  const edited=open(old);
+  assert.equal(edited.cave.traits.shell,undefined);
+  assert.equal(edited.signatureKey,null);
+  edited.dispose();
+}
+
+// Rule: a signature comes from the validated character, with effects rendered by the host.
+for (const power of [true,false]) {
+  const BL=window.BL, win=host();
+  const actor={handle:power ? "PowerGuest" : "MaskGuest",joined:1,lastCommit:1,
+    look:power ? {power:1.4,signatureKey:"k"} : {gasMask:true,signatureKey:"c"}};
+  BL.characters.add(actor);
+  const model=BL.models.caveman(BL.characters.traitsFor(actor.handle));
+  const bytes=Buffer.from(JSON.stringify(BL.characterBaked.bake(model.template,null,actor,{})));
+  const rig=createOogaSDK(THREE,win).open(bytes,options());
+  const step=n=>{ for (let i=0;i<n;i++) rig.step(dt); };
+  step(2);
+  assert.equal(rig.signatureKey,actor.look.signatureKey);
+  key(win,rig.signatureKey,true); key(win,rig.signatureKey,false);
+  step(power ? 48 : 240);
+  const active=()=>rig.pose.children.some(mesh=>mesh.isInstancedMesh && mesh.visible && mesh.count>1);
+  assert.ok(active(),actor.handle+" effect");
+  if (power) assert.ok(rig.cave.powered);
+  else assert.equal(rig.cave.signatureCount,1);
+  rig.enter({...visitor,abilities:false}); step(2);
+  assert.ok(!rig.cave.powered && !active());
+  rig.enter(visitor); step(135);
+  if (power) assert.ok(rig.cave.powered && rig.cave.parts.head.scale.x>1);
+  rig.dispose();
+}
+console.log("Power and mask signatures and their effect batches passed");

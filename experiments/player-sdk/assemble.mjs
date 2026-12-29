@@ -1,12 +1,16 @@
 // Build the client from the fork's own engine in its native script order, with no director,
 // network, auth, account, world feed, saves or other players. The host supplies the terrain.
 import { readFileSync } from "node:fs";
+import { writeCharacters } from "../../scripts/characters.mjs";
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 export const modules = [
-  "math", "scene", "lifehash", "icon-renderer", "models", "character-fits", "hero-body", "body-frame-v2", "sign-glyphs", "hub-models",
-  "contributor-identities", "characters", "character-baked", "character-loads", "character-wardrobe", "character-live", "weapon-targets", "interact",
-  "gamepad", "controls", "cursor", "pet-control", "pilot", "zone-map", "reptile-gait", "python-pet", "apple-legs", "bitcoin-smoke", "character-power", "crew"
+  "math", "scene", "lifehash", "icon-renderer", "models", "reptile-pets", "character-fits", "hero-body", "body-frame-v2", "sign-glyphs", "hub-models",
+  "contributor-identities", "characters", "character-baked", "character-loads",
+  "equipment-hats", "equipment-hats.gen", "character-equipment", "equipment-hat-data.gen",
+  "equipment-wardrobe", "equipment-wardrobe.gen", "character-wardrobe", "equipment-wardrobe-data.gen",
+  "character-movements", "character-live", "weapon-targets", "interact",
+  "gamepad", "controls", "cursor", "pet-presence", "pet-control", "pilot", "zone-map", "reptile-gait", "python-pet", "apple-legs", "bitcoin-smoke", "character-aura", "character-power", "crew"
 ];
 export const source = name => read("../../src/js/" + name + ".js");
 // Reuse the HUD's actual equipment widgets and input handling without mounting the island panels.
@@ -45,7 +49,39 @@ function equipmentSource() {
     section(hud,"    const weaponPointerEvent = ","    // The face opens")
   ].join("\n"));
 }
-export function assemble() {
+// Keep the reviewed builders separate from the single visitor's registry. A matching
+// source lets OBL refit clothing. Imported JSON can never supply a builder.
+function builders(guest) {
+  writeCharacters();
+  const cast = source("characters.gen").split("// ---- characters-baked/")[0];
+  return [
+    "const builders = (window => {", source("characters"), cast,
+    guest ? "window.BL.characters.add("+JSON.stringify(guest)+");" : "",
+    "return window.BL.characters; })({BL:{...BL}});"
+  ].join("\n");
+}
+// The world has no 2D overlay. Mount just the native particle pool and its simulation.
+function particles() {
+  const fx = source("fx");
+  return [
+    "function particles(root,camera) {",
+    "  const {createNode,addChild,removeChild}=BL.scene, models=BL.models, particleReserve=0;",
+    section(fx,"  const POOL_KEEP = ","  const SCREEN = "),
+    section(fx,"    const particles = [];","    const puff = "),
+    section(fx,"    const trimPool = ","    // A parked scene"),
+    "return {camera,spawnParticle,burst,update:stepParticles,clearParticles,confetti:CONFETTI}; }"
+  ].join("\n");
+}
+// Reuse the publication limits and name checks for a local Studio book.
+function outfits() {
+  const source = read("../../worker/src/repository-outfits.js");
+  return [
+    "const parseOutfits = (equipmentCommand => {",
+    source.slice(source.indexOf("export const OUTFITS_PATH")).replaceAll("export const ","const "),
+    "return parseOutfits; })(({revision,...look})=>checkEquipment(look));"
+  ].join("\n");
+}
+export function assemble(guest) {
   // These are the hub's own literal camera settings. Fail on a changed declaration.
   const hub = source("scene-hub");
   const settings = ["FOLLOW", "CLOSE_VIEW", "PITCH_MIN"].map(name => {
@@ -55,6 +91,9 @@ export function assemble() {
   });
   return [
     "function createOogaSDK(THREE, host) {", '"use strict"; host ||= globalThis;',
-    read("host.js"), ...modules.map(source), ...settings, equipmentSource(), read("player.js"), read("three.js"), "return sdk;","}"
+    read("host.js"), ...modules.map(name => source(name).replaceAll("globalThis.BL","window.BL")),
+    builders(guest), particles(), ...settings, equipmentSource(),
+    section(source("character-live"),"  const revision = (own, data, digest) => {","  // The registry back"),
+    read("appearance.js"), outfits(), read("player.js"), read("three.js"), "return sdk;","}"
   ].join("\n");
 }

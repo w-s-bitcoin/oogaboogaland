@@ -1,5 +1,7 @@
 // Local only. Make one portable page with a pinned copy of Three, two data files and no runtime requests.
 import { assemble, equipmentMarkup, aimMarkup, aimStyles } from "../player-sdk/assemble.mjs";
+import { MANIFEST_BYTES, parseManifest } from "../../worker/src/ooga-manifest.js";
+import { OUTFITS_PATH, OUTFITS_BYTES, parseOutfits } from "../../worker/src/repository-outfits.js";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -11,13 +13,14 @@ const out = resolve(root, "untracked/tidemark");
 mkdirSync(out, { recursive: true });
 // A lightweight rebuild must never remove L from a previously installed two-land preview.
 const coast = process.argv.includes("--coast") || existsSync(resolve(out,"play/breakwater.html"));
-const path = process.argv.slice(2).find(p => p !== "--coast") || resolve(root, "src/characters-baked/w-s-bitcoin.json");
+const path = process.argv.slice(2).find(p => !p.startsWith("--")) || resolve(root, "src/characters-baked/w-s-bitcoin.json");
 const hash = (data, algorithm = "sha256", encoding = "base64") => createHash(algorithm).update(data).digest(encoding);
 const read = file => readFileSync(resolve(here, file), "utf8");
 
 globalThis.window = globalThis;
-for (const mod of ["math", "scene", "models", "hero-body", "contributor-identities", "characters", "character-baked"]) await import("../../src/js/" + mod + ".js");
-const guest = {handle: "Tidewalker", joined: 1, lastCommit: 1, look: { build: "slim", hair: "#20375c", skin: "#dc8e5e", fur: "#119591", height: 1.15 }};
+for (const mod of ["math", "scene", "models", "hero-body", "contributor-identities", "characters", "character-baked", "character-movements"]) await import("../../src/js/" + mod + ".js");
+const guest = {handle: "Tidewalker", joined: 1, lastCommit: 1, look: { pixieDust: true, build: "slim", hair: "#20375c", skin: "#dc8e5e", fur: "#119591", height: 1.15 }};
+guest.source = hash(JSON.stringify(guest),"sha256","hex");
 BL.characters.add(guest);
 const rig = BL.models.caveman(BL.characters.traitsFor(guest.handle));
 const data = BL.characterBaked.bake(rig.template, null, guest, {});
@@ -29,6 +32,29 @@ for (const character of [data, JSON.parse(player)]) {
   const reason = baked.validate(character);
   if (reason) throw new Error(reason);
 }
+
+// Use only the public, manifest-selected files for this visitor. No account state or repository code.
+const profile = process.argv.slice(2).find(p=>p.startsWith("--profile="))?.slice(10);
+const looks = {};
+if (profile) {
+  const file = (path,limit) => {
+    const target = resolve(profile,path);
+    if (statSync(target).size > limit) throw new Error(path+" exceeds its size limit");
+    return readFileSync(target,"utf8");
+  };
+  const manifest = parseManifest(file("ooga.json",MANIFEST_BYTES)), handle = JSON.parse(player).character.handle;
+  if (!manifest.characters.includes(handle)) throw new Error("Profile does not list "+handle);
+  if (manifest.wardrobe) looks.outfits = parseOutfits(file(OUTFITS_PATH,OUTFITS_BYTES));
+  if (manifest.pets) {
+    looks.pets = JSON.parse(file("pets/pets.json",512));
+    BL.equipmentWardrobe.repositoryPet(looks.pets);
+  }
+  if (manifest.movements) {
+    looks.movements = JSON.parse(file("movements/"+handle+".json",2048));
+    if (!BL.characterMovements.valid(looks.movements)) throw new Error("Invalid personal movements");
+  }
+}
+writeFileSync(resolve(out,"guest.json"),JSON.stringify(data));
 
 // Extract selected files from the verified archive. No npm install or third-party lifecycle scripts.
 const version = "0.180.0", archive = resolve(out, "three-" + version + ".tgz");
@@ -44,9 +70,9 @@ writeFileSync(resolve(out, "three.cjs"), member("build/three.cjs"));
 const three = "/* " + member("LICENSE") + " */\nconst THREE = (() => { const exports = {};\n" +
   member("build/three.cjs") + "\nreturn exports; })();";
 // The same isolated adapter can be used by a different Three.js host.
-const sdk = assemble();
+const sdk = assemble(guest);
 writeFileSync(resolve(out, "ooga-three-1.mjs"), sdk + "\nexport { createOogaSDK };\n");
-const contents = [three, sdk, read("ooga-three.js"), read("island.js"), read("game.js")];
+const contents = [three, sdk, read("ooga-three.js"), read("island.js"), read("looks.js"), read("game.js")];
 const assets = [];
 if (coast) {
   // The experimental high-detail edition is opt-in. Nothing is fetched while playing.
@@ -77,6 +103,7 @@ const html = read("index.html")
   .replace("<!-- COAST -->", () => assets.join("\n"))
   .replace("STYLE_HASH", hash(style)).replace("SCRIPT_HASH", hash(script))
   .replace("PLAYER_DATA", player.toString("base64"))
+  .replace("LOOKS_DATA", Buffer.from(JSON.stringify(looks)).toString("base64"))
   .replace("GUEST_DATA", Buffer.from(JSON.stringify(data)).toString("base64"))
   .replace("/* STYLE */", () => style).replace("/* SCRIPT */", () => script);
 mkdirSync(resolve(out, "play"), { recursive: true });

@@ -1,6 +1,6 @@
 # OBL player SDK experiment
 
-This unofficial, offline prototype runs one Ooga in two Three.js scenes. It takes the pilot, controls, crew, pet movement, camera, character validator and body renewal code from this checkout. It does not change OBL's production page, register a land or connect to a room.
+This unofficial, offline prototype runs one Ooga in two Three.js scenes. It takes the pilot, controls, crew, pet movement, camera, character validator, body renewal, wardrobe, hat fitting, personal motions and auras from this checkout. It does not change OBL's production page, register a land or connect to a room.
 
 ## Try both lands
 
@@ -22,7 +22,21 @@ python3 -m http.server 8159 --bind 127.0.0.1 --directory untracked/tidemark/play
 - **Import Ooga** starts a new visitor. **Update look** installs a newer local character file for the current visitor. During play press U or drop one JSON file onto the canvas. When U is the signature key it always plays the signature. Use the drop or **Update look** for that visitor. The new body must have the same handle and owner. These files stay on the device. They confer no identity or account rights.
 - Pass a path to a baked character as an additional build argument to change the embedded visitor. The default is the repository's w-s-bitcoin bake. The contract check uses this python fixture or accepts another revision of it as its first argument. The scene meter uses the backtick key.
 
-The first build downloads the pinned Three.js archive and checks its SHA-512. The coast adds the Poly Haven assets listed in [the manifest](../tidemark/coast-assets.json), checked against their SHA-256 values. The two-land HTML is about 109 MiB per entry point. A fresh build without `--coast` makes a smaller Tidemark-only preview. Once Breakwater exists in the output directory, subsequent builds keep both entry points playable. Generated files and the cache stay under `untracked/tidemark`.
+The first build downloads the pinned Three.js archive and checks its SHA-512. The coast adds the Poly Haven assets listed in [the manifest](../tidemark/coast-assets.json), checked against their SHA-256 values. The two-land HTML is about 113 MiB per entry point. A fresh build without `--coast` makes a smaller Tidemark-only preview. Once Breakwater exists in the output directory, subsequent builds keep both entry points playable. Generated files and the cache stay under `untracked/tidemark`.
+
+## Try a published look
+
+Click your name, then **Appearance**. Select a saved outfit, change the hat and its size, choose a pet, or try a movement clip. **Original** restores the character’s own hat or companion. **No hat** and **No pet** explicitly remove them. **Sway (demo)** is an optional format 2 example. Tidewalker demonstrates a Studio shirt and pixie dust. Use **L** to switch lands with the same appearance. A land’s Pets switch never overwrites the visitor’s choice. The gate frames large pets separately for the portrait. In the world, the engine uses the selected size.
+
+To include a local [standard 2 character repository](../../docs/character-repos.md) in the offline preview, run
+
+```sh
+node experiments/tidemark/build.mjs /path/to/character.json --coast --profile=/path/to/ooga-characters
+```
+
+The profile must list the embedded character in `ooga.json`. The builder reads only the declared movements for that handle, pet collection and outfit book. The generated HTML contains these files' choices. Keep personal previews local. A saved preset alone does not say which hat is equipped.
+
+Use **Load JSON**, **Update look**, U or a drop to try a local change. The gate accepts a character, `movements/<handle>.json`, `pets/pets.json`, `wardrobe/outfits.json` or the public equipment fields `{selection,size,wardrobe}`. Loading a book adds choices without equipping one. Only the current visit changes. Reloading restores the embedded profile. No account is read or written.
 
 ## Host a player locally
 
@@ -63,6 +77,22 @@ Keep the terrain callbacks pointed at the active world. Call `resize(width, heig
 
 The rules are independent. Jetpacks and abilities are allowed unless explicitly disabled. For a hosted implementation the room must check equipment ownership, permissions, movement and ability effects. A signature is a built-in OBL action selected from validated traits. New behaviors need trusted SDK support. No visiting character can define a weapon, grant permission or install code through its JSON. The host and SDK share a JavaScript environment in this demo. A modified client can ignore local rules.
 
+## Carry appearance between scenes
+
+Pass `appearance` to `open`. The optional fields are independent.
+
+| Field | Source and behavior |
+| --- | --- |
+| `movements` | Validated format 1 or 2 idle, walk and run clips. The native crew owns eligibility and blending. `withDrawPoses` applies the joints only for drawing. |
+| `pets` | An OBL pet collection. Its active entry takes precedence over account equipment. A null collection returns the choice to equipment. A collection with `active: null` explicitly removes the pet. |
+| `away` | The selected pet is elsewhere. The host can set this from a positive pet trip. |
+| `equipment` | Public `{selection,size,wardrobe}` with the hat's pinned item and version, and worn equipment. The published body's clothing remains part of its bake. |
+| `outfit` | Optional Studio clothing slots for previewing a preset against a matching builder. OBL's fitting rules leave unsupported parts as authored. |
+
+For a fresh SDK instance, mount the same validated body with `appearance: player.appearance`. The snapshot contains the active choices, omitting the outfit library and inactive pet sizes. Direct crossings keep the same player and camera. Use `player.updateAppearance(patch, sequence)` to update only the supplied fields. Use `await player.revise(bytes, sequence, expectedDigest, patch)` to replace the body and change selections together. Both paths share an increasing sequence, including updates with an unchanged body digest. Accepted changes reach the rig on the next step. `player.state.fitted` reports whether the requested pieces fit.
+
+Only the checkout's matching builders can refit clothing or supply reviewed rig actions. Visitor JSON never installs code. The native aura and particle systems drive dust, flames, gills, sigils and veils. Three.js projects the final matrices, emission, gloss and opacity into each land's lights. Its shading and post-processing differ from OBL’s renderer.
+
 ## Live updates in a hosted room
 
 The local entry point is `await player.revise(bytes, sequence, expectedDigest)`. Local file selection supplies a sequence and computes the canonical digest. A room integration must supply the expected digest from the trusted publication service. The adapter rejects mismatched owners, handles, digests, invalid bakes and stale deliveries. OBL's `characterLive.hosted` stages the replacement and the crew applies it on its next update. The player keeps moving. A changed set of parts can rebuild the body on the same root. Pending work expires when the visitor leaves.
@@ -74,7 +104,7 @@ For a hosted land such as The Bitcoin Block, the next step would be to reuse [OB
 3. Apply the destination's permissions to every revision. A new pet can appear immediately where allowed. Elsewhere keep the latest choice for the next compatible visit. Retain the local mallet until departure.
 4. Enforce equipment, damage, inventory writes and ability limits in the room service. Scope land items to that room. Keep OBL credentials, private wardrobe data and global inventory authority out of builder code. Charge hosting usage to the builder, including the room traffic, with no player entry fee.
 
-The prototype exercises local body revisions only. Automatic publication delivery, separate movement and outfit feeds, remote players, server enforcement, voice and billing are future work.
+The prototype exercises local body and appearance revisions. Automatic publication delivery, authenticated equipment, remote players, server enforcement, voice and billing are future work.
 
 ## Asset credits
 

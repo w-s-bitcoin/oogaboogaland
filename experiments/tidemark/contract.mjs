@@ -34,11 +34,12 @@ function key(target,k,down) {
 }
 async function reference() {
   const win = host(), BL = win.BL = {};
-  Object.assign(globalThis,{window:win,document:win.document,location:{search:"?debug=1"}});
+  Object.assign(globalThis,{BL,window:win,document:win.document,location:{search:"?debug=1"}});
   const name = JSON.parse(input).character.handle;
   const roster = [{name}];
+  BL.net = {subscribe:noop};
   BL.contributors = {roster,activeRoster:roster,traitsFor:n=>BL.characters.traitsFor(n),ageLabel:()=>"",stateFor:()=>"working"};
-  for (const name of modules) await import("../../src/js/"+name+".js");
+  for (const name of modules) await import("../../src/js/"+name+".js?native");
   const data = JSON.parse(input);
   BL.characters.add(BL.characterBaked.entry(data,await BL.characterBaked.sha256(JSON.stringify(data))));
   const canvas = element(), root = BL.scene.createNode(), camera = BL.scene.createCamera({fov:48,near:0.5,far:900});
@@ -75,6 +76,11 @@ async function reference() {
 
 const native = await reference(), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(48,16/9);
 const dt = 1/60;
+const clip = sign => [0,1,0,-1].map(x=>[6*x,7,-6*x,4,4*x,3,2,2,sign*8,1,4,7,5,-4,5,3]);
+const movements = {format:2,idleSeconds:4,idle:clip(1),walk:clip(-1),run:clip(1)};
+const pets = (active,size=100) => ({format:1,active,sizes:active ? {[active]:size} : {}});
+const straw = sdk => ({item:"bitcoin-bill-straw",version:sdk.hats.find(h=>h.id==="bitcoin-bill-straw").current});
+const visibleAt = (rig,world) => rig.pose.children.some(m=>m.visible && m.matrix.elements.every((n,i)=>n===world[i]));
 let samples = 0;
 {
   const win = host(), sdk = createOogaSDK(THREE,win);
@@ -138,6 +144,31 @@ let samples = 0;
   assert.equal(rig.pilot.view,"orbit");
   for (const p of [native.pilot,rig.pilot]) p.hooks.onZoom(1.15);
   frames(20);
+  // Contract: compare the *drawn* head with OBL, including personal poses. The
+  // unposed root and head above still have to agree outside the renderer.
+  const BL = native.win.BL;
+  BL.characterLive.movements = () => movements;
+  const hat = straw(sdk);
+  assert.ok(BL.characterEquipment.apply(native.cave,hat,113));
+  assert.ok(rig.updateAppearance({movements,equipment:{selection:hat,size:113}},1));
+  const compareDraw = BL.scene.withDrawPoses(root=>{
+    BL.scene.updateWorld(root);
+    assert.ok(root.drawPose?.active);
+    const head = native.cave.parts.head;
+    assert.notDeepEqual(head.world,rig.cave.parts.head.world);
+    assert.ok(visibleAt(rig,head.world),"personal head pose rendered");
+    assert.ok(head.children.some(n=>n.visible && visibleAt(rig,n.world)),"head attachment rendered");
+  });
+  for (const mode of ["idle","walk","run"]) {
+    if (mode!=="idle") send(mode==="walk" ? "w" : "Shift",true);
+    frames(24);
+    compareDraw(native.cave.root);
+    assert.ok(!native.cave.personalPose.active && !rig.cave.personalPose.active);
+  }
+  assert.deepEqual(rig.hat,hat);
+  assert.equal(rig.hatSize,113);
+  send("Shift",false); send("w",false);
+  BL.characterLive.movements = () => undefined;
   rig.dispose();
   native.dispose();
   assert.equal(scene.children.length,0);
@@ -470,3 +501,144 @@ for (const power of [true,false]) {
   rig.dispose();
 }
 console.log("Power and mask signatures and their effect batches passed");
+
+
+// Rule: pet and equipment updates are independent of body changes, even when a
+// land temporarily declines companions. The original animal keeps its own rig.
+{
+  const win=host(), sdk=createOogaSDK(THREE,win);
+  const equipment = {selection:straw(sdk),size:110,wardrobe:null};
+  const collection=pets("crocodile",125);
+  collection.sizes.original=130;
+  const rig=sdk.open(input,{...options(),appearance:{equipment,pets:collection}});
+  const step=()=>{ for(let i=0;i<8;i++) rig.step(dt); };
+  step();
+  assert.equal(rig.companion,"crocodile");
+  assert.ok(rig.state.fitted && rig.cave.pet.node.visible && !rig.cave.pet.python);
+  assert.deepEqual(rig.appearance.pets,pets("crocodile",125));
+  const scale=rig.cave.pet.node.scale.x;
+  key(win,"w",true);
+  assert.ok(rig.updateAppearance({pets:pets("crocodile")},1));
+  step();
+  assert.ok(Math.abs(rig.cave.pet.node.scale.x*1.25-scale)<1e-6);
+  rig.enter(closed);
+  assert.ok(rig.updateAppearance({pets:pets("bearded-dragon",90)},2));
+  step();
+  assert.equal(rig.companion,"none");
+  assert.ok(!rig.cave.pet.node.visible);
+  rig.enter(visitor); step();
+  assert.ok(rig.cave.pet.node.visible && rig.state.speed>0);
+  assert.equal(rig.companion,"bearded-dragon");
+  assert.equal(rig.updateAppearance({equipment:{selection:{item:"fake",version:null}}},3),false);
+  assert.equal(rig.updateAppearance({pets:pets("crocodile",900)},3),false);
+  assert.equal(rig.updateAppearance({movements:{format:2}},3),false);
+  assert.equal(rig.updateAppearance({pets:null},1),false);
+  assert.equal(rig.companion,"bearded-dragon");
+  assert.ok(rig.updateAppearance({pets:pets(null)},3));
+  step();
+  assert.equal(rig.cave.pet,null);
+  assert.ok(await rig.revise(input,4,undefined,{pets:pets("original"),movements}));
+  step();
+  assert.equal(rig.companion,"python-ground-v1");
+  assert.deepEqual(rig.hat,equipment.selection);
+  assert.ok(rig.cave.personalPose);
+  const changed=JSON.parse(input);
+  changed.character.look.eyeGlow=0.3;
+  assert.ok(await rig.revise(Buffer.from(JSON.stringify(changed)),5,undefined,{pets:pets("crocodile")}));
+  step();
+  assert.equal(rig.companion,"crocodile");
+  assert.deepEqual(rig.hat,equipment.selection);
+  assert.ok(rig.updateAppearance({away:true,equipment:{selection:{item:"none",version:null}}},6));
+  step();
+  assert.equal(rig.companion,"none");
+  assert.equal(rig.hat.item,"none");
+  key(win,"w",false);
+  let sequence=6;
+  for (const row of sdk.hats) for (const version of row.versions) {
+    const selection={item:row.id,version};
+    assert.ok(rig.updateAppearance({equipment:{selection,size:80}},++sequence));
+    step();
+    assert.ok(rig.state.fitted,row.label);
+    assert.deepEqual(rig.hat,selection);
+    assert.equal(rig.hatSize,window.BL.equipmentHats.minimumSize(rig.handle,row.id,version));
+  }
+  console.log((sequence-6)+" pinned hat fits matched the island catalog");
+  rig.dispose();
+}
+
+// Contract: Studio refitting and native aura particles on a reproducible stock body.
+{
+  const sdk=createOogaSDK(THREE,host());
+  const guest=readFileSync(new URL("../../untracked/tidemark/guest.json",import.meta.url));
+  const rig=sdk.open(guest,options());
+  rig.step(dt);
+  const torso=rig.cave.parts.torso.geometry;
+  const shirt=sdk.items("shirt")[1], outfit={shirt:{item:shirt.id,version:shirt.version}};
+  const equipment={selection:straw(sdk),size:105,wardrobe:outfit};
+  const book=sdk.parseOutfits(JSON.stringify({format:1,outfits:[{name:"Test",...equipment}]}));
+  assert.deepEqual(book[0].wardrobe,outfit);
+  assert.ok(rig.updateAppearance({equipment,outfit},1));
+  for (let i=0;i<100;i++) rig.step(dt);
+  assert.ok(rig.state.fitted);
+  assert.notEqual(rig.cave.parts.torso.geometry,torso,"published shirt fitted");
+  assert.ok(rig.cave.aura && rig.pose.children.some(m=>m.visible && m.geometry.getAttribute("finish").array[0]>0.8),"dust");
+  const saved=rig.appearance;
+  assert.ok(rig.updateAppearance({equipment:{},outfit:null},2));
+  rig.step(dt);
+  assert.equal(rig.cave.parts.torso.geometry,torso);
+  assert.equal(rig.hat,null);
+  rig.dispose();
+}
+console.log("Personal clips, pinned hats, Studio outfits, auras and companion changes passed");
+
+// Contract: named effect nodes use the native aura timing, including the
+// translucent curtains and the fold as the player leaves the ground.
+{
+  const BL=window.BL, win=host(), actor={handle:"AuraGuest",joined:1,lastCommit:1,look:{}};
+  BL.characters.add(actor);
+  const {template}=BL.models.caveman(BL.characters.traitsFor(actor.handle));
+  const add = parent=>{
+    const n=BL.scene.createNode({geometry:template.parts.club.geometry});
+    BL.scene.addChild(parent,n);
+    return n;
+  };
+  const parts=template.parts;
+  parts.torch=[add(parts.club)];
+  parts.gills=[add(parts.head),add(parts.head)];
+  parts.sigil=add(template.root);
+  parts.sigilVeil=[add(parts.sigil)];
+  const body=BL.characterBaked.bake(template,null,actor,{});
+  const rig=createOogaSDK(THREE,win).open(Buffer.from(JSON.stringify(body)),options());
+  const {torch,gills,sigil,sigilVeil}=rig.cave.parts;
+  for (let i=0;i<35;i++) rig.step(dt);
+  assert.ok(sigil.visible && sigil.rotation.y>0 && torch[0].scale.y!==1);
+  assert.ok(gills.some(g=>g.rotation.y || g.rotation.z));
+  assert.ok(rig.pose.children.some(m=>m.visible && m.material.transparent && m.material.opacity===sigilVeil[0].smokeOpacity));
+  assert.ok(rig.pose.children.some(m=>m.visible && m.material.userData.glow?.value===torch[0].glow));
+  key(win," ",true); rig.step(dt); key(win," ",false);
+  for (let i=0;i<22;i++) rig.step(dt);
+  assert.ok(!sigil.visible);
+  for (let i=0;i<80;i++) rig.step(dt);
+  assert.ok(sigil.visible);
+  rig.dispose();
+}
+console.log("Flames, gills, ground sigils, veil opacity and landing passed");
+
+// Rule: only the matching reviewed builder supplies the rig-specific actions.
+{
+  const BL=window.BL;
+  await import("../../src/js/characters.js?cast");
+  await import("../../src/js/characters.gen.js?cast");
+  const actor=BL.characters.get("2140data");
+  const model=BL.models.caveman(BL.characters.traitsFor(actor.handle));
+  const data=BL.characterBaked.bake(model.template,model.bareHead(),actor,{});
+  const rig=createOogaSDK(THREE,host()).open(Buffer.from(JSON.stringify(data)),options());
+  for (let i=0;i<10;i++) rig.step(dt);
+  assert.ok(rig.cave.traits.nunchaku && rig.cave.traits.footRockets);
+  rig.dispose();
+  data.made.source="0".repeat(64);
+  const unknown=createOogaSDK(THREE,host()).open(Buffer.from(JSON.stringify(data)),options());
+  assert.ok(!unknown.cave.traits.nunchaku && !unknown.cave.traits.footRockets);
+  unknown.dispose();
+}
+console.log("Reviewed rig actions survived a bake and stayed off an unmatched look");

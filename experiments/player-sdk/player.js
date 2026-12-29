@@ -8,13 +8,17 @@ function decode(bytes) {
   if (error) throw new Error(error);
   return data;
 }
-function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, equipment = false, jetpack = false, spare = false, reloadPolicy, rules = {pets:true,weapons:"visitor"}, hint = () => {}, onStrike = () => {} }) {
+function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, equipment = false, jetpack = false, spare = false, appearance = {}, reloadPolicy, rules = {pets:true,weapons:"visitor"}, hint = () => {}, onStrike = () => {} }) {
   const data = decode(bytes), name = data.character.handle;
   if (roster.length) throw new Error("Create a fresh player instance for a different visitor");
   // The registry applies an archived fit only to its exact pre-profile bake.
   // Compute the digest here, never take it from the visiting character.
   const digest = BL.lifehash.hash(JSON.stringify(data));
-  BL.characters.add(reader.entry(data,digest));
+  let look = appearanceOf(appearance,{equipment:checkEquipment({}),away:false}), lookDirty = true;
+  BL.characters.add(entryFor(data,digest));
+  // The offline host replaces the room's two side feeds. The crew still samples the native clips.
+  BL.characterLive.movements = baked => baked===BL.characters.get(name).baked ? look.movements : undefined;
+  BL.characterLive.pet = baked => baked===BL.characters.get(name).baked ? look.pet : undefined;
   roster.push({ name });
   const root = BL.scene.createNode(), camera = BL.scene.createCamera({fov:48,near:0.5,far:900});
   const up = {x:0,y:1,z:0};
@@ -24,14 +28,12 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
     return BL.math.mat4.rayFromView(out,view,this.size.width,this.size.height,c.fov,c.position,px,py,c.orthoMix,c.orthoHeight);
   }};
   const noop = () => {};
-  // Pet steering reads the local zone origin. These actions stay inside this visit.
-  BL.net = {state:{zone:"local"}, sendShot:noop, sendSwing:noop, unsaid:()=>false};
   let policy = null, lastSwing = 0, paused = false;
   function petShortcut(e) {
-    if (!paused && policy && !policy.pets && !BL.controls.uiKey(e) && BL.controls.matches(e,"pet")) {
+    if (!paused && policy && cave.petAway && !BL.controls.uiKey(e) && BL.controls.matches(e,"pet")) {
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (!e.repeat) hint("Pets are off in this land.");
+      if (!e.repeat) hint(policy.pets ? "Your pet is away." : "Pets are off in this land.");
     }
   }
   window.addEventListener("keydown",petShortcut,true);
@@ -63,7 +65,7 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
   Object.assign(hooks,pilot.hooks);
   const shared = { root, input, hud, game:{}, world:{level:0}, playerName:name, weaponsEnabled:true,
     viewYaw:0, groundAt, walkable, jetpackAllowed:()=>policy?.jetpack!==false, reloadPolicy:reloadPolicy || {near:()=>false, available:()=>false},
-    fx:{camera, say:noop, burst:noop, spawnParticle:noop, damageNumber:noop, zzzAt:noop} };
+    fx:{...particles(root,camera), say:noop, damageNumber:noop, zzzAt:noop} };
   const crew = shared.crew = BL.crew.create(shared);
   pilot.bind(shared);
   const cave = crew.cavemen.get(name);
@@ -99,10 +101,23 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
   let newest = 0;
   // Local stand-in for ordered notifications. Validate before touching any live object.
   // The real room would authenticate the publisher, revision and destination.
-  async function revise(bytes, sequence, expectedDigest) {
-    if (listeners.signal.aborted || !Number.isSafeInteger(sequence) || sequence <= newest) return false;
-    let next;
-    try { next = decode(bytes); } catch { return false; }
+  function canUpdate(sequence) {
+    return !listeners.signal.aborted && Number.isSafeInteger(sequence) && sequence>newest;
+  }
+  function updateAppearance(changes, sequence) {
+    if (!canUpdate(sequence)) return false;
+    try { look = appearanceOf(changes,look); } catch { return false; }
+    newest = sequence;
+    lookDirty = true;
+    return true;
+  }
+  async function revise(bytes, sequence, expectedDigest, changes = {}) {
+    if (!canUpdate(sequence)) return false;
+    let next, nextLook;
+    try {
+      next = decode(bytes);
+      nextLook = appearanceOf(changes,look);
+    } catch { return false; }
     const who = next.character;
     if (who.handle !== name || (who.github || who.handle).toLowerCase() !== owner) return false;
     newest = sequence;
@@ -111,9 +126,13 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
         expectedDigest !== undefined && digest !== expectedDigest) return false;
     // Stage the model exactly as a hosted OBL publication does. On a failed build
     // the engine restores the last good registry entry before notifying the crew.
-    if (BL.characters.get(name).digest === digest) return true;
-    BL.characterLive.hosted(reader.entry(next),next,digest);
-    return BL.characters.get(name).baked === next;
+    if (BL.characters.get(name).digest !== digest) {
+      BL.characterLive.hosted(entryFor(next,digest),next,digest);
+      if (BL.characters.get(name).baked !== next) return false;
+    }
+    look = nextLook;
+    lookDirty = true;
+    return true;
   }
 
   // A host supplies its own trusted item via the same primary slot as the Keep.
@@ -127,6 +146,9 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
       BL.characterPower.rest(cave);
     }
     cave.twirlUntil = -Infinity;
+  }
+  function petVisibility() {
+    BL.petPresence.apply(cave,null,null,!policy.pets || look.away);
   }
   function enter(rules = {pets:true,weapons:"visitor"}) {
     const allowed = rules.weapons === "visitor", tool = rules.weapons === "local" && rules.primary;
@@ -147,12 +169,8 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
         }
       }
     }
-    cave.petAway = rules.pets !== true;
-    if (cave.petAway && cave.pet) {
-      cave.pet.stopControl?.();
-      cave.pet.warm = cave.pet.node.visible = false;
-    }
-    policy = { pets: !cave.petAway, weapons: rules.weapons, primary: rules.primary, jetpack:flight, abilities };
+    policy = { pets: rules.pets===true, weapons: rules.weapons, primary: rules.primary, jetpack:flight, abilities };
+    petVisibility();
     shared.fx.smokeFree = !abilities;
     if (!flight && previous?.jetpack !== false) {
       parkedJet = !!cave.jet;
@@ -205,11 +223,21 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
   });
   let time=0, lastBody=data;
   const pose = new THREE.Group();
-  const display = drawPlayer(root,pose);
-  const state = { speed:0, time:0 };
+  const display = drawPlayer(root,pose,cave);
+  const state = { speed:0, time:0, fitted:true };
+  function fitAppearance() {
+    state.fitted = dressVisitor(cave,look);
+    petVisibility();
+    if (!policy.abilities) restAbilities();
+    display.clear();
+    lastBody = cave.traits.baked;
+    lookDirty = false;
+  }
+  fitAppearance();
   function step(dt, guide = null) {
     time += dt;
     BL.gamepad.poll();
+    if (lookDirty && cave.traits.baked===BL.characters.get(name).baked) fitAppearance();
     pilot.readInput(dt);
     if (guide && !pilot.controls.moving()) {
       const dx = guide.x - cave.root.position.x, dz = guide.z - cave.root.position.z;
@@ -218,14 +246,10 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
     }
     const x = cave.root.position.x, z = cave.root.position.z;
     crew.update(dt,time);
-    if (lastBody !== cave.traits.baked && !policy.abilities) restAbilities();
+    if (lastBody !== cave.traits.baked) fitAppearance();
+    shared.fx.update(dt);
     pilot.update(dt);
     BL.pilot.settle(camera);
-    BL.scene.updateWorld(root);
-    if (lastBody !== cave.traits.baked) {
-      display.clear();
-      lastBody = cave.traits.baked;
-    }
     display.sync();
     state.speed = dt ? Math.hypot(cave.root.position.x-x,cave.root.position.z-z)/dt : 0;
     state.time = time;
@@ -268,11 +292,17 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
     crew.dispose();
     input.dispose();
     listeners.abort();
+    shared.fx.clearParticles();
     display.dispose();
   }
   return { pose, camera, pilot, crew, cave, state, handle:name, get version() { return cave.traits.baked.body; },
-    get companion() { return !cave.pet || cave.petAway ? "none" : cave.pet.python ? "python-ground-v1" : "pet"; },
+    get companion() { return !cave.pet || cave.petAway ? "none" : cave.pet.python ? "python-ground-v1" : (look.pet || look.equipment.wardrobe?.pet)?.species || "pet"; },
     get signatureKey() { return BL.crew.signatureOf(cave) ? BL.crew.signatureKey(cave) : null; },
     get signatureLabel() { return policy.abilities ? BL.crew.SIGNATURES[BL.crew.signatureOf(cave)] : null; },
-    signature, revise, enter, attack, cancel, shortcut, pause, step, resize, applyCamera, dispose };
+    get appearance() { return currentAppearance(look); },
+    get hatSize() { return hat.size(cave); },
+    get hat() { return hat.selection(cave); },
+    get petChoice() { return structuredClone(look.pet || look.equipment.wardrobe?.pet); },
+    get movements() { return look.movements ? structuredClone(look.movements) : null; },
+    signature, revise, updateAppearance, enter, attack, cancel, shortcut, pause, step, resize, applyCamera, dispose };
 }

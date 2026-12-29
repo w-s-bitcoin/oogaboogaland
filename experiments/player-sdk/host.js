@@ -23,6 +23,8 @@ const document = host.document, location = { search: "?debug=1" };
 // Offline adapter. Publication reads, sign-in and storage are never inherited from the host.
 const fetch = () => { throw new Error("No live services in this local adapter"); };
 const localStorage = { getItem: () => null, setItem() {} };
+// Pet presence can read local rules but has no room notifications.
+BL.net = {state:{zone:"local"}, subscribe() {}, sendShot() {}, sendSwing() {}, unsaid:()=>false};
 const roster = [];
 BL.contributors = {
   roster, activeRoster: roster, traitsFor: name => BL.characters.traitsFor(name),

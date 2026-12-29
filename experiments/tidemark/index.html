@@ -56,6 +56,11 @@
     <div class="label">₿IFRÖST &nbsp; / &nbsp; LOCAL PREVIEW</div>
     <h2 id="gateTitle">Choose your Ooga</h2>
     <p id="summary"></p>
+    <div class="row" id="gateTabs">
+      <button id="choices" aria-pressed="true" aria-controls="setup">Ooga &amp; rules</button>
+      <button id="dress" aria-pressed="false" aria-controls="appearance">Appearance</button>
+    </div>
+    <div id="setup">
     <div class="row"><button id="original">My Ooga</button><button id="guest">Tidewalker</button></div>
     <div class="row"><button id="import">Import Ooga</button><button id="revise">Update look</button></div><input type="file" accept="application/json,.json" hidden id="file">
     <div id="rules">
@@ -64,11 +69,22 @@
       <label><input id="jetAllowed" type="checkbox" checked> Jetpack</label>
       <label><input id="abilities" type="checkbox" checked> Character abilities</label>
     </div>
+    </div>
+    <div id="appearance" hidden>
+      <label class="wide">Outfit<select id="outfit"></select></label>
+      <label>Hat<select id="hat"></select></label>
+      <label>Hat size (%)<input id="hatSize" type="number" min="80" max="120" step="1"></label>
+      <label>Pet<select id="companion"></select></label>
+      <label>Pet size (%)<input id="petSize" type="number" min="50" max="150" step="1"></label>
+      <label>Movement<select id="motion"></select></label>
+      <button id="addLook">Load JSON</button>
+    </div>
     <p role="status" id="note">Appearance only. Your file stays on this device.</p>
     <button id="enter"><strong id="entry">Enter Tidemark</strong> <span>→</span></button>
   </div>
 </section>
 <script type="application/octet-stream" id="playerData">PLAYER_DATA</script>
+<script type="application/octet-stream" id="looksData">LOOKS_DATA</script>
 <script type="application/octet-stream" id="guestData">GUEST_DATA</script>
 <!-- COAST -->
 <div id="loading" hidden>Preparing Breakwater…</div>

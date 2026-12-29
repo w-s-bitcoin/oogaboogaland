@@ -47,17 +47,52 @@
   let preview=false, walkToBell=false, revision=0, updating=false;
   const guide = {x:0,z:island.bellZ};
   const action = $("action"), originalLabel = "Press U in the land to update your look. Files stay local.";
+  const picker = lookPicker($,(patch,sequence=++revision)=>rig.updateAppearance(patch,sequence));
+  function reportLook() {
+    if (!rig.state.fitted) return "Some pieces don’t fit this Ooga. Its own design is preserved.";
+    if (!$("pets").checked) return "This land has pets turned off. Your selection is saved for the other land.";
+    return "Load a movement, pet, equipment or outfits JSON file. Changes stay in this visit.";
+  }
+  function tab(appearance) {
+    $("setup").hidden = appearance;
+    $("appearance").hidden = !appearance;
+    $("choices").setAttribute("aria-pressed",!appearance);
+    $("dress").setAttribute("aria-pressed",appearance);
+    if (appearance) picker.render(rig);
+    $("note").textContent = appearance ? reportLook() : rig.signatureKey==="u" ?
+      "Drop your updated look into the land. Files stay local." : originalLabel;
+    measurePanel();
+  }
+  $("dress").onclick = ()=>tab(true);
+  $("choices").onclick = ()=>tab(false);
+  $("appearance").onchange = e=>{
+    const field = e.target, valid = field.validity.valid && (field.value!=="" || field.tagName==="SELECT");
+    if (valid) picker.select(field.id);
+    rig.step(1/60);
+    landRules();
+    present();
+    tab(true);
+    if (!valid) $("note").textContent = "Choose a whole number in the allowed range.";
+  };
   const position = () => rig.cave.root.position;
   function hint(text) {
     $("hint").textContent = text;
     $("hint").hidden = false;
     hintUntil = time + 2;
   }
+  let portraitRoom = 1;
+  function measurePanel() {
+    portraitRoom = $("panel").getBoundingClientRect().top / innerHeight;
+    if (preview && innerWidth/innerHeight<=1.1)
+      camera.setViewOffset(innerWidth,innerHeight,0,innerHeight*(1-portraitRoom)/2,innerWidth,innerHeight);
+    else if (camera.view?.enabled) camera.clearViewOffset();
+  }
   function fit() {
     renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));
     renderer.setSize(innerWidth,innerHeight,false);
     camera.aspect = innerWidth/innerHeight;
-    if (preview) { camera.fov = camera.aspect<0.8 ? 57 : 46; camera.near = 0.045; }
+    if (preview) { measurePanel(); camera.fov = camera.aspect<=1.1 ? 57 : 46; camera.near = 0.045; }
+    else if (camera.view?.enabled) camera.clearViewOffset();
     camera.updateProjectionMatrix();
     rig?.resize(innerWidth,innerHeight);
   }
@@ -106,7 +141,8 @@
     showSignature();
     bananas.visible = rules.weapons==="visitor";
     land.add(bananas);
-    $("summary").textContent = rig.handle + " · " + rig.version + (rig.companion==="python-ground-v1" ? " · Slithering python" : "");
+    const pet = rig.companion==="python-ground-v1" ? "Slithering python" : sdk.pets[rig.companion];
+    $("summary").textContent = rig.handle + (pet ? " · "+pet : "") + (rig.movements ? " · Custom motion" : "");
   }
   function load(bytes) {
     const previousView=rig?.pilot.viewState();
@@ -115,6 +151,7 @@
     mallet = bellMallet(sdk);
     bananas ||= practicePile();
     rig = sdk.open(bytes,{
+      appearance:picker.init(sdk,bytes===original,bytes===guest),
       rules:rulesForLand(), equipment:true, jetpack:true, spare:true, reloadPolicy,
       canvas, jump:$("jump"), width:innerWidth, height:innerHeight, hint,
       spawn:{x:0,z:5.45}, groundAt:()=>0.067, walkable:(_x,_z,x,z)=>walkable(x,z),
@@ -155,6 +192,33 @@
     rungAt = -10;
     $("hint").hidden = true;
   }
+  // A follower can be several metres behind the player at the gate. Frame its
+  // portrait beside the visitor, without touching its position in the simulation.
+  function framePet() {
+    const pet = rig.cave.pet, pose = rig.pose;
+    if (!pet || rig.companion==="none" || pet.mount) return;
+    const bounds = new T.Box3(), part = new T.Box3(), center = new T.Vector3();
+    pose.updateMatrix();
+    gatePose.updateMatrix();
+    const stage = new T.Matrix4().multiplyMatrices(gatePose.matrix,pose.matrix);
+    const facing = new T.Matrix4().makeRotationY(-0.58-pet.node.rotation.y);
+    for (const mesh of pose.children) if (mesh.visible && mesh.userData.companion) {
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      mesh.matrix.premultiply(facing);
+      bounds.union(part.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrix));
+    }
+    if (bounds.isEmpty()) return;
+    bounds.getCenter(center);
+    const width = Math.max(bounds.max.x-bounds.min.x,bounds.max.z-bounds.min.z);
+    const scale = Math.min(1.15,1.5/width*(rig.petChoice?.size || 100)/100);
+    const place = stage.invert().multiply(new T.Matrix4().makeTranslation(1,0,0.45))
+      .multiply(new T.Matrix4().makeScale(scale,scale,scale))
+      .multiply(new T.Matrix4().makeTranslation(-center.x,-bounds.min.y,-center.z));
+    for (const mesh of pose.children) if (mesh.visible && mesh.userData.companion) {
+      mesh.matrix.premultiply(place);
+      mesh.matrixWorldNeedsUpdate = true;
+    }
+  }
   function present() {
     rig.pause(true);
     gatePose.add(rig.pose);
@@ -163,6 +227,7 @@
     gatePose.rotation.y = -rig.cave.root.rotation.y+0.18;
     gatePose.scale.setScalar(Math.min(1.55,1.85/rig.cave.headOffset));
     gatePose.position.x = rig.companion==="none" ? 0 : -0.32;
+    framePet();
     fit();
   }
   function leave(returning) {
@@ -170,7 +235,7 @@
     walkToBell = false;
     landRules();
     $("hint").hidden = true;
-    $("note").textContent = rig.signatureKey==="u" ? "Drop your updated look into the land. Files stay local." : originalLabel;
+    tab(false);
     $("gateTitle").textContent = returning ? "Back at the gate" : "Choose your Ooga";
     $("gate").hidden = false;
     $("island").hidden = true;
@@ -201,7 +266,7 @@
   $("original").onclick = () => load(original);
   $("guest").onclick = () => load(guest);
   $("import").onclick = () => { updating=false; $("file").click(); };
-  $("revise").onclick = () => { updating=true; $("file").click(); };
+  $("addLook").onclick = $("revise").onclick = () => { updating=true; $("file").click(); };
   $("file").onchange = e => {
     const file=e.target.files[0];
     e.target.value="";
@@ -219,14 +284,20 @@
     try { if (file.size<=sdk.maxBytes) bytes=await file.arrayBuffer(); } catch { bytes=null; }
     if (session!==rig || sequence!==revision) return;
     if (update) {
-      const applied=await rig.revise(bytes,sequence);
+      let message=null, applied=false;
+      try {
+        if (bytes && bytes.byteLength<=48*1024) message=picker.read(new TextDecoder("utf-8",{fatal:true}).decode(bytes),sequence);
+        applied=!!message || await rig.revise(bytes,sequence);
+      } catch { /* Keep the last accepted body and appearance. */ }
       if (session!==rig || sequence!==revision) return;
-      const message=applied ? "Updated "+rig.handle+" in place." : "Choose a valid update for "+rig.handle+". Your last look is still active.";
+      message ||= applied ? "Updated "+rig.handle+" in place." : "Choose a valid update for "+rig.handle+". Your last look is still active.";
       if (!preview) { hint(message); return; }
       if (applied) {
         rig.step(1/60);
         landRules();
         present();
+        picker.render(rig);
+        if (!rig.state.fitted) message=reportLook();
       }
       $("note").textContent=message;
     } else if (preview) {
@@ -331,12 +402,12 @@
     time+=dt;
     if (preview) {
       const mobile=camera.aspect<=1.1;
-      const size=mobile ? Math.min(0.85,camera.aspect*1.35) : Math.min(1,camera.aspect*0.54);
+      const size=mobile ? Math.min(0.85,camera.aspect*1.35,portraitRoom*1.2) : Math.min(1,camera.aspect*0.54);
       showcase.scale.setScalar(size);
-      showcase.position.set(mobile ? -size*0.16 : camera.aspect*0.93,mobile ? 2.1-size : 1-size,0);
+      showcase.position.set(mobile ? -size*0.16 : camera.aspect*0.93,1-size,0);
       camera.position.set(0,1.45,mobile ? 5.1 : 4.65);
       camera.up.set(0,1,0);
-      camera.lookAt(0,mobile ? 0.85 : 0.97,0);
+      camera.lookAt(0,0.97,0);
       renderer.toneMapping = T.NoToneMapping;
       renderer.render(gate,camera);
       return;

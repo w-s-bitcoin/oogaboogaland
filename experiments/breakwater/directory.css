@@ -31,6 +31,6 @@ body[data-active-scene="bifrost"] #local-travel:not(.visiting) #local-caption::a
 }
 
 @media (max-width:800px) {
-  /* Leave room for both test lands at the end of the shortcut's scroll. */
+  /* Leave room for the Breakwater description when opening the directory on a phone. */
   body[data-active-scene="bifrost"] #minimap-places { padding-bottom:clamp(28px,396px - 100vw,48px); }
 }

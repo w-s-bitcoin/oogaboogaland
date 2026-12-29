@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { modules } from "../player-sdk/assemble.mjs";
-import { createOogaSDK, watchOoga, oogaView, adoptOogaView } from "../../untracked/tidemark/ooga-three-1.mjs";
-import THREE from "../../untracked/tidemark/three.cjs";
+import { createOogaSDK, watchOoga, oogaView, adoptOogaView } from "../../untracked/breakwater/ooga-three-1.mjs";
+import THREE from "../../untracked/breakwater/three.cjs";
 
 const bundled = readFileSync(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url));
 const input = process.argv[2] ? readFileSync(process.argv[2]) : bundled;
@@ -569,7 +569,7 @@ console.log("Power and mask signatures and their effect batches passed");
 // Contract: Studio refitting and native aura particles on a reproducible stock body.
 {
   const sdk=createOogaSDK(THREE,host());
-  const guest=readFileSync(new URL("../../untracked/tidemark/guest.json",import.meta.url));
+  const guest=readFileSync(new URL("../../untracked/breakwater/guest.json",import.meta.url));
   const rig=sdk.open(guest,options());
   rig.step(dt);
   const torso=rig.cave.parts.torso.geometry;

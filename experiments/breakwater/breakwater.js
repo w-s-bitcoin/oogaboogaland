@@ -1,4 +1,4 @@
-// Optional high-detail host. The same Ooga adapter and controls run on a scanned coastline.
+// Breakwater. The Three.js host runs the OBL player on a scanned coastline.
 async function makeBreakwater(scene) {
   "use strict";
   const T = THREE, tau = 2*Math.PI, bellZ = -4.4;

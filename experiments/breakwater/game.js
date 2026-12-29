@@ -7,16 +7,11 @@
   const renderer = new T.WebGLRenderer({ canvas, context, antialias: true });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFSoftShadowMap;
-  const classic = new T.Scene(), island = makeIsland(classic), camera = new T.PerspectiveCamera(46,1,0.045,160);
-  let land = classic, world = island, coast, sea, elapsed = 0, frames = 0;
-  if (typeof makeBreakwater !== "undefined") {
-    $("loading").hidden = false;
-    coast = new T.Scene();
-    sea = await makeBreakwater(coast);
-    $("loading").hidden = true;
-    $("quality").hidden = false;
-    $("landKey").hidden = false;
-  }
+  const land = new T.Scene(), camera = new T.PerspectiveCamera(46,1,0.045,160);
+  $("loading").hidden = false;
+  const world = await makeBreakwater(land);
+  $("loading").hidden = true;
+  let elapsed = 0, frames = 0;
   const gate = new T.Scene(), showcase = new T.Group();
   gate.background = new T.Color(0x122b3d);
   gate.add(showcase, new T.HemisphereLight(0xfff7e8,0xffd0bc,1.75));
@@ -42,18 +37,15 @@
   let innerWidth=window.innerWidth, innerHeight=window.innerHeight;
   let channel, parked=false, receipt=0, nextFrame;
   const incoming = new URLSearchParams(location.hash.slice(1));
-  const preferences = new Map();
-  for (const destination of [island,sea]) if (destination) {
-    preferences.set(destination,{pets:true,weapons:"visitor",jetpack:true,abilities:true});
-  }
+  const rules = {pets:true,weapons:"visitor",jetpack:true,abilities:true};
   let rig, sdk, mallet, bananas, lastTime, audio, hintUntil=0, time=0, rungAt=-10, impact=1;
   let preview=false, walkToBell=false, revision=0, updating=false;
-  const guide = {x:0,z:island.bellZ};
+  const guide = {x:0,z:world.bellZ};
   const action = $("action"), originalLabel = "Press U in the land to update your look. Files stay local.";
   const picker = lookPicker($,(patch,sequence=++revision)=>rig.updateAppearance(patch,sequence));
   function reportLook() {
     if (!rig.state.fitted) return "Some pieces don’t fit this Ooga. Its own design is preserved.";
-    if (!$("pets").checked) return "This land has pets turned off. Your selection is saved for the other land.";
+    if (!$("pets").checked) return "Pets are off in Breakwater. Your selection will return when you enable pets.";
     return "Load a movement, pet, equipment or outfits JSON file. Changes stay in this visit.";
   }
   function tab(appearance) {
@@ -142,12 +134,10 @@
     }
   }
   function rulesForLand() {
-    const rules = preferences.get(world);
     return {...rules,primary:rules.weapons==="local" ? mallet : null};
   }
   function landRules() {
-    const rules = rulesForLand();
-    rig.enter(rules);
+    rig.enter(rulesForLand());
     $("pets").checked = rules.pets;
     $("weapon").value = rules.weapons;
     $("jetAllowed").checked = rules.jetpack;
@@ -184,29 +174,6 @@
     if (previousView) rig.pilot.adopt(previousView,false);
     else if (incoming.get("view")==="first-person") rig.pilot.enterClose();
     if (preview) present();
-  }
-  function switchLand() {
-    if (!sea) { hint("Breakwater needs the two-land build (--coast)."); return; }
-    if (preview) return;
-    const detailed = land===classic;
-    land = detailed ? coast : classic;
-    world = detailed ? sea : island;
-    const title = detailed ? "Breakwater" : "Tidemark";
-    $("title").textContent = title;
-    $("entry").textContent = "Enter " + title;
-    document.title = title + " · Independent land";
-    canvas.setAttribute("aria-label",title + ". Use WASD or arrow keys to move. Drag to look around.");
-    $("quality").title = "Visit " + (detailed ? "Tidemark" : "Breakwater") + " (L)";
-    if (rig) {
-      rig.cancel();
-      if (!walkable(position().x,position().z)) rig.crew.relocatePlayer({x:0,y:0.067,z:5.45},rig.cave.root.rotation.y);
-      land.add(rig.pose);
-      landRules();
-    }
-    walkToBell = false;
-    elapsed = frames = 0;
-    rungAt = -10;
-    $("hint").hidden = true;
   }
   // A follower can be several metres behind the player at the gate. Frame its
   // portrait beside the visitor, without touching its position in the simulation.
@@ -268,7 +235,6 @@
     fit();
     canvas.focus();
   }
-  $("quality").onclick = () => { switchLand(); canvas.focus(); };
   $("return").onclick = () => leave(true);
   $("avatar").onclick = () => leave(false);
   $("enter").onclick = start;
@@ -326,7 +292,6 @@
     }
   }
   $("jetAllowed").onchange = $("abilities").onchange = $("pets").onchange = $("weapon").onchange = () => {
-    const rules=preferences.get(world);
     rules.pets=$("pets").checked;
     rules.jetpack=$("jetAllowed").checked;
     rules.abilities=$("abilities").checked;
@@ -371,7 +336,7 @@
   function begin() {
     wakeAudio();
     if (!nearBell()) walkToBell = !walkToBell;
-    else if (preferences.get(world).weapons==="none") ringBell(0.6);
+    else if (rules.weapons==="none") ringBell(0.6);
     else {
       if (!rig.cave.weapon.primaryEquipped) rig.pilot.weaponMode(1);
       rig.attack(true);
@@ -390,18 +355,16 @@
   // Land and file controls remain available when the pilot routes keys to the pet.
   window.addEventListener("keydown",e=>{
     if (e.repeat || e.defaultPrevented || preview || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (e.code==="KeyL" || e.key.toLowerCase()==="l") switchLand();
-    else if (!linked && e.code==="KeyU" && rig.signatureKey!=="u") { updating=true; $("file").click(); }
+    if (!linked && e.code==="KeyU" && rig.signatureKey!=="u") { updating=true; $("file").click(); }
     else if (e.code==="Backquote") $("meter").hidden=!$("meter").hidden;
     else if (e.code==="KeyV") wakeAudio();
   },true);
-  const obstacles = [[0,world.bellZ,1.1],[-4.31,-0.91,0.84],[4.7,-3.8,0.8],[-3.9,-5.72,0.8],[4.52,0.7,0.64],[5.22,-0.65,0.65]];
+  const obstacles = [[0,world.bellZ,1.1]];
   for (const side of [-1,1]) {
-    obstacles.push([side*1.72,world.bellZ,0.75],[side*1.98,-2.45,0.63],[side*1.98,1.12,0.63]);
+    obstacles.push([side*1.62,world.bellZ,0.75],[side*1.98,-2.45,0.63],[side*1.98,1.12,0.63]);
   }
   function walkable(x,z) {
-    if (land === coast && !sea.onDeck(x,z)) return false;
-    if (!(Math.hypot(x,z+2)<5.67 || Math.abs(x)<1.68 && z>=2.8 && z<8.6)) return false;
+    if (!world.onDeck(x,z)) return false;
     for (let i=0;i<obstacles.length;i++) {
       const o = obstacles[i];
       if (Math.hypot(x-o[0],z-o[1])<o[2]) return false;
@@ -411,7 +374,7 @@
 
   function confirmLook() {
     channel.postMessage({op:"applied",sequence:receipt,fitted:rig.state.fitted,
-      first:rig.pilot.view==="first-person",coast:world===sea});
+      first:rig.pilot.view==="first-person"});
     receipt=0;
   }
   let lastBody, driving = false;
@@ -451,7 +414,7 @@
     if (walkToBell && !rig.state.speed) walkToBell=false;
     const weapon=rig.cave.weapon;
     const label=weapon.meleeHeld ? "Release to swing" : time-rungAt<2.6 ? "The bell is ringing!" :
-      nearBell() ? preferences.get(world).weapons==="none" ? "Ring the bell" : "Hold to ring" :
+      nearBell() ? rules.weapons==="none" ? "Ring the bell" : "Hold to ring" :
       walkToBell ? "Stop walking" : "Walk to the bell";
     if ($("goal").textContent!==label) { $("goal").textContent=label; action.setAttribute("aria-label",label); }
     const view=rig.pilot.view==="first-person" ? "3rd person" : "1st person";
@@ -459,7 +422,7 @@
     if (weapon.meleeHeld || $("bar").style.transform!=="scaleX(0)") $("bar").style.transform="scaleX("+(weapon.meleeHeld ? weapon.meleeCharge : 0)+")";
     if (time>hintUntil && !$("hint").hidden) $("hint").hidden=true;
     world.update(time,time-rungAt,impact);
-    renderer.toneMapping = land === coast ? T.ACESFilmicToneMapping : T.NoToneMapping;
+    renderer.toneMapping = T.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
     renderer.render(land,camera);
     if (!$("meter").hidden) {
@@ -491,7 +454,6 @@
     };
     function enterLand(entry) {
       resize(entry.width,entry.height);
-      if ((entry.land==="breakwater")!==(world===sea)) switchLand();
       parked=false;
       start();
       if (entry.held===1 || entry.held===2) rig.crew.selectWeapon(entry.held,rig.cave);
@@ -554,7 +516,6 @@
     window.addEventListener("pagehide",()=>{ cancelAnimationFrame(nextFrame); channel.close(); rig?.dispose(); },{once:true});
     return;
   }
-  if (sea && location.pathname.endsWith("/breakwater.html")) switchLand();
   load(original);
   fit();
   if (incoming.has("gate")) leave(false);

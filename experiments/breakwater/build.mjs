@@ -10,10 +10,8 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, "../..");
-const out = resolve(root, "untracked/tidemark");
+const out = resolve(root, "untracked/breakwater");
 mkdirSync(out, { recursive: true });
-// A lightweight rebuild must never remove L from a previously installed two-land preview.
-const coast = process.argv.includes("--coast") || existsSync(resolve(out,"play/breakwater.html"));
 const path = process.argv.slice(2).find(p => !p.startsWith("--")) || resolve(root, "src/characters-baked/w-s-bitcoin.json");
 const hash = (data, algorithm = "sha256", encoding = "base64") => createHash(algorithm).update(data).digest(encoding);
 const read = file => readFileSync(resolve(here, file), "utf8");
@@ -73,30 +71,27 @@ const three = "/* " + member("LICENSE") + " */\nconst THREE = (() => { const exp
 // The same isolated adapter can be used by a different Three.js host.
 const sdk = assemble(guest)+"\n"+read("../player-sdk/crossing.js");
 writeFileSync(resolve(out, "ooga-three-1.mjs"), sdk + "\nexport { createOogaSDK, watchOoga, oogaView, adoptOogaView };\n");
-const contents = [three, sdk, read("ooga-three.js"), read("island.js"), read("looks.js"), read("game.js")];
-const assets = [];
-if (coast) {
-  // The experimental high-detail edition is opt-in. Nothing is fetched while playing.
-  const directory = resolve(out, "assets");
-  mkdirSync(directory, { recursive: true });
-  for (const [file, asset] of Object.entries(JSON.parse(read("coast-assets.json")))) {
-    const dest = resolve(directory, file);
-    if (!existsSync(dest)) {
-      if (new URL(asset.url).origin !== "https://dl.polyhaven.org") throw new Error(asset.url);
-      execFileSync("curl", ["-fsS", "--retry", "2", "--max-time", "120", "-A",
-        "Tidemark-OBL-local-prototype/1.0 (https://github.com/w-s-bitcoin/oogaboogaland)", asset.url, "-o", dest]);
-    }
-    const bytes = readFileSync(dest);
-    if (hash(bytes, "sha256", "hex") !== asset.sha256) throw new Error("Asset checksum mismatch for " + file);
-    assets.push('<script type="application/octet-stream" id="' + file + '">' + bytes.toString("base64") + '</script>');
+// Bundle the verified coast assets so playing Breakwater needs no network.
+const assets = [], directory = resolve(out, "assets");
+mkdirSync(directory, { recursive: true });
+for (const [file, asset] of Object.entries(JSON.parse(read("coast-assets.json")))) {
+  const dest = resolve(directory, file);
+  if (!existsSync(dest)) {
+    if (new URL(asset.url).origin !== "https://dl.polyhaven.org") throw new Error(asset.url);
+    execFileSync("curl", ["-fsS", "--retry", "2", "--max-time", "120", "-A",
+      "Breakwater-OBL-local-prototype/1.0 (https://github.com/w-s-bitcoin/oogaboogaland)", asset.url, "-o", dest]);
   }
-  const loader = member("examples/jsm/loaders/HDRLoader.js")
-    .replace("import {", "const {").replace("} from 'three';", "} = THREE;").replace("export { HDRLoader };", "return HDRLoader;");
-  const water = member("examples/jsm/objects/Water.js")
-    .replace("import {", "const {").replace("} from 'three';", "} = THREE;").replace("export { Water };", "return Water;");
-  contents.splice(-1, 0, "const HDRLoader = (() => {" + loader + "})();",
-    "const Water = (() => {" + water + "})();", read("breakwater.js"));
+  const bytes = readFileSync(dest);
+  if (hash(bytes, "sha256", "hex") !== asset.sha256) throw new Error("Asset checksum mismatch for " + file);
+  assets.push('<script type="application/octet-stream" id="' + file + '">' + bytes.toString("base64") + '</script>');
 }
+const loader = member("examples/jsm/loaders/HDRLoader.js")
+  .replace("import {", "const {").replace("} from 'three';", "} = THREE;").replace("export { HDRLoader };", "return HDRLoader;");
+const water = member("examples/jsm/objects/Water.js")
+  .replace("import {", "const {").replace("} from 'three';", "} = THREE;").replace("export { Water };", "return Water;");
+const contents = [three, sdk, read("ooga-three.js"), read("looks.js"),
+  "const HDRLoader = (() => {" + loader + "})();", "const Water = (() => {" + water + "})();",
+  read("breakwater.js"), read("game.js")];
 const style = read("style.css")+"\n"+aimStyles(), script = contents.join("\n;\n").replace(/<\/script/gi, "<\\/script");
 const page = read("index.html")
   .replace("<!-- AIM -->", aimMarkup)
@@ -110,12 +105,12 @@ const html=page.replace("PLAYER_DATA",player.toString("base64"))
 mkdirSync(resolve(out, "play"), { recursive: true });
 const output = resolve(out, "play/index.html");
 writeFileSync(output, html);
-if (coast) writeFileSync(resolve(out,"play/breakwater.html"), html);
+// Keep existing direct links to the same standalone demo working.
+writeFileSync(resolve(out,"play/breakwater.html"), html);
 console.log("Player SHA-256", hash(player, "sha256", "hex"));
 console.log(output);
 
 if (process.argv.includes("--bifrost")) {
-  if (!coast) throw new Error("Include --coast for the two-land directory");
   // Connected visits start empty. The frame has no local wardrobe book or second visitor.
   // Size the embedded HUD against its visible host rectangle even if a sandbox
   // reports device pixels as its viewport. Standalone pages keep their media rules.

@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SCRIPT_HASH'; style-src 'sha256-STYLE_HASH'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>Tidemark · Independent land</title>
+<title>Breakwater · Independent land</title>
 <link rel="icon" href="data:,">
 <style>/* STYLE */</style>
 </head>
 <body>
-<canvas id="view" tabindex="0" aria-label="Tidemark. Use WASD or arrow keys to move. Drag to look around."></canvas>
-<div id="fatal" hidden>Open this file in a browser with WebGL 2 enabled to visit Tidemark.</div>
+<canvas id="view" tabindex="0" aria-label="Breakwater. Use WASD or arrow keys to move. Drag to look around."></canvas>
+<div id="fatal" hidden>Open this file in a browser with WebGL 2 enabled to visit Breakwater.</div>
 <main id="island">
   <header>
     <div id="place">
@@ -19,7 +19,7 @@
         <path d="M12 24a12 12 0 0 1 24 0Q30 27 24 24T12 24" fill="#ffd683"/>
         <path d="M10 29q7-4 14 0t14 0m-24 6q5-3 10 0t10 0" stroke="#97ecdc" stroke-width="2.4" fill="none" stroke-linecap="round"/>
       </svg>
-      <div><h1 id="title">Tidemark</h1><span>Unofficial land</span></div>
+      <div><h1 id="title">Breakwater</h1><span>Unofficial land</span></div>
     </div>
     <div class="equipment-hud" id="equipment">
       <!-- EQUIPMENT -->
@@ -35,7 +35,6 @@
   <div id="hint" role="status" hidden></div>
   <div id="meter" hidden></div>
   <div id="controls">
-    <button class="icon" id="quality" hidden aria-label="Switch land" title="Switch land (L)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg></button>
     <button id="perspective" title="Zoom between first person and orbit">1st person</button>
     <button class="icon" id="camera" title="Reset camera (0)" aria-label="Reset camera"><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg></button>
   </div>
@@ -46,7 +45,7 @@
       <span id="goal" role="status">Walk to the bell</span>
       <span id="bar"></span>
     </button>
-    <div id="keys"><b>WASD</b> Move <i></i> <b>Drag</b> Look <i></i> <b>Scroll</b> View <i></i> <b>Space</b> Jump<span id="landKey" hidden><i></i> <b>L</b> Switch land</span></div>
+    <div id="keys"><b>WASD</b> Move <i></i> <b>Drag</b> Look <i></i> <b>Scroll</b> View <i></i> <b>Space</b> Jump</div>
     <div id="touch">Left thumb to move · Drag to look</div>
   </div>
   <div id="joy-move" aria-hidden="true"><div id="stick"></div></div>
@@ -80,7 +79,7 @@
       <button id="addLook">Load JSON</button>
     </div>
     <p role="status" id="note">Appearance only. Your file stays on this device.</p>
-    <button id="enter"><strong id="entry">Enter Tidemark</strong> <span>→</span></button>
+    <button id="enter"><strong>Enter Breakwater</strong> <span>→</span></button>
   </div>
 </section>
 <script type="application/octet-stream" id="playerData">PLAYER_DATA</script>

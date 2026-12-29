@@ -1,4 +1,4 @@
-// Local OBL host. Only two built-in, sandboxed demos can request a channel.
+// Local OBL host. Only the sandboxed Breakwater demo can request a channel.
 // The other sites in the native Map retain their ordinary link behavior.
 (() => {
   "use strict";
@@ -73,10 +73,6 @@
     },{once:true});
   };
 
-  const lands=[
-    {id:"tidemark",label:"Tidemark",about:"Ring the garden bell with your Ooga."},
-    {id:"breakwater",label:"Breakwater",about:"Explore the coast at sunset."}
-  ];
   let frame, port, waiting, stop, timeout, latest=0, ready=false;
   const landList=scene.navigationLands;
   scene.navigationLands=()=>{
@@ -85,8 +81,8 @@
     group.entries=group.entries.filter(row=>row.id!=="entropylab");
     if (!group.entries.length) group.title="Independent lands";
     if (!sections.includes(group)) sections.push(group);
-    for (const land of lands) group.entries.push({...land,kind:"Local preview",href:"./bifrost.html",
-      preview:()=>visit(land)});
+    group.entries.push({id:"breakwater",label:"Breakwater",about:"Explore the coast at sunset.",
+      kind:"Local preview",href:"./bifrost.html",preview:visit});
     return sections;
   };
   function tools(open) {
@@ -94,7 +90,7 @@
     $("gear").setAttribute("aria-expanded",open);
     if (open) {
       document.exitPointerLock?.();
-      if (!BL.previewAway) $("report").textContent="Choose a look here, then visit either land from the Directory.";
+      if (!BL.previewAway) $("report").textContent="Choose a look here, then visit Breakwater from the Directory.";
       else if (ready) port.postMessage({op:"check"});
     } else if (BL.previewAway) frame?.focus();
     else document.getElementById("scene").focus();
@@ -104,7 +100,7 @@
   $("map").onclick=()=>{
     tools(false);
     BL.destinationMap.open();
-    // Include the settings below the last two rows, leaving space to expand.
+    // Leave space below the Breakwater row for its description and visit button.
     const panel=document.querySelector(".minimap-panel");
     if (panel) panel.scrollTop=panel.scrollHeight;
   };
@@ -128,10 +124,10 @@
     tools(true);
     $("report").textContent="The preview could not open. Your Ooga is still here.";
   }
-  function visit(land) {
+  function visit() {
     const p=pilot();
     if (!p?.player || p.player.traits.name!==handle || BL.previewAway) return;
-    waiting={op:"enter",land:land.id,view:oogaView(p),width:innerWidth,height:innerHeight};
+    waiting={op:"enter",view:oogaView(p),width:innerWidth,height:innerHeight};
     // The unarmed chamber has parked the selected weapon. On the first
     // crossing only, pick that slot if the demo already has it.
     if (!frame) waiting.held=p.player.weapon.parked?.held;
@@ -145,7 +141,7 @@
     timeout=setTimeout(fail,30000);
     if (ready) { port.postMessage(waiting); frame.focus(); return; }
     frame=document.createElement("iframe");
-    frame.title="Independent lands";
+    frame.title="Breakwater";
     frame.sandbox="allow-scripts allow-pointer-lock";
     frame.referrerPolicy="no-referrer";
     frame.src="./visitor.html";
@@ -162,9 +158,8 @@
       if (m?.op==="return" && BL.previewAway) { resume(m.view); return; }
       if (m?.op!=="applied" || m.sequence!==latest) return;
       clearTimeout(timeout);
-      const place=m.coast ? "Breakwater" : "Tidemark";
       const view=m.first ? "First person" : "Third person";
-      $("report").textContent=place+" · "+view+" · "+(m.fitted ? "Look applied" : "Some pieces do not fit")+" · revision "+latest;
+      $("report").textContent="Breakwater · "+view+" · "+(m.fitted ? "Look applied" : "Some pieces do not fit")+" · revision "+latest;
       if (!ready) { ready=true; frame.focus(); }
     };
     stop=watchOoga(BL,handle,packet=>{

@@ -22,7 +22,7 @@ function files(dir, prefix = "") {
   }).sort();
 }
 
-function checksum(dir) {
+export function checksum(dir) {
   return hash(files(dir).map(path => [path, digest(get(dir, path))]));
 }
 

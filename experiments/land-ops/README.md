@@ -2,6 +2,8 @@
 
 This private Worker runs once per land and environment. It coordinates the [existing service controls](../land-host/OPERATIONS.md), billing reports, alerts and encrypted checkpoints. The land continues to enforce its own limits when the operator is unavailable. Core retains the URL, sign-in, voice links, menus and routing. The pilot only uses local fixtures.
 
+For a shared multiplayer change, use the [local backend release operator](BACKEND.md). It checks the existing client and game settings before replacing any service.
+
 ## Build and rehearse
 
 Use Node 22 with the repository's installed Worker tools. Run from the checkout root.

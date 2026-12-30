@@ -1,6 +1,7 @@
 // Both one-off builds and versioned releases use the same host policy and output.
 import { serveLands } from "../player-sdk/land-server.mjs";
 import { buildDirectory } from "./directory.mjs";
+import { landMaxSeats } from "../../worker/src/land-wire.js";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -66,7 +67,9 @@ export function writeHost(target,{sites,releases,player,looks={},travel=false,ac
       if (baked.validate(body)) throw new Error("Invalid island bake: "+file);
       bundled[body.character.handle]=createHash("sha256").update(JSON.stringify(body)).digest("hex");
     }
-    const catalog={chamber:sites.chamber,releases:releases.map(({id,slug,file,repository,origin,commit,reviewId,rooms,duels,primaryCombat,voice,roomURL,managed})=>({id,slug,file,repository,origin,commit,reviewId,rooms,duels,primaryCombat,voice,roomURL,managed})),bundled};
+    const catalog={chamber:sites.chamber,releases:releases.map(({id,slug,file,repository,origin,commit,reviewId,rooms,duels,primaryCombat,voice,roomURL,managed})=>
+      ({id,slug,file,repository,origin,commit,reviewId,rooms,duels,primaryCombat,voice,roomURL,managed,
+        ...(managed && rooms && !roomURL ? {roster:landMaxSeats} : {})})),bundled};
     writeFileSync(resolve(target,"catalog.json"),JSON.stringify(catalog,null,2)+"\n");
     writeFileSync(resolve(play,"_headers"),"/*\n  Content-Security-Policy: frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n");
   }

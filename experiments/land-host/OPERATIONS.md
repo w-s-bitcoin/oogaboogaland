@@ -36,11 +36,13 @@ The rehearsal generates its own temporary service, compiles it offline and uses 
 
 The managed gateway retains admission, roster, emergency controls, voice and duels. It forwards the latest movement for each authenticated seat to one of two private owners. Only acknowledged poses feed peers, voice distance and combat. Each owner checks the connection, generation, sequence, lease and coordinate envelope. This does not validate a builder's terrain or movement speed. A transfer changes the writer while keeping the same player connection. A lost lease closes the affected seat. No fallback starts a second writer.
 
-This profile keeps a single socket gateway and the original seat limit. For automatic scaling use the local profile below.
+This profile keeps a single socket gateway and the original seat limit. For automatic scaling use the elastic profile below.
 
 ## Automatic scaling per land
 
 An operator can build one isolated service for each reviewed land. Use the installed host from the previous section. Choose a fresh private output directory and an explicit maximum of 1 through 32 players. The default service, the older movement pilot, self-hosted endpoints and native games keep their existing limits.
+
+For staging or production builds, `elastic-v1` requires the reviewed HTTPS account catalog, an OBL-managed multiplayer entry, a pinned source commit and the matching chamber roster capability. Regenerate older catalogs with the current chamber before switching profiles. The crowd stress profile stays on loopback. Use the [staging plan](../land-ops/BACKEND.md#build-a-staging-plan) to verify the service and its monitoring Worker together. Building these artifacts never provisions infrastructure or changes existing traffic.
 
 ```sh
 node experiments/land-host/managed.mjs "$host" breakwater local untracked/elastic-breakwater elastic-v1 32

@@ -11,11 +11,13 @@ import { releaseDigest, roomBinding } from "../../worker/src/land-binding.js";
 import { rosterSize } from "../../worker/src/land-scaling.js";
 
 const read = file => JSON.parse(readFileSync(file, "utf8"));
-export function buildManaged(target, id, stage, dir, platform = "room-v1", seats) {
+export function buildManaged(target, id, stage, dir, platform = "room-v1", seats, checkout) {
   if (!["local","staging","production"].includes(stage)) throw Error("Invalid stage");
+  if (checkout && stage !== "local") throw Error("Alternate checkout requires local rehearsal");
   const elastic = rosterSize(platform);
   const distributed = elastic || platform === "partitioned-v1";
-  if (platform !== "room-v1" && (!distributed || stage !== "local")) throw Error("Unsupported multiplayer platform");
+  if (platform !== "room-v1" && platform !== "elastic-v1" && !(stage === "local" && distributed))
+    throw Error("Unsupported multiplayer platform");
   if (elastic ? !Number.isInteger(seats) || seats < 1 || seats > elastic : seats !== undefined)
     throw Error("Expected a valid seat limit for automatic scaling only");
   const games = join(target, "games");
@@ -28,9 +30,15 @@ export function buildManaged(target, id, stage, dir, platform = "room-v1", seats
   const three = checkVersion(row.three);
   if (stage !== "local") {
     const catalog = read(join(target, "catalog.json"));
+    const approved = catalog.releases.filter(r => r.id === id);
+    const [release] = approved;
     if (!sites.chamber.startsWith("https://") || sites.chamber !== catalog.chamber ||
-        !catalog.releases.some(r => r.managed === true && !r.roomURL && r.reviewId && r.repository &&
-          r.id === id && r.file === row.file && r.origin === row.origin)) throw Error("Reviewed account catalog required");
+        approved.length !== 1 || release.managed !== true || release.roomURL || !release.reviewId ||
+        !release.repository || release.file !== row.file || release.origin !== row.origin)
+      throw Error("Reviewed account catalog required");
+    if (elastic && (release.rooms !== true || release.roster !== elastic ||
+        !/^[a-f0-9]{40}$/.test(release.commit) || !/^[a-f0-9]{64}$/.test(release.reviewId)))
+      throw Error("Expected a reviewed room and matching chamber roster");
   }
   const body = readFileSync(join(games, row.file));
   if (createHash("sha256").update(body).digest("hex") !== version) throw Error("Changed package");
@@ -38,7 +46,9 @@ export function buildManaged(target, id, stage, dir, platform = "room-v1", seats
   const write = (path, data) => writeFileSync(join(dir, path),
     typeof data === "string" ? data : JSON.stringify(data, null, 2) + "\n", { flag: "wx" });
   const spec = { id, version, origin: row.origin, file: row.file, bytes: body.length, headers: landHeaders(sites.chamber) };
-  const link = relative(dir, fileURLToPath(new URL("../../worker/src/managed-land.js", import.meta.url))).replaceAll("\\","/");
+  const entry = checkout ? join(checkout, "worker/src/managed-land.js") :
+    fileURLToPath(new URL("../../worker/src/managed-land.js", import.meta.url));
+  const link = relative(dir, entry).replaceAll("\\","/");
   const movement = JSON.stringify("./" + link.replace("managed-land.js", "land-movement.js"));
   const homes = JSON.stringify("./" + link.replace("managed-land.js", "land-homes.js"));
   write("service.js", [

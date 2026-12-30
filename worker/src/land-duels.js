@@ -70,6 +70,10 @@ export class LandDuels {
     p.inside = data.length === 31 && inSpan(p.x, arena.x) && inSpan(p.z, arena.z) &&
       p.y >= arena.floor - .12 && p.y <= arena.floor + 2.5;
     if (d?.phase !== "active") return;
+    if (d.cut && (!p.inside || p.busy || p.hand !== 1)) {
+      d.cut = 0;
+      this.save(ws);
+    }
     if (!p.inside || p.busy || !(data[11] & 32) || p.hand !== 1) p.wind = null;
     else if (p.wind == null) p.wind = now;
     const out = !p.inside || Math.hypot(p.x - d.x, p.z - d.z) > R.RADIUS;
@@ -85,7 +89,10 @@ export class LandDuels {
       if (Object.keys(msg).length !== 3 || !validLandAttack(msg.input)) return false;
       this.check(ws, now);
       const d = seat.match;
-      if (d?.phase === "active" && msg.id === d.id && now >= d.at && now >= d.next)
+      // A 90 ms round lands on alternating frame boundaries. Allow a frame
+      // of jitter, then carry any early time forward on the same shot clock.
+      const jitter = this.room.combat.combo && Array.isArray(msg.input) ? 34 : 0;
+      if (d?.phase === "active" && msg.id === d.id && now >= d.at && now + jitter >= d.next)
         this.attack(ws, d, msg.input, now);
       return true;
     }
@@ -139,7 +146,7 @@ export class LandDuels {
       // shoulder and intersect the same cylinder for every appearance.
       if (x*Math.sin(a.yaw)+z*Math.cos(a.yaw) < 0) return;
       d.rounds--;
-      d.next = now + Math.ceil(1000/R.HIT_HZ);
+      d.next = this.room.combat.combo ? Math.max(now,d.next) + 90 : now + Math.ceil(1000/R.HIT_HZ);
       const from = { x:a.x, y:a.y+1.2, z:a.z }, range = R.RANGE.shot;
       const to = { x:from.x+x*range, y:from.y+y*range, z:from.z+z*range };
       const t = contact(from,to,b,b);
@@ -148,15 +155,19 @@ export class LandDuels {
     } else {
       const bash = input === "bash";
       if (a.hand !== (bash ? 2 : 1)) return;
-      // OBL committed strikes use proximity. Measure charge from the room's
-      // observations of the held weapon, never the reported charge or damage.
-      kind = bash ? "bash" : a.wind != null && now-a.wind >= 740 ? "charged" : "swing";
+      // Count accepted releases, including whiffs. A held pose alone cannot
+      // skip to the finisher. Older revisions retain the observed wind-up.
+      const combat = this.room.combat;
+      if (!bash && combat.combo) {
+        kind = R.primaryHit(d,now);
+        if (!kind) return;
+      } else kind = bash ? "bash" : a.wind != null && now-a.wind >= 740 ? "charged" : "swing";
       a.wind = null;
-      d.next = now + (bash ? 280 : this.room.combat.cooldown);
+      d.next = now + (bash ? 280 : combat.cooldown);
       this.save(ws);
       if (Math.hypot(dx,dz) > 2.6+2*PLAY_BODY.radius || Math.abs(a.y-b.y) > 1.8) return;
     }
-    const damage = kind === "swing" || kind === "charged" ? this.room.combat[kind] : R.DAMAGE[kind];
+    const damage = this.room.combat[kind];
     opponent.hp = Math.max(0,opponent.hp-damage);
     if (!opponent.hp) { this.end(ws,"defeat",this.room.seats.get(ws).id); return; }
     this.update(ws, now);

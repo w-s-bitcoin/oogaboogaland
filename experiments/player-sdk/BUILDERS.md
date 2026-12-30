@@ -135,7 +135,7 @@ action: {
 
 Pass the following optional callbacks to `attachOogaGame` or `sdk.open`. Breakwater uses all three for its bell.
 
-- `onStrike(charge)` runs once for a committed melee strike after movement. Test reach here. A held attack fires on release, with charge from 0 to 1. Cancellation and rifle bashes produce no strike.
+- `onStrike(charge)` runs once for a committed melee strike after movement. Test reach here. For revision 3 the slash and backhand report 0 and the spin reports 1. Revisions 1 and 2 report the held charge from 0 to 1. Cancellation and rifle bashes produce no strike.
 - `aimSurface(end, x, y, z)` can shorten the camera ray to a visible surface. Modify the endpoint in place. Aiming alone should never activate a target.
 - `absorbProjectile(x, y, z, end)` checks a moving round from the previous position through the new endpoint. On contact, move the endpoint to the impact, trigger the effect and return true to stop the round. Return false on a miss. The engine reuses both callbacks' endpoint objects.
 
@@ -302,14 +302,17 @@ Protocol 1 packages without an SDK range accept stable 1.x releases. To specify 
 }
 ```
 
-Set `primaryCombat` to keep a shared swing while updating other parts of the SDK. A custom sword using the primary slot still follows shared timing. The host can also pin a revision. If the two pins disagree or a revision is unavailable, the installer declines the upgrade. Omit both pins for the default revision 1.
+Set `primaryCombat` to keep a shared swing while updating other parts of the SDK. A custom sword using the primary slot still follows shared timing. The host can also pin a revision. If the two pins disagree or a revision is unavailable, the installer declines the upgrade. With no pins, new builds on SDK 1.2.0 use revision 3. Older installed releases without a recorded revision keep revision 1.
 
-| Revision | Wind-up / strike / recovery | Duel cooldown | Normal / charged damage |
-| --- | --- | --- | --- |
-| 1 · classic | 80 / 30 / 112 ms | 220 ms | 10 / 20 |
-| 2 · heavy | 100 / 60 / 160 ms | 320 ms | 14 / 28 |
+| Revision | Strike duration | Minimum interval | Primary damage | AK body / head |
+| --- | --- | --- | --- | --- |
+| 1 · classic | 30 ms | 220 ms | 10 / 20 charged | 4 / 10 |
+| 2 · heavy | 60 ms | 320 ms | 14 / 28 charged | 4 / 10 |
+| 3 · combo | 200 / 220 / 550 ms | 500 ms, 550 after a spin | 17 / 17 / 34 | 4 / 6 |
 
-The release selects the adapter for both visitors. For standalone builds use `ooga-three-1.mjs` for classic or `ooga-three-1-combat-2.mjs` for heavy. When managing your own sign-in, pass the matching `primaryCombat` to `createLandRoom`. Verified rooms use the reviewed release automatically. Deploy the matching room service first. The server measures charge and awards hits. Rifle shots and bashes are unchanged.
+Tap for a slash, backhand and spinning finisher. A single early tap waits for the next cut. A held press waits for release. A gap of 1.1 seconds starts a new chain. The room counts attacks and awards the finisher. It ignores the time a button was held in revision 3.
+
+The release selects the adapter for both visitors. Standalone builds use `ooga-three-1.mjs` for the default, `ooga-three-1-combat-1.mjs` for classic or `ooga-three-1-combat-2.mjs` for heavy. When managing your own sign-in, pass the adapter's `oogaPrimaryCombat` to `createLandRoom` as `primaryCombat`. Verified rooms use the reviewed release automatically. Deploy the matching room service first.
 
 A game that owns the entire attack can disable visitor weapons and implement its own animation, timing and adjudication. The standard hosted duel arena requires visitor weapons.
 

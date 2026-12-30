@@ -33,6 +33,9 @@
   const preloadedSelection = DEBUG ? (params.get("character") || preloadedPose?.character)?.trim().toLowerCase() : null;
   const preloadedGorilla = !!preloadedSelection && /^(?:gorilla|clanker)-/.test(preloadedSelection);
   const preloadedCharacter = preloadedGorilla ? preloadedSelection.slice(preloadedSelection.indexOf("-") + 1) : preloadedSelection;
+  // An offline character fixture can also use a bundled player or guest.
+  // As in the Studio, their avatar has no NPC or contributor entry.
+  if (preloadedCharacter && !preloadedGorilla && params.get("net") === "0") contributors.addInvited(preloadedCharacter);
   const preloadedWeapon = DEBUG ? Number(params.get("weapon")) : 0;
   const preloadedAmmo = DEBUG ? params.get("ammo") : null;
   const preloadedEquipment = preloadedWeapon === 1 || preloadedWeapon === 2 || preloadedAmmo === "unlimited"

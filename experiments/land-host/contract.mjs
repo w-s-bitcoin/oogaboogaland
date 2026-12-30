@@ -190,11 +190,47 @@ const straw = sdk => ({item:"bitcoin-bill-straw",version:sdk.hats.find(h=>h.id==
   assert.ok(a.cave.weapon.meleeHeld && apple.weapon.meleeHeld);
   key(win,"v",false); step(6);
   assert.ok(!a.cave.weapon.meleeHeld && !apple.weapon.meleeHeld);
-  assert.equal(a.cave.weapon.meleeStrikeTime,combat===1 ? .03 : .06);
+  assert.equal(a.cave.weapon.meleeStrikeTime,combat===1 ? .03 : combat===2 ? .06 : .2);
   assert.equal(apple.weapon.meleeStrikeTime,a.cave.weapon.meleeStrikeTime);
+  if (combat===3) {
+    const w=a.cave.weapon;
+    assert.equal(w.comboStep,0);
+    // An early press waits for release, even after the next cut is ready.
+    key(win,"v",true); step(30);
+    assert.equal(w.comboStep,0);
+    key(win,"v",false); step(8);
+    for (const actor of [a.cave,apple]) {
+      assert.equal(actor.weapon.comboStep,1);
+      assert.equal(actor.weapon.meleeStrikeTime,.22);
+    }
+    tap("v"); step(34);
+    for (const actor of [a.cave,apple]) {
+      assert.equal(actor.weapon.comboStep,2);
+      assert.equal(actor.weapon.meleeStrikeTime,.55);
+      assert.equal(actor.weapon.meleeCharge,1);
+      assert.ok(actor.weapon.meleeTime>0);
+      assert.ok(Math.abs(actor.parts.torso.poseYaw)>.1);
+    }
+    step(75); tap("v"); step(8);
+    assert.equal(w.comboStep,0);
+    tap("v"); tap("2"); step(36);
+    assert.ok(!w.comboBuffer && !w.meleeHeld && !w.meleeTime);
+    tap("1"); step(10);
+  }
   step(30);
   tap("2"); step(18);
   assert.ok(apple.parts.gun.visible && a.cave.parts.gun.visible);
+  if (combat===3) {
+    // Exercise the actual trigger clock as well as the duel authority's damage rules.
+    const shots=[];
+    let frame=0;
+    a.setDuel(input=>{ if (Array.isArray(input)) shots.push(frame); });
+    a.attack(true);
+    for (frame=1;frame<=150;frame++) step(1);
+    a.attack(false); a.setDuel(null);
+    assert.ok(shots.length>=25);
+    assert.ok(Math.abs((shots[24]-shots[0])*dt-2.16)<dt);
+  }
   tap("j"); step(18);
   assert.ok(apple.jet && a.cave.jet);
   b.enter({...closed,jetpack:false}); step(12);
@@ -908,7 +944,7 @@ console.log("Power and mask signatures and their effect batches passed");
   BL.characters.add(fixture);
   const model=BL.models.caveman(BL.characters.traitsFor(fixture.handle));
   const guest=Buffer.from(JSON.stringify(BL.characterBaked.bake(model.template,null,fixture,{})));
-  const create=runInThisContext("(()=>{"+assemble(fixture)+"\nreturn createOogaSDK;})()");
+  const create=runInThisContext("(()=>{"+assemble(fixture,combat)+"\nreturn createOogaSDK;})()");
   const sdk=create(THREE,host());
   const rig=sdk.open(guest,options());
   rig.step(dt);

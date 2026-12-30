@@ -1,8 +1,8 @@
 // Stable SDK releases. Protocol 1 packages published before ranges support 1.x.
 import { landCombat } from "../../worker/src/land-combat.js";
-export const sdkVersion = "1.1.0";
+export const sdkVersion = "1.2.0";
 // Unpinned lands keep the island's normal primary. Pins are requirements.
-export const primaryCombat = 1;
+export const primaryCombat = 3;
 export function requireCombat(pin,revision=primaryCombat) {
   if (pin!==undefined && pin!==revision) throw Error("Needs primary combat "+pin+" (candidate "+revision+")");
   return landCombat(revision).version;

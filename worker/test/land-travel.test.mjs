@@ -547,6 +547,52 @@ test("rule: simultaneous rooms judge the same swings by their own attack delay a
   assert.throws(()=>pier(true,99),/Unsupported primary combat/);
 });
 
+test("rule: the room counts three releases per combo and resets after a pause or swap",()=>{
+  const {a,b,send,offer,pose}=pier(true,3), id=offer(0);
+  send(b,{duel:"accept",id},50);
+  const strike={duel:"attack",id,input:"swing"};
+  pose(a,3100,1,1,true); pose(b,3100,3);
+  for (const [now,hp] of [[3950,83],[4050,83],[4450,66],[5550,49],[6050,32],[6600,15]]) {
+    if (now===6600) pose(a,6350,1,2);
+    pose(a,now,1); pose(b,now,3);
+    send(a,strike,now);
+    assert.equal(b.last.hp,hp);
+    assert.equal(a.last.opponentHP,hp);
+  }
+});
+
+test("playthrough: close fights take five clean cuts or 25 body shots, with misses and precision counted",()=>{
+  const finish=(hand,attacks)=>{
+    const {a,b,apple,send,offer,pose}=pier(true,3), id=offer(0);
+    send(b,{duel:"accept",id},50);
+    for (const [time,input,distance] of attacks) {
+      const now=3100+time;
+      pose(a,now,1,hand); pose(b,now,distance ?? 3);
+      send(a,{duel:"attack",id,input},now);
+      if (a.last.phase==="ended") {
+        assert.equal(b.last.winner,apple.id);
+        return time;
+      }
+    }
+    assert.fail("No defeat");
+  };
+  const cuts=[0,500,1000,1550,2050,2550].map(t=>[t,"swing"]);
+  const rounds=Array.from({length:30},(_,i)=>[i*90,[0,0,1]]);
+  assert.equal(finish(1,cuts),2050);
+  assert.equal(finish(2,rounds),2160);
+  for (const fps of [30,60]) {
+    // A full magazine must still reach the target on a frame clock.
+    const frames=rounds.map(([t,ray])=>[Math.round(Math.ceil(t*fps/1000)*1000/fps),ray]);
+    assert.equal(finish(2,frames),frames[24][0]);
+  }
+  cuts[0].push(7);
+  assert.equal(finish(1,cuts),2550);
+  rounds[0][1]=[1,0,0];
+  assert.equal(finish(2,rounds),2250);
+  const aimed=rounds.map(([t])=>[t,[0,.12,Math.sqrt(1-.12**2)]]);
+  assert.equal(finish(2,aimed),1440);
+});
+
 for (const combat of [1,2]) test("contract: waking a duel keeps health and requires fresh positions for combat "+combat, () => {
   const {a,b,send,offer,pose}=pier(true,combat);
   const id=offer(0);

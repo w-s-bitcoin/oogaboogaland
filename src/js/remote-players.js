@@ -541,6 +541,8 @@
       w.meleeHeldTime = v ? Math.min(1.24, v[9] / 1000 + (w.meleeHeld ? age : 0)) : 0;
       w.meleeCharge = v ? v[10] / 100 : 0;
       w.meleeStrikeTime = BL.crew.strikeTime();
+      const cut = held === 1 && !cave.placeClub ? flags >> 6 & 3 : 0;
+      if (!cave.placeClub) BL.crew.readPrimary(cave, cut, v ? v[8] : 0, age);
       w.meleeReadyTime = v ? Math.max(0, v[11] / 1000 - age) : 0;
       w.axeIdle = !v ? 1.3 : v[12] ? Math.min(1.3, v[12] / 1000 + age) : 0;
       w.bashTime = held === 2 && v ? Math.max(0, v[13] / 1000 - age) : 0;
@@ -554,6 +556,7 @@
         w.primaryEquipped = true; w.meleeTime = entry.swing;
       }
       BL.crew.poseEquipment(cave, true, now / 1000);
+      if (cut) BL.crew.poseTurn(cave, v[21] / 100);
       if (parts.loin?.studyWrap) BL.oogaRig.drape(cave, dt);
       // Weights hung from the weapon (Joe's scales' pans) swing on this page from the arm's own movement: nothing is sent.
       if (parts.hangers) BL.crew.swingHangers(cave, dt);

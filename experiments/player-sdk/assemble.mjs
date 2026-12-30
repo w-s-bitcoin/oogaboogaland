@@ -112,9 +112,10 @@ function outfits() {
 function crewSource(revision) {
   const code=source("crew");
   const declaration=p=>"const MELEE_WIND = "+p.wind/1000+", MELEE_STRIKE = "+p.strike/1000+", MELEE_RECOVER = "+p.recover/1000+";";
-  const native=declaration(landCombat(1)), at=code.indexOf(native);
+  const timing=p=>declaration(p)+"\n  const PRIMARY_COMBO = "+!!p.combo+";";
+  const native=timing(landCombat(primaryCombat)), at=code.indexOf(native);
   if (at<0 || at!==code.lastIndexOf(native)) throw Error("Review the island's primary combat timing");
-  return code.replace(native,declaration(landCombat(revision)));
+  return code.replace(native,timing(landCombat(revision)));
 }
 
 export function assemble(guest,revision=primaryCombat) {

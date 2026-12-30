@@ -3,9 +3,10 @@
 import {LandRoster, PROTOCOL} from "../../worker/src/land-room.js";
 import {randomToken} from "../../worker/src/crypto.js";
 import {landVerifier} from "../../worker/src/land-identity.js";
+import {primaryCombat as defaultCombat} from "./versions.mjs";
 export {PROTOCOL};
 
-export function createLandRoom({duelArena=null,voice=false,primaryCombat}={}) {
+export function createLandRoom({duelArena=null,voice=false,primaryCombat=defaultCombat}={}) {
   const roster=new LandRoster(duelArena,voice,primaryCombat);
   return {
     // Only pass the result of the operator's own authentication. Project

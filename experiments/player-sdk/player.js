@@ -245,7 +245,7 @@ function open(bytes, { canvas, width, height, groundAt, waterAt, onSplash, walka
     else if (matches(e,"swapWeapon")) pilot.weaponAction("weapon-toggle");
     else if (matches(e,"attack")) {
       if (!weapon.primaryEquipped) pilot.weaponAction("weapon-fire");
-      else if (!e.repeat && !weapon.meleeHeld) keySwing=pilot.weaponAction("weapon-primary-down") && weapon.meleeHeld;
+      else if (!e.repeat && !keySwing && !weapon.meleeHeld) keySwing=pilot.weaponAction("weapon-primary-down") && (weapon.meleeHeld || weapon.comboPressed);
     }
     else return false;
     return true;

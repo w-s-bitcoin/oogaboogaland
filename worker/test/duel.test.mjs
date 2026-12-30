@@ -161,10 +161,11 @@ test("a challenge and a duel outlast the room hibernating", async () => {
   await h.wake();
   const woke = [...h.r.duels.values()][0];
   assert.ok(woke && woke.id === start.id, "the duel is back after a wake");
-  assert.deepEqual(woke.hp, [R.HP, R.HP - R.DAMAGE.charged], "with both bars as they stood");
+  assert.deepEqual(woke.hp, [R.HP, R.HP - R.DAMAGE.swing], "a claimed finisher is only the first cut, even across a wake");
+  assert.equal(woke.hits[0].cut, 1);
   assert.equal(h.r.players.get(1).duelRec, h.r.players.get(2).duelRec, "one record shared by both duelists");
   h.say(b, { t: "duel", op: "hit", kind: "swing" });
-  assert.deepEqual(last(a, "hp").hp, [R.HP - R.DAMAGE.swing, R.HP - R.DAMAGE.charged]);
+  assert.deepEqual(last(a, "hp").hp, [R.HP - R.DAMAGE.swing, R.HP - R.DAMAGE.swing]);
   h.say(a, { t: "duel", op: "forfeit" });
   assert.deepEqual([last(b, "end").winner, last(b, "end").reason], [2, "forfeit"]);
   await h.wake();

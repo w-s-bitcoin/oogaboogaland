@@ -11,6 +11,8 @@ The source [allowlist](source.mjs) comes from the native scene groups in OBL's s
 
 ## Preserve the current player experience
 
+Valhodl ships its own combat profile in the Keep scene group. [Profile v1](../../src/js/keep-combat.js) selects the weapon skin, damage, chain, load behaviour and hit timing for the yard and halls. Keep the profile with the reviewed land sources. The shared crew poses those weapons using the supplied specification. A change to the default visitor primary leaves their chains alone. The `keep combat parity` browser check replays the original cuts, casts, holds and cancellations at every level in both scenes.
+
 Move ownership and hosting without redesigning either land. Start from the current OBL release. The first import rejects changes to native client files. Keep the routes, portals, return paths, loading screens, camera, controls, HUD, maps, menu actions, panels and voice behavior of each destination. Valhodl retains its quests, level and music controls. DSB keeps its venue actions, Studio permissions and playback. Leave Breakwater's visitor prompt, branding, headphones and back button out of both native lands.
 
 The site and land service each identify the same ordered client sources independently of server code. When they match, the browser keeps the site's existing script, stylesheet, lazy media and prebuilt Valhodl terrain. A later reviewed client revision can load its own integrity-checked pair. Test visual or interaction changes separately from the migration.

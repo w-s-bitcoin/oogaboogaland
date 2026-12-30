@@ -25,7 +25,7 @@ node experiments/land-host/rollout.mjs release experiments/land-host/breakwater-
 node experiments/land-host/rollout.mjs serve experiments/land-host/breakwater-heavy.local.json
 ```
 
-Open the heavy version as [your Ooga](http://127.0.0.1:8206/x/breakwater) and [Tidewalker](http://127.0.0.1:8206/second/x/breakwater). In each preview accept a duel on the pier, wait out the countdown and tap **V** in reach with the primary equipped. Both visitors should see the target at 90 health in the default preview and 86 in the heavy one. The previews have distinct catalogs and room servers.
+Open the heavy version as [your Ooga](http://127.0.0.1:8206/x/breakwater) and [Tidewalker](http://127.0.0.1:8206/second/x/breakwater). In each preview accept a duel on the pier, wait out the countdown and tap **V** in reach with the primary equipped. Both visitors should see the target at 83 health in the default preview (combat 3) and 86 in the heavy one. The previews have distinct catalogs and room servers.
 
 ## Ship a candidate to the staging directory
 
@@ -48,7 +48,7 @@ Start with [the preview registry](breakwater.local.json). List every managed lan
 
 For account staging use a separate registry with `mode` set to `accounts`, a channel, and `sites.chamber` and `sites.lands` set to separate approved HTTPS origins. Replace each local path with the full ID from [a reviewed GitHub App import](README.md#what-links-a-repository-to-obl). Simulated reviews and local visitors are refused. Keep the production promotion decision separate.
 
-The [builder's range](../player-sdk/BUILDERS.md#adopt-future-sdk-changes) and any operator `sdk` range must both accept the candidate. Legacy packages accept stable 1.x. A builder or operator can pin `primaryCombat`. When both specify a version they must agree. Every supported revision ships in the same SDK release. A compatible pinned land can therefore receive camera and movement updates while keeping its attack. Unknown or conflicting pins fail that land's upgrade. The controller also checks retained builds against the room protocol and available combat rules. Valhodl and DSB use the [native land pipeline](../native-lands/README.md) and do not enter this registry.
+The [builder's range](../player-sdk/BUILDERS.md#adopt-future-sdk-changes) and any operator `sdk` range must both accept the candidate. Legacy packages accept stable 1.x. SDK 1.2.0 defaults to the three-cut primary on new installs. Existing releases without a recorded combat revision keep classic combat. A builder or operator can pin `primaryCombat`. When both specify a version they must agree. Every supported revision ships in the same SDK release. A compatible pinned land can therefore receive camera and movement updates while keeping its attack. Unknown or conflicting pins fail that land's upgrade. The controller also checks retained builds against the room protocol and available combat rules. Valhodl and DSB use the [native land pipeline](../native-lands/README.md) and do not enter this registry.
 
 ## Holds and rollback
 

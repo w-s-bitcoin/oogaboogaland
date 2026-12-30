@@ -23,10 +23,11 @@ export function buildDirectory(out,player,{pets,movements,second=false},releases
     markup.replace("BODY_DATA",player.toString("base64")).replace("PROFILE_DATA",data({pets,movements,second}));
   const fixture=(travel ? read("travel.html") : "")+directory.replace("LAND_DATA",data(releases));
   const frames=travel ? releases.map(row=>row.origin+"/"+row.file).join(" ") : "'self'";
+  const rooms=releases.filter(row=>row.roomURL).map(row=>" "+row.roomURL).join("");
   const page=read("../../oogaboogaland.html")
     .replace("script-src ","script-src "+hash(setup)+" "+hash(code)+" ")
     .replace("style-src ","style-src "+hash(css)+" ")
-    .replace("connect-src 'self' https: wss:","connect-src 'self'; frame-src "+frames)
+    .replace("connect-src 'self' https: wss:","connect-src 'self'"+rooms+"; frame-src "+frames)
     .replace("</head>",()=>"<style>"+css+"</style><script>"+setup+"</script></head>")
     .replace("</body>",()=>fixture+"<script>"+code+"</script></body>");
   if (!page.includes(hash(code)) || !page.includes("frame-src "+frames) || !page.includes("BL.landHost?.entries"))

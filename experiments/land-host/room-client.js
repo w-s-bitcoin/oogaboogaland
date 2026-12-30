@@ -1,7 +1,7 @@
 // Only the trusted chamber can redeem a fresh, single-use room grant.
 // The game receives snapshots, never tickets, sockets or account IDs.
 function joinLandRoom(BL,visit,request) {
-  const {id}=visit.release;
+  const {id,roomURL}=visit.release;
   const endpoint=visit.accountOnly ? "/api/land-travel/" : "/_travel/";
   const url=new URL(endpoint+"room/"+id,location.origin);
   url.protocol=location.protocol==="https:" ? "wss:" : "ws:";
@@ -18,7 +18,7 @@ function joinLandRoom(BL,visit,request) {
   // Resolve only the release the chamber admitted. Never accept body bytes,
   // URLs, equipment or a sender ID from the game.
   async function readBody(handle,hash,signal) {
-    if (!/^[0-9a-f]{64}$/.test(hash)) return null;
+    if (typeof hash!=="string" || !/^[0-9a-f]{64}$/.test(hash)) return null;
     const reader=BL.characterBaked, baked=BL.characters.get(handle)?.baked;
     let text=baked && JSON.stringify(baked);
     if (!text || BL.lifehash.hash(text)!==hash) {
@@ -111,15 +111,37 @@ function joinLandRoom(BL,visit,request) {
     const {signal}=controller;
     timer=setTimeout(()=>dropped(),12000);
     try {
-      const {code,verifier}=await request(signal);
-      if (signal.aborted) return;
-      socket=new WebSocket(url,["obl.land.v1","code."+code,"proof."+verifier]);
-      let last=0;
+      if (roomURL) socket=new WebSocket(roomURL,"obl.land.v1");
+      else {
+        const {code,verifier}=await request(signal);
+        if (signal.aborted) return;
+        socket=new WebSocket(url,["obl.land.v1","code."+code,"proof."+verifier]);
+      }
+      let last=0, nextProof=0, admitted=!roomURL;
+      async function identify(challenge) {
+        const now=performance.now();
+        if (!roomURL || now<nextProof || typeof challenge!=="string" || !/^[\w-]{43}$/.test(challenge)) {
+          dropped(4004);
+          return;
+        }
+        nextProof=now+30000;
+        try {
+          const proof=await request(signal,challenge);
+          if (signal.aborted) return;
+          if (proof.type!=="identity") throw new Error("Visit declined");
+          socket.send(JSON.stringify(proof));
+          admitted=true;
+        } catch { if (!signal.aborted) dropped(4004); }
+      }
       socket.onclose=e=>dropped(e.code);
       socket.onmessage=e=>{
-        if (e.data==="pong") { last=Date.now(); return; }
+        if (typeof e.data!=="string" || e.data.length>16384) { dropped(4004); return; }
+        if (joined && e.data==="pong") { last=Date.now(); return; }
         let msg;
         try { msg=JSON.parse(e.data); } catch { dropped(); return; }
+        if (msg?.type==="identify") { identify(msg.challenge); return; }
+        if (!admitted) { dropped(4004); return; }
+        if (roomURL && joined && msg?.type==="renewed") return;
         if (msg?.type==="duel") {
           if (joined) duels?.receive(msg,seat);
           return;
@@ -136,7 +158,12 @@ function joinLandRoom(BL,visit,request) {
           else if (validLandPose(msg.data)) visit.port.postMessage({op:"pose",id:msg.id,data:msg.data});
           return;
         }
-        if (msg?.type!=="roster" || !landByte(msg.flags,65535) || !Array.isArray(msg.players) || msg.players.length>8 ||
+        if (msg?.type!=="roster" || !landByte(msg.flags,65535) || !landByte(msg.slot,7) ||
+            !Array.isArray(msg.players) || msg.players.length>8 || (seat && seat!==msg.self) ||
+            !msg.players.every(p=>typeof p?.id==="string" && /^[0-9a-f-]{36}$/.test(p.id) &&
+              typeof p.handle==="string" && /^[a-z0-9-]{1,39}$/i.test(p.handle) &&
+              (!peers.has(p.id) || peers.get(p.id).handle===p.handle)) ||
+            new Set(msg.players.map(p=>p.id)).size!==msg.players.length ||
             !msg.players.some(p=>p.id===msg.self && p.handle===visit.handle)) { dropped(); return; }
         if (!last) {
           clearTimeout(timer);

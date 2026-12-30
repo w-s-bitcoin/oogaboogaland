@@ -16,6 +16,11 @@ pins the exact frame URLs. The game may receive the public look after consent ov
 the SDK channel. Its content policy blocks external connections. The standard island
 adds no host. Any public hosting domain would need separate review and approval.
 
+The [verified room preview](../experiments/land-host/README.md#verified-self-hosted-preview)
+also pins an independent WebSocket on a separate loopback port. After multiplayer
+consent the chamber sends a short-lived identity proof and room data directly to
+that operator. The game frame still has no network access.
+
 The optional operator-side [release import](../experiments/land-host/lands-app.mjs)
 uses `api.github.com` to check the App and repository installation, request a
 read-only token for one repository, and read its releases, tags and selected

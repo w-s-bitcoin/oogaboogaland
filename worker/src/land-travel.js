@@ -5,6 +5,7 @@ import { randomToken, sha256Hex, toBase64Url } from "./crypto.js";
 import { visibleRevisions } from "./appearance-revisions.js";
 import { roomProof } from "./land-room.js";
 import { validLandArena } from "./land-wire.js";
+import { roomScope, signLandIdentity } from "./land-identity.js";
 
 const TOKEN = /^[A-Za-z0-9_-]{43}$/, DIGEST = /^[a-f0-9]{64}$/;
 const token = value => typeof value === "string" && TOKEN.test(value);
@@ -47,9 +48,10 @@ const current = `EXISTS (SELECT 1 FROM sessions s JOIN players p ON s.player_id 
   AND (SELECT stamp FROM appearance_decisions WHERE id = 1) = ?8`;
 
 export const handleLandTravel = async (request, env, url) => {
-  const route = /^\/api\/land-travel\/(request|exchange|room-request|room\/([a-z0-9-]{1,48}))$/.exec(url.pathname);
+  const route = /^\/api\/land-travel\/(request|exchange|room-identity|room-request|room\/([a-z0-9-]{1,48}))$/.exec(url.pathname);
   if (env.LAND_TRAVEL !== "1" || !route) return json({ error: "not_found" }, 404);
   const socket = !!route[2], room = socket || route[1] === "room-request";
+  const identity = route[1] === "room-identity";
   const method = socket ? "GET" : "POST";
   if (request.method !== method) return json({ error: "method_not_allowed" }, 405, { allow: method });
   if (url.origin !== env.SITE_ORIGIN || !fromSite(request, env.SITE_ORIGIN) || url.search) return denied();
@@ -73,19 +75,28 @@ export const handleLandTravel = async (request, env, url) => {
       data = { id: route[2], ...proof };
     } else {
       try { data = JSON.parse(await readBody(request, 2048)); } catch { return denied(); }
-      if (!data || typeof data !== "object" || Object.keys(data).length !== 6) return denied();
+      if (!data || typeof data !== "object" || Object.keys(data).length !== (identity ? 7 : 6)) return denied();
     }
     const issue = route[1] === "request" || route[1] === "room-request";
     const land = catalog.releases.find(row => row.id === data.id);
     if (!land || !land.repository || !land.file || !land.origin || land.origin === url.origin ||
-        (room && land.rooms !== true)) return denied();
+        (room && (land.rooms !== true || land.roomURL)) ||
+        (identity && (!land.roomURL || data.audience !== land.roomURL || land.rooms !== true))) return denied();
     const path = "/x/" + (land.slug || land.id);
     if (!socket && (data.file !== land.file || data.origin !== land.origin || data.path !== path)) return denied();
-    if (issue ? !token(data.challenge) || !Object.hasOwn(data, "revision") :
+    if (issue || identity ? !token(data.challenge) || !Object.hasOwn(data, "revision") :
         !token(data.code) || !token(data.verifier)) return denied();
 
     const look = await appearance(env, player, handle);
-    if (!look || (issue && data.revision !== look.digest)) return denied();
+    if (!look || ((issue || identity) && data.revision !== look.digest)) return denied();
+    if (identity) {
+      // Renewals use the same session, moderation and public body checks.
+      // Neither the operator nor a land package supplies the visitor's name.
+      const scope = roomScope(env.SITE_ORIGIN, land);
+      const subject = await subjectFor(env.LAND_TRAVEL_KEY, land, player.id);
+      return json(await signLandIdentity(JSON.parse(env.LAND_ROOM_SIGNING_JWK), scope, data.challenge,
+        { subject, handle, revision: look.digest }));
+    }
     const target = [land.repository, land.origin, land.file, path];
     if (room) target.push("room-v1");
     if (room && land.duels) {

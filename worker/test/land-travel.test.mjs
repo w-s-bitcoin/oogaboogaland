@@ -9,6 +9,8 @@ import { randomToken } from "../src/crypto.js";
 import { appearances } from "../src/appearance-revisions.js";
 import { LandRoster, LandRoom } from "../src/land-room.js";
 import { validLandPose } from "../src/land-wire.js";
+import { landVerifier, roomScope, signLandIdentity } from "../src/land-identity.js";
+import { createVerifiedLandRoom } from "../../experiments/player-sdk/room-server.mjs";
 import { VISUAL_LOWS, VISUAL_LIMITS } from "../src/protocol.js";
 
 const origin = "https://site.test";
@@ -123,6 +125,41 @@ test("contract: an authenticated visit belongs to one session, one visible chara
   assert.equal((await connect(oldRelease)).status, 403);
   env.LAND_TRAVEL_CATALOG = catalog;
   delete env.LAND_ROOMS;
+  // A self-hosted operator gets a scoped identity without the OBL room
+  // binding. Both the account and its active body still come from OBL.
+  const external = { ...catalog.releases[0], rooms:true, roomURL:"wss://rooms.builder.test/room/coast" };
+  env.LAND_TRAVEL_CATALOG = { ...catalog, releases:[external] };
+  const pair = await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
+  const publicKey = await crypto.subtle.exportKey("jwk",pair.publicKey);
+  const identity = (fields={},who=cookie) => post("room-identity",
+    {...coast,challenge,revision:null,audience:external.roomURL,...fields},who);
+  assert.equal((await identity()).status,503);
+  env.LAND_ROOM_SIGNING_JWK = JSON.stringify(await crypto.subtle.exportKey("jwk",pair.privateKey));
+  assert.equal((await identity({},"")).status,401);
+  assert.equal((await identity({revision:"a".repeat(64)})).status,403);
+  assert.equal((await identity({audience:"wss://another.test/room/coast"})).status,403);
+  const signed = await identity();
+  assert.equal(signed.status,200);
+  assert.equal(signed.headers.get("cache-control"),"no-store");
+  const packet = await signed.json(), claim = JSON.parse(packet.claim);
+  assert.deepEqual(Object.keys(claim).sort(),["expires","handle","nonce","revision","scope","subject"]);
+  const verify = await landVerifier(publicKey,origin,external);
+  const who = await verify(packet,challenge);
+  assert.equal(who.handle,me.character.handle);
+  assert.equal(who.subject,arrival.subject);
+  assert.equal(who.revision,null);
+  assert.equal(await verify(packet,randomToken()),null);
+  for (const change of [{repository:"another/coast"},{file:coast.file.replace("a".repeat(64),"b".repeat(64))},
+    {roomURL:"wss://rooms.other.test/room/coast"},{duels:arena}]) {
+    const otherVerifier = await landVerifier(publicKey,origin,{...external,...change});
+    assert.equal(await otherVerifier(packet,challenge),null);
+  }
+  DB.raw.prepare("UPDATE players SET banned_at = unixepoch() WHERE id = ?").run(profile.id);
+  assert.equal((await identity()).status,401);
+  DB.raw.prepare("UPDATE players SET banned_at = NULL WHERE id = ?").run(profile.id);
+  env.LAND_TRAVEL_CATALOG = catalog;
+  assert.equal((await identity()).status,403);
+  delete env.LAND_ROOM_SIGNING_JWK;
   const expired = await issue();
   DB.raw.exec("UPDATE land_travel_grants SET expires_at = unixepoch()");
   assert.equal((await visit(expired)).status, 403);
@@ -249,6 +286,55 @@ test("contract: only present peers hear pulses, switches survive until the last 
   const next = socket();
   room.join(next,{owner:4,handle:"New"},400);
   assert.equal(next.inbox[0].flags,0);
+});
+
+test("contract: verified sockets require a fresh proof on admission and renewal", async t => {
+  const release = {...catalog.releases[0],rooms:true,roomURL:"wss://rooms.builder.test/room/coast"};
+  const scope = roomScope(origin,release);
+  const keys = await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
+  const privateKey = await crypto.subtle.exportKey("jwk",keys.privateKey);
+  const publicKey = await crypto.subtle.exportKey("jwk",keys.publicKey);
+  const room = await createVerifiedLandRoom({issuer:origin,release,publicKey});
+  const visitor = {subject:randomToken(),handle:"Apple",revision:null};
+  const now = Date.now();
+  t.mock.method(Date,"now",()=>now);
+  class Socket extends EventTarget {
+    readyState=1;
+    next=Promise.withResolvers();
+    send(data) {
+      this.last=data==="pong" ? data : JSON.parse(data);
+      this.next.resolve(this.last);
+    }
+    close(code) { this.readyState=3; this.next.resolve(code); this.dispatchEvent(new Event("close")); }
+    input(packet) {
+      this.next=Promise.withResolvers();
+      this.dispatchEvent(new MessageEvent("message",{data:typeof packet==="string" ? packet : JSON.stringify(packet)}));
+      return this.next.promise;
+    }
+  }
+  const apple = new Socket(), second = new Socket();
+  room.accept(apple);
+  assert.equal(apple.last.type,"identify");
+  const proof = await signLandIdentity(privateKey,scope,apple.last.challenge,visitor);
+  const roster = await apple.input(proof);
+  assert.deepEqual(roster.players,[{handle:"Apple",id:roster.self}]);
+  room.accept(second);
+  assert.equal(await second.input(proof),4004);
+  assert.equal(apple.readyState,1);
+  Date.now.mock.mockImplementation(()=>now+46000);
+  room.sweep();
+  assert.equal(apple.last.type,"identify");
+  const renewal = await signLandIdentity(privateKey,scope,apple.last.challenge,visitor);
+  const verify = await landVerifier(publicKey,origin,release);
+  assert.deepEqual(await apple.input(renewal),{type:"renewed"});
+  Date.now.mock.mockImplementation(()=>now+61000);
+  room.sweep();
+  assert.equal(await verify(proof,JSON.parse(proof.claim).nonce),null);
+  assert.equal(apple.readyState,1);
+  assert.equal(await apple.input("ping"),"pong");
+  Date.now.mock.mockImplementation(()=>now+107000);
+  room.sweep();
+  assert.equal(apple.readyState,3);
 });
 
 function pier(enabled = true) {

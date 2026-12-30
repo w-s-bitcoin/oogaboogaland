@@ -22,13 +22,29 @@ calls. An owner without a publication can use the pinned island bake or a genera
 Replacing the pending grant or redeeming it is a single D1 write scoped to the session and land.
 
 The [arrival](../experiments/player-sdk/BUILDERS.md#account-travel) grants no API, room or
-voice access. A logout observed by this page ends the visit. With an approved multiplayer
-release and explicit visitor consent, the chamber requests a separate grant at
+voice access. A logout observed by this page ends the visit. When a visitor opts into
+an OBL-hosted multiplayer room, the chamber requests a separate grant at
 `/api/land-travel/room-request` after the game is ready. Only a same-origin WebSocket upgrade
 at `/api/land-travel/room/<id>` may redeem it. Travel and room grants have distinct purposes.
 The Worker checks the session, catalog and appearance again, consumes the grant and forwards
 the authenticated seat identity and approved body digest to [LandRoom](../worker/src/land-room.js)
 over its private binding.
+
+For [verified self-hosted rooms](../experiments/land-host/README.md#verified-self-hosted-preview)
+the trusted chamber opens the approved operator socket after consent. It sends the room's
+fresh challenge, audience, destination and current public body digest to the same-origin
+`/api/land-travel/room-identity` endpoint. The Worker checks the session, moderation,
+appearance and catalog. It signs a short-lived claim for this issuer, room URL, operator,
+land, installed file, frame origin, route and duel policy. The operator pins OBL's
+public key to verify the issuer. The operator consumes the challenge on that
+socket before verification and requires a new proof on reconnect. The SDK keeps the
+game frame out of the exchange. The OBL-hosted upgrade is disabled for this release.
+
+The reference server requests renewal 15 seconds before a 60-second lease expires.
+The challenge changes each time. A missing renewal, changed visitor or failed signature
+closes the connection. A new public body requires a new connection. There is no
+instant cross-operator revocation or guarantee that an independent operator honors
+its own room policy. The room retains authority only over its own game.
 
 One room serves one installed release. The chamber receives an initial roster and replacements
 on membership changes. A reconnect needs fresh authorization. Return closes the socket.
@@ -50,8 +66,8 @@ The room checks current membership, the match ID, countdown, weapon, recent pose
 arena bounds, reach and firing direction. It computes damage, expiry and outcomes.
 Live match records survive room hibernation. New poses are needed to score after waking.
 The pilot trusts clients for movement and has no ranked results, prizes or item transfers.
-The SDK uses the island's remote presentation pool and forgets departed actors. This pilot
-still shares the Worker and session database. See the [hosting plan](../experiments/land-host/ISOLATION.md).
+The SDK uses the island's remote presentation pool and forgets departed actors. Sign-in
+and renewal still use the OBL Worker. See the [hosting plan](../experiments/land-host/ISOLATION.md).
 
 ## Personal bedroom access
 

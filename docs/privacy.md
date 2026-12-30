@@ -41,6 +41,14 @@ seat and heartbeat on the active socket for authorization and expiry. The room h
 the latest pose and look per connection in memory for late arrivals. There is no stored
 room history or voice. The local preview uses fixture identities only.
 
+When the prompt names an independent room server, opting into that room connects
+directly to the operator. It sees the connection address, public multiplayer data,
+land-specific subject, handle, public appearance digest and a short-lived signed
+proof. The proof also names the destination, challenge and expiry. The chamber
+renews it during play. OBL keeps its session, account ID and signing key private.
+The reference server keeps seats in memory. A third-party operator controls its
+own retention. Guest and solo visits do not connect to the room.
+
 For an optional duel, the room receives the challenge and response, then attack inputs
 including rifle aim. It uses the participants' recent poses and keeps a match ID,
 opponent seat, health, ammunition allowance, arena position and timers on live sockets.

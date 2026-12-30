@@ -258,7 +258,37 @@ function connected(socket, visitor) {
 
 Use a stable private string for each account, a unique public Ooga handle and the SHA-256 hex digest of an approved public character, or null for a generated Ooga. Supply these values from your own server. Keep all sockets for a room on one process. Sessions and match state end on restart. Close sockets on logout or revocation. Your service owns authentication, character delivery, origin checks, rate limits, moderation, uptime and costs.
 
-Keep your game sandboxed. Your trusted chamber connects to your own admission and WebSocket routes. The [reference client](../land-host/room-client.js) shows where those routes connect to the SDK. A self-hosted account is local to your service. Access to live OBL identities or a directory listing requires a separate integration. Never request an OBL session cookie or include a private key in a game package.
+Keep your game sandboxed. Your trusted chamber connects to your own admission and WebSocket routes. The [reference client](../land-host/room-client.js) shows where those routes connect to the SDK. A self-hosted account is local to your service. Never request an OBL session cookie or include a private key in a game package.
+
+### Welcome verified OBL players
+
+Use this optional integration when OBL handles sign-in and your server runs multiplayer. [Try the two-player preview](../land-host/README.md#verified-self-hosted-preview). Use the same game code and `"multiplayer": true` declaration as an OBL-hosted room. The operator approves a dedicated room URL separately from your land package. OBL issues a proof only for an approved release. Listing a website alone gives it no account access.
+
+```js
+import {createVerifiedLandRoom, PROTOCOL} from "./experiments/player-sdk/room-server.mjs";
+
+// Server startup. Load trusted configuration from the installation.
+const room = await createVerifiedLandRoom({issuer, release, publicKey});
+const timer = setInterval(() => room.sweep(), 1000);
+// Check Origin against issuer and the path against release.roomURL.
+// Negotiate PROTOCOL on upgrade. Pass the open socket without a player name.
+function connected(socket) {
+  room.accept(socket);
+}
+```
+
+Use a dedicated WSS endpoint and pin the chamber origin, exact approved release record and public verification JWK out of band. The [loopback operator](../land-host/operator-preview.mjs) demonstrates the upgrade. Close sockets and clear the timer on shutdown. Keep rooms for local accounts separate from rooms for verified visitors.
+
+The adapter sends a random challenge for each connection. The chamber returns an OBL-signed response for that connection. The room verifies the response before adding the player and renews it during play. A failure ends room membership. A reconnect must prove identity again. The operator sees the land-specific subject, public handle, public body digest and normal multiplayer data. Your frame receives the same `visit.room` snapshots either way. A room cannot use the proof to write to OBL inventory, start voice or authorize a purchase.
+
+### Adopt future SDK changes
+
+The pilot packages the SDK into the installed game file. Pin the checkout commit used by the installer and the server adapter. `protocol: 1` identifies the integration contract. The `three` field selects the renderer version. Neither selects an SDK release.
+
+1. Keep a working build and its matching room configuration. Existing installed files keep their bundled runtime.
+2. Try the new SDK commit in a preview. Compatible fixes to the camera, controls or animation can ship through a rebuild without changing your game source. Optional features can add callbacks or manifest declarations. Continue to support visitors who decline a feature.
+3. For a new network feature, upgrade the room to understand it before enabling the client. Keep previous messages working or use a new protocol and a separate room. Test the previous and candidate builds, guest play, two players and reconnect.
+4. Review the new artifact, publish its matching catalog and server configuration together, and drain existing rooms. A different installed file changes the identity scope. Roll back the artifact and configuration together.
 
 ## Shared interactions
 

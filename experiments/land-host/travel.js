@@ -8,6 +8,7 @@ function askLandVisit(BL,visit,open,cancel) {
   const row=BL.characters.get(handle), account=BL.net?.state.me?.id;
   const controller=new AbortController(), {signal}=controller;
   const signIn=accountOnly && !account && BL.net.state.backend && BL.net.state.resolved;
+  const previewSlot=!accountOnly && release.roomURL && location.pathname.startsWith("/second/") ? "/second" : "";
   const stillHere=()=>pilot.player.traits.name===handle && BL.net?.state.me?.id===account &&
     (!accountOnly || (account && BL.net.ownCharacter()?.handle===handle)) &&
     row && BL.characters.get(handle)===row && (accountOnly || row.baked || row.generated) && !row.filtered && !row.withdrawn &&
@@ -16,7 +17,7 @@ function askLandVisit(BL,visit,open,cancel) {
     return btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
   }
   async function post(op,data,signal=controller.signal) {
-    const response=await fetch((accountOnly ? "/api/land-travel/" : "/_travel/")+op,{
+    const response=await fetch((accountOnly ? "/api/land-travel/" : previewSlot+"/_travel/")+op,{
       method:"POST",credentials:accountOnly ? "same-origin" : "omit",redirect:"error",
       headers:{"Content-Type":"application/json"},body:JSON.stringify({...destination,...data}),signal});
     if (!response.ok) throw new Error("Visit declined");
@@ -29,7 +30,9 @@ function askLandVisit(BL,visit,open,cancel) {
     return {code,verifier};
   }
   const shared=el("land-shared");
-  el("land-duel-notice").textContent=release.duels ? " Duels at "+release.duels.name+" require both players to agree." : "";
+  el("land-duel-notice").textContent=(release.roomURL ? " The independent server at "+new URL(release.roomURL).host+
+    " receives your public Ooga, a land-specific ID and your connection address." : "")+
+    (release.duels ? " Duels at "+release.duels.name+" require both players to agree." : "");
   el("land-sharing").hidden=signIn || !release.rooms || !stillHere();
   shared.checked=false;
   el("land-title").textContent="Visit "+name+"?";
@@ -65,12 +68,14 @@ function askLandVisit(BL,visit,open,cancel) {
       if (!stillHere() || arrival.mode!==(accountOnly ? "account" : "local") || arrival.id!==id || arrival.handle!==handle ||
           arrival.revision!==revision || !arrival.subject) throw new Error("Visit declined");
       if (release.rooms && shared.checked) {
-        visit.connectRoom=()=>joinLandRoom(BL,visit,signal=>{
+        visit.connectRoom=()=>joinLandRoom(BL,visit,(signal,challenge)=>{
           const current=BL.characters.get(handle);
           if (!current || current.filtered || current.withdrawn || BL.characters.visibility?.blocked(handle) ||
               accountOnly && (account!==BL.net.state.me?.id || BL.net.ownCharacter()?.handle!==handle))
             throw new Error("Visitor changed");
-          return grant("room-request",current.baked ? BL.lifehash.hash(JSON.stringify(current.baked)) : null,signal);
+          const revision=current.baked ? BL.lifehash.hash(JSON.stringify(current.baked)) : null;
+          return release.roomURL ? post("room-identity",{challenge,revision,audience:release.roomURL},signal) :
+            grant("room-request",revision,signal);
         });
       }
       open(arrival);

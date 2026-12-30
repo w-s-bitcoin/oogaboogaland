@@ -16,7 +16,23 @@ Each `--rooms=<land-id>` approves one installed release. Account builds also req
 
 To try [duels](../player-sdk/BUILDERS.md#optional-duels), review the open deck in the release's `duelArena` and add `--duels=breakwater` to that command. On the pier choose **Duel**, then **Challenge Tidewalker**. Accept on the second screen. Wait for the countdown and release **V** within reach. Check both health bars. Try **Yield** or walk out of the arena for ten seconds. A room without this flag keeps combat local.
 
-The local preview doubles as a [self-hosted example](../player-sdk/BUILDERS.md#run-your-own-room-server). A builder can run the same game and rooms under their own identities. The [separate hosting plan](ISOLATION.md) covers the extra work needed to connect independently operated services to live OBL accounts.
+The local preview doubles as a [self-hosted example](../player-sdk/BUILDERS.md#run-your-own-room-server). A builder can run the same game and rooms under their own identities.
+
+## Verified self-hosted preview
+
+With a current connected package, Node 22 with built-in SQLite and Deno 2, run this from the SDK checkout.
+
+```sh
+node experiments/land-host/build.mjs --travel --rooms=breakwater --duels=breakwater --self-host=breakwater --port=8176 --land=../breakwater-build/ooga/connected
+```
+
+Open [the apple](http://127.0.0.1:8176/x/breakwater) and [Tidewalker](http://127.0.0.1:8176/second/x/breakwater). Check the room address on each consent screen. Choose **Join the shared room** and **Visit as my Ooga**. Challenge the other visitor on the pier. Check that the duel and both health bars survive a minute. Return one visitor and try **Play as guest**. The other visitor should be alone.
+
+The [chamber preview](verified-preview.mjs) uses simulated GitHub responses, two test sessions, the OBL Worker routes and an in-memory database with the OBL migrations. The second URL selects the second fixture. Keep it on loopback. The game listens on the next port. An [independent Deno process](operator-preview.mjs) listens two ports above the chamber with only public release configuration and an ephemeral public key. Restarting discards the keys, accounts and room.
+
+For an approved HTTPS account build, specify `--rooms=breakwater --self-host=breakwater@wss://rooms.example.org/room/breakwater` alongside `--accounts` and your release. Use an isolated, cookie-free server on a dedicated operator domain. The installer pins the exact socket in the chamber's policy and catalog. The land package cannot provide the URL. Configure the OBL Worker secret `LAND_ROOM_SIGNING_JWK` with a dedicated private ECDSA P-256 JWK encoded as JSON. Give the operator only its public JWK, the trusted issuer origin and that release's catalog row. Keep the signing key separate from `LAND_TRAVEL_KEY`. A verified external room needs no `LAND_ROOMS` binding.
+
+See the [server adapter](../player-sdk/BUILDERS.md#welcome-verified-obl-players) and [isolation plan](ISOLATION.md). Live onboarding, key rotation, quotas and incident response require separate operational review.
 
 ## Play the example
 

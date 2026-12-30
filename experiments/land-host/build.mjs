@@ -5,6 +5,7 @@ import { localSites, serveLands } from "../player-sdk/land-server.mjs";
 import { loadThree } from "../player-sdk/runtime.mjs";
 import { defaultThree } from "../player-sdk/versions.mjs";
 import { buildDirectory } from "./directory.mjs";
+import { roomScope } from "../../worker/src/land-identity.js";
 import { reviewedLand } from "./review.mjs";
 import { MANIFEST_BYTES, parseManifest } from "../../worker/src/ooga-manifest.js";
 import { OUTFITS_PATH, OUTFITS_BYTES, parseOutfits } from "../../worker/src/repository-outfits.js";
@@ -19,6 +20,8 @@ const out = resolve(root, "untracked/breakwater");
 mkdirSync(out, { recursive: true });
 const accounts=process.argv.includes("--accounts"), travel=process.argv.includes("--travel");
 const rooms=process.argv.slice(2).filter(p=>p.startsWith("--rooms=")).map(p=>p.slice(8));
+const external=process.argv.slice(2).filter(p=>p.startsWith("--self-host=")).map(p=>p.slice(12));
+if (external.length && !rooms.length) throw new Error("Approve --rooms=<land-id> before self-hosting");
 const duels=process.argv.slice(2).filter(p=>p.startsWith("--duels=")).map(p=>p.slice(8));
 if (duels.some(id=>!rooms.includes(id))) throw new Error("Approve --rooms=<land-id> before enabling duels");
 if (rooms.length && !accounts && !travel) throw new Error("Use --rooms=<land-id> with --travel or --accounts");
@@ -70,7 +73,7 @@ const runtime=loadThree(out).script+"\n;\n"+sdk;
 const approved=process.argv.slice(2).filter(arg=>arg.startsWith("--reviewed="));
 if (approved.length && !sites) throw new Error("Reviewed releases require --travel or --accounts");
 const base=approved.length ? resolve(out,"reviewed") : out;
-const target=sites ? resolve(base,"isolated",accounts ? "accounts" : rooms.length ? "rooms" : "travel") : base;
+const target=sites ? resolve(base,"isolated",accounts ? "accounts" : external.length ? "verified" : rooms.length ? "rooms" : "travel") : base;
 const play=resolve(target,"play"), games=sites ? resolve(target,"games") : play;
 mkdirSync(play, { recursive: true });
 mkdirSync(games, { recursive: true });
@@ -107,6 +110,18 @@ if (accounts || travel || process.argv.includes("--bifrost") || extra.length) {
       release.duels=release.duelArena;
     }
   }
+  // Only the operator supplies network destinations. Validate before writing
+  // either the browser policy or the private account catalog.
+  for (const spec of external) {
+    const [id,endpoint,...rest]=spec.split("@");
+    const release=releases.find(row=>row.id===id);
+    if (!release?.rooms || release.roomURL || rest.length || (travel ? endpoint!==undefined : !endpoint))
+      throw new Error("Use --self-host=<id> locally or --self-host=<id>@wss://host/room/<id> with --accounts");
+    release.roomURL=travel ? "ws://127.0.0.1:"+(port+2)+"/room/"+id : endpoint;
+    roomScope(sites.chamber,release);
+  }
+  if (travel && external.length && rooms.some(id=>!releases.find(r=>r.id===id).roomURL))
+    throw new Error("Use separate local previews for verified and chamber-hosted rooms");
   buildDirectory(target,accounts ? null : player,looks,releases,travel || accounts);
   const hosting={sites,releases:releases.map(({id,file,origin})=>({id,file,origin}))};
   if (sites) writeFileSync(resolve(games,"releases.json"),JSON.stringify(hosting,null,2)+"\n");
@@ -121,7 +136,7 @@ if (accounts || travel || process.argv.includes("--bifrost") || extra.length) {
       if (baked.validate(body)) throw new Error("Invalid island bake: "+file);
       bundled[body.character.handle]=hash(JSON.stringify(body),"sha256","hex");
     }
-    const catalog={chamber:sites.chamber,releases:releases.map(({id,slug,file,repository,origin,commit,reviewId,rooms,duels})=>({id,slug,file,repository,origin,commit,reviewId,rooms,duels})),bundled};
+    const catalog={chamber:sites.chamber,releases:releases.map(({id,slug,file,repository,origin,commit,reviewId,rooms,duels,roomURL})=>({id,slug,file,repository,origin,commit,reviewId,rooms,duels,roomURL})),bundled};
     writeFileSync(resolve(target,"catalog.json"),JSON.stringify(catalog,null,2)+"\n");
     writeFileSync(resolve(play,"_headers"),"/*\n  Content-Security-Policy: frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n");
   }
@@ -134,11 +149,17 @@ if (accounts || travel || process.argv.includes("--bifrost") || extra.length) {
       if (JSON.parse(player).character.handle.toLowerCase()===second.character.handle.toLowerCase()) throw new Error("Use distinct players");
       buildDirectory(target,Buffer.from(JSON.stringify(second)),{second:true,
         pets:{format:1,active:"bearded-dragon",sizes:{"bearded-dragon":85}}},releases,true);
-      const local=spawn("deno",["run","--no-prompt","--no-config","--allow-net=127.0.0.1:"+port,
-        "--allow-read="+play,resolve(here,"room-preview.mjs"),play],{stdio:["pipe","inherit","inherit"]});
-      local.stdin.end(JSON.stringify({origin:sites.chamber,releases,players:[JSON.parse(player),second]}));
-      local.on("error",()=>{ console.error("Local rooms need Deno 2 on PATH"); process.exitCode=1; server.close(); });
-      local.on("exit",code=>{ process.exitCode=code || 0; server.close(); });
+      const preview={origin:sites.chamber,releases,players:[JSON.parse(player),second]};
+      if (external.length) {
+        const {serveVerifiedPreview}=await import("./verified-preview.mjs");
+        await serveVerifiedPreview(play,preview,server);
+      } else {
+        const local=spawn("deno",["run","--no-prompt","--no-config","--allow-net=127.0.0.1:"+port,
+          "--allow-read="+play,resolve(here,"room-preview.mjs"),play],{stdio:["pipe","inherit","inherit"]});
+        local.stdin.end(JSON.stringify(preview));
+        local.on("error",()=>{ console.error("Local rooms need Deno 2 on PATH"); process.exitCode=1; server.close(); });
+        local.on("exit",code=>{ process.exitCode=code || 0; server.close(); });
+      }
     } else serveTravel(play,releases,JSON.parse(player),sites.chamber).once("close",()=>server.close());
   }
   console.log(resolve(play,"index.html"));

@@ -12,7 +12,11 @@ node experiments/land-host/build.mjs --travel --rooms=breakwater --land=../break
 
 Open [your local visitor](http://127.0.0.1:8160/x/breakwater) and [Tidewalker](http://127.0.0.1:8160/second/x/breakwater) in separate tabs. In each, check **Join the shared room** and choose **Visit as my Ooga**. The apple and a generated Tidewalker should appear on the pier with different companions. Walk, turn, press **2** for the rifle, **J** for the jetpack and **P** to drive a pet. Look from the other tab after each change. Expand **2 players** to see the roster. Return one visitor to ₿IFRÖST and the other sees **1 player**. A guest or an unchecked box keeps the visit solo. These public test identities work only on loopback. The optional preview uses Deno's built-in WebSocket server and shares the [membership code](../../worker/src/land-room.js) with the Worker.
 
-Each `--rooms=<land-id>` approves one installed release. Account builds also require the operator to bind the `LandRoom` Durable Object as `LAND_ROOMS` on the test Worker and install the updated private catalog. The repository's deployment configurations leave it disabled. Only the chamber can request a seat. The chamber relays movement and active looks only for the approved release. The room draws no conclusions about combat or inventory from these poses. See [separate hosting](ISOLATION.md) for the path from this pilot to independently operated lands.
+Each `--rooms=<land-id>` approves one installed release. Account builds also require the operator to bind the `LandRoom` Durable Object as `LAND_ROOMS` on the test Worker and install the updated private catalog. The repository's deployment configurations leave it disabled. Only the chamber can request a seat. The chamber relays movement and active looks only for the approved release.
+
+To try [duels](../player-sdk/BUILDERS.md#optional-duels), review the open deck in the release's `duelArena` and add `--duels=breakwater` to that command. On the pier choose **Duel**, then **Challenge Tidewalker**. Accept on the second screen. Wait for the countdown and release **V** within reach. Check both health bars. Try **Yield** or walk out of the arena for ten seconds. A room without this flag keeps combat local.
+
+The local preview doubles as a [self-hosted example](../player-sdk/BUILDERS.md#run-your-own-room-server). A builder can run the same game and rooms under their own identities. The [separate hosting plan](ISOLATION.md) covers the extra work needed to connect independently operated services to live OBL accounts.
 
 ## Play the example
 

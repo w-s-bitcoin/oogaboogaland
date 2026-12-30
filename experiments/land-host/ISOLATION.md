@@ -10,6 +10,8 @@ The pilot gives each release a reviewed artifact, an isolated frame, a host-cont
 
 The pilot still packages game files together, serves their hostnames from one process, and uses the same Worker, room binding and account database for room admission and revocation. An exception on one upgrade can return 503 locally. A shared deployment failure, exhausted account quota or provider suspension could affect all of them. An iframe also shares the visitor's device resources. Do not use the pilot as the production isolation boundary.
 
+Builders can also [host the full game and room service](../player-sdk/BUILDERS.md#run-your-own-room-server) under their own identities. The loopback example uses the portable SDK room adapter for membership, remote Oogas, shared scenery and optional duels. Operators can use their own account service and pay their infrastructure provider directly. Linking those deployments to a verified OBL identity still needs the scoped grant and revocation work below.
+
 ## What to share
 
 - **OBL** owns sign-in, publication validation and moderation, the directory, an allowlist of approved releases, per-land admission and a working return path. The island loads without contacting a land, including at startup and when opening the directory. Serve a cached listing if an operator is offline. Never import a land's code into the OBL page or Worker.

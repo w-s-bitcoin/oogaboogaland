@@ -1,6 +1,7 @@
 // One room per installed land release. Only the verified seat can name a
-// sender or a body. Poses describe the drawing, never an authoritative hit.
+// sender or a body. The optional duel engine judges attacks against recent poses.
 import { validLandAction, validLandPose } from "./land-wire.js";
+import { LandDuels } from "./land-duels.js";
 const LIMIT = 8, IDLE = 90000;
 export const PROTOCOL = "obl.land.v1";
 export function roomProof(header) {
@@ -13,15 +14,17 @@ export function roomProof(header) {
 // Both the loopback host and a hibernating Cloudflare room use this same
 // membership protocol. A new socket for an account replaces just its old seat.
 export class LandRoster {
-  constructor() {
+  constructor(arena = null) {
     this.seats = new Map();
     this.latest = new WeakMap();
     this.flags = 0;
+    this.duels = arena ? new LandDuels(this, arena) : null;
   }
   join(ws, who, now = Date.now()) {
     this.sweep(now);
     for (const [other, seat] of this.seats) {
       if (seat.owner !== who.owner) continue;
+      this.duels?.leave(other);
       this.seats.delete(other);
       this.latest.delete(other);
       other.close(4001, "Joined elsewhere");
@@ -34,6 +37,7 @@ export class LandRoster {
     let slot = 0;
     while (taken.has(slot)) slot++;
     const seat = { ...who, slot, id: crypto.randomUUID(), seen: now, flags: this.flags };
+    if (this.duels) seat.arena = this.duels.arena;
     this.seats.set(ws, seat);
     this.publish();
     // Late arrivals can see even a backgrounded tab. Never retain a history.
@@ -61,6 +65,7 @@ export class LandRoster {
     }
   }
   leave(ws) {
+    this.duels?.leave(ws);
     this.latest.delete(ws);
     if (this.seats.delete(ws)) this.publish();
   }
@@ -81,6 +86,7 @@ export class LandRoster {
     if (typeof data !== "string" || data.length > 8192) return false;
     let value;
     try { value = JSON.parse(data); } catch { return false; }
+    if (value?.duel !== undefined) return !!this.duels && this.duels.request(ws, value, now);
     let last = this.latest.get(ws);
     if (!last) this.latest.set(ws, last = {});
     const { id } = seat;
@@ -107,6 +113,7 @@ export class LandRoster {
       // A little burst allowance for network jitter. Never queue old poses.
       if (last.next > now + 100) return true;
       last.next = Math.max(now, last.next || 0) + 50;
+      this.duels?.pose(ws, value, now);
       type = "pose";
       packet = { type, id, data: value };
     } else {
@@ -132,7 +139,9 @@ export class LandRoster {
   sweep(now) {
     let changed = false;
     for (const [ws, seat] of this.seats) {
+      this.duels?.check(ws, now);
       if (now - seat.seen < IDLE) continue;
+      this.duels?.leave(ws);
       this.seats.delete(ws);
       this.latest.delete(ws);
       ws.close(4000, "Idle");
@@ -152,6 +161,7 @@ export class LandRoom {
     for (const ws of ctx.getWebSockets()) {
       const seat = ws.deserializeAttachment();
       if (seat && ws.readyState === 1) {
+        if (seat.arena && !this.room.duels) this.room.duels = new LandDuels(this.room, seat.arena);
         this.room.seats.set(ws, seat);
         this.room.flags |= seat.flags;
       }
@@ -161,6 +171,10 @@ export class LandRoom {
     const owner = Number(request.headers.get("x-land-owner"));
     const handle = request.headers.get("x-land-handle"), session = request.headers.get("x-land-session");
     if (request.headers.get("upgrade") !== "websocket" || !Number.isSafeInteger(owner) || owner < 1 || !session || !handle)
+      return new Response(null, { status: 403 });
+    const arena = request.headers.get("x-land-arena");
+    if (!this.room.seats.size) this.room = new LandRoster(arena && JSON.parse(arena));
+    if ((this.room.duels ? JSON.stringify(this.room.duels.arena) : null) !== arena)
       return new Response(null, { status: 403 });
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);

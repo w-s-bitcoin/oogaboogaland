@@ -4,6 +4,7 @@ import { allowed, clientIp, fromSite, getSessionFromRequest, json, readBody } fr
 import { randomToken, sha256Hex, toBase64Url } from "./crypto.js";
 import { visibleRevisions } from "./appearance-revisions.js";
 import { roomProof } from "./land-room.js";
+import { validLandArena } from "./land-wire.js";
 
 const TOKEN = /^[A-Za-z0-9_-]{43}$/, DIGEST = /^[a-f0-9]{64}$/;
 const token = value => typeof value === "string" && TOKEN.test(value);
@@ -87,6 +88,10 @@ export const handleLandTravel = async (request, env, url) => {
     if (!look || (issue && data.revision !== look.digest)) return denied();
     const target = [land.repository, land.origin, land.file, path];
     if (room) target.push("room-v1");
+    if (room && land.duels) {
+      if (!validLandArena(land.duels)) return denied();
+      target.push(land.duels);
+    }
     const destination = JSON.stringify(target);
     const revision = JSON.stringify([handle, look.revision]);
     const code = issue ? randomToken() : data.code;
@@ -113,6 +118,7 @@ export const handleLandTravel = async (request, env, url) => {
       const key = await sha256Hex(JSON.stringify([land.id, destination]));
       return await env.LAND_ROOMS.getByName(key).fetch("https://land-room.internal/join", {
         headers: { upgrade: "websocket", "x-land-owner": String(player.id),
+          ...(land.duels ? { "x-land-arena": JSON.stringify(land.duels) } : {}),
           "x-land-handle": handle, "x-land-digest": look.digest || "", "x-land-session": session.token_hash }
       });
     }

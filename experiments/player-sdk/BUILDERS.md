@@ -209,6 +209,57 @@ Keep stepping the visitor and drawing its existing Three.js group. The SDK adds 
 
 Use the first joined snapshot's zero-based `slot` to select a safe spawn, as Breakwater does on the pier. Avoid moving the player again on roster changes and reconnects. Only the chamber opens sockets.
 
+## Optional duels
+
+Keep the normal visitor weapons and add these fields to `land.json` for a flat, open arena. Coordinates are in metres. The floor is the walking height for the Ooga's feet. Keep walls, cover and moving props outside the rectangle. Breakwater uses the clear section of the pier.
+
+```json
+{
+  "multiplayer": true,
+  "duelArena": { "name": "Breakwater Pier", "x": [-1.6, 1.6], "z": [-2.3, 8.6], "floor": 0.067 }
+}
+```
+
+The operator must also approve the arena. [Test both players](../land-host/README.md#two-player-room-preview) with `--rooms=breakwater --duels=breakwater`. Omit the second flag for a peaceful room. Guest and solo visits stay peaceful. A land that disables visitor weapons should omit the arena.
+
+The chamber owns challenges, acceptance, the countdown, health, yield and the result. Players fight with the usual melee and rifle controls. The SDK lends ammunition for the match and restores the previous loadout on exit. The room decides hits and outcomes using the latest positions, weapon states and attack inputs. It accepts no damage, hit or score claims from a game. Movement and equipment are still reported by clients. Use this for friendly matches. Ranked play and prizes need authoritative movement, equipment and terrain checks.
+
+No game callback is required. For local presentation, read `visit.duel` or pass `duelChanged(state, visit)` to `attachOogaGame`. A custom loop can use `connectOogaLand` with `duelChanged(state)`. The snapshot applies to the local participant only. Clear effects when the state is null, the phase changes or the visit ends.
+
+```js
+function duelChanged(state) {
+  if (state?.phase === "active") showArenaLights(state.hp, state.opponentHP);
+  else hideArenaLights();
+}
+```
+
+### Run your own room server
+
+You can host your own chamber, game files and backend. The [server adapter](room-server.mjs) runs from this checkout with standard WebSockets and Web Crypto. It needs no Cloudflare binding, OBL login or paid OBL service. The [Deno preview](../land-host/room-preview.mjs) uses this exact adapter with two local identities. Keep those fixture identities on loopback.
+
+```js
+import {createLandRoom, PROTOCOL} from "./experiments/player-sdk/room-server.mjs";
+
+// Once per release and room, on the server. Omit duelArena to disable duels.
+const room = createLandRoom({duelArena: reviewedArena});
+const timer = setInterval(() => room.sweep(), 1000);
+
+// After verifying the origin, sign-in and permission for this exact room,
+// negotiate PROTOCOL on upgrade and call this with the open socket.
+function connected(socket, visitor) {
+  room.join(socket, {
+    subject: visitor.opaqueId,
+    handle: visitor.publicHandle,
+    revision: visitor.approvedBodyDigest ?? null
+  });
+}
+// On shutdown close the sockets and clearInterval(timer).
+```
+
+Use a stable private string for each account, a unique public Ooga handle and the SHA-256 hex digest of an approved public character, or null for a generated Ooga. Supply these values from your own server. Keep all sockets for a room on one process. Sessions and match state end on restart. Close sockets on logout or revocation. Your service owns authentication, character delivery, origin checks, rate limits, moderation, uptime and costs.
+
+Keep your game sandboxed. Your trusted chamber connects to your own admission and WebSocket routes. The [reference client](../land-host/room-client.js) shows where those routes connect to the SDK. A self-hosted account is local to your service. Access to live OBL identities or a directory listing requires a separate integration. Never request an OBL session cookie or include a private key in a game package.
+
 ## Shared interactions
 
 Use a pulse for a momentary effect and a switch for something a late visitor should see. Each release assigns its own numeric keys from 0 through 15. The two sets are independent. Breakwater uses pulse 0 for the bell and switch keys 0 and 1 for the lighthouse and windmill.

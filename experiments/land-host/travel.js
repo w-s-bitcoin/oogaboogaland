@@ -29,6 +29,7 @@ function askLandVisit(BL,visit,open,cancel) {
     return {code,verifier};
   }
   const shared=el("land-shared");
+  el("land-duel-notice").textContent=release.duels ? " Duels at "+release.duels.name+" require both players to agree." : "";
   el("land-sharing").hidden=signIn || !release.rooms || !stillHere();
   shared.checked=false;
   el("land-title").textContent="Visit "+name+"?";

@@ -16,7 +16,7 @@ export function buildDirectory(out,player,{pets,movements,second=false},releases
     'const landStart=location.hash.slice(1);history.replaceState(null,"",(location.pathname==="/" ? "/index.html" : location.pathname)+"?'+route+'");';
   const code=[versionSource,read("../player-sdk/crossing.js"),read("../player-sdk/land-routes.js"),
     read("../player-sdk/land-host.js"),travel ? read("../../worker/src/land-wire.js").replaceAll("export ","")+"\n"+
-      read("room-client.js")+"\n"+read("travel.js") : "",accounts ? read("accounts.js") : read("directory.js")].join("\n");
+      read("duel-panel.js")+"\n"+read("room-client.js")+"\n"+read("travel.js") : "",accounts ? read("accounts.js") : read("directory.js")].join("\n");
   const css=read("directory.css")+read("../player-sdk/crossing.css")+(travel ? read("travel.css") : "");
   const markup=read("directory.html").replace("<!-- CROSSING -->",read("../player-sdk/crossing.html"));
   const directory=accounts ? markup.slice(markup.indexOf('<script type="application/octet-stream" id="land-releases">')) :

@@ -38,11 +38,18 @@ in another browser still requires separate coordination.
 
 The chamber resolves public bodies by digest and forwards the active look separately from
 bounded poses. A new body needs a new grant. A socket cannot choose the sender, supply
-a character file or change the roster. Equipment and poses describe only what to draw.
+a character file or change the roster. Equipment and poses are client reports.
 The chamber and room accept [bounded interactions](../experiments/player-sdk/BUILDERS.md#shared-interactions)
 from a joined seat. Pulses are delivered to current peers. The room merges switches
 into its roster snapshots and keeps their bits on the live socket attachments through hibernation.
-An empty room forgets the switches. No outcome can authorize a hit or affect OBL inventory.
+An empty room forgets the switches. Pulses and switches cannot authorize hits or affect OBL inventory.
+
+For [optional duels](../experiments/player-sdk/BUILDERS.md#optional-duels) the operator
+pins the arena in the room grant and room key. Both players opt in through the chamber.
+The room checks current membership, the match ID, countdown, weapon, recent poses,
+arena bounds, reach and firing direction. It computes damage, expiry and outcomes.
+Live match records survive room hibernation. New poses are needed to score after waking.
+The pilot trusts clients for movement and has no ranked results, prizes or item transfers.
 The SDK uses the island's remote presentation pool and forgets departed actors. This pilot
 still shares the Worker and session database. See the [hosting plan](../experiments/land-host/ISOLATION.md).
 

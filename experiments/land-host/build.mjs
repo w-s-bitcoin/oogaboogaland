@@ -19,6 +19,8 @@ const out = resolve(root, "untracked/breakwater");
 mkdirSync(out, { recursive: true });
 const accounts=process.argv.includes("--accounts"), travel=process.argv.includes("--travel");
 const rooms=process.argv.slice(2).filter(p=>p.startsWith("--rooms=")).map(p=>p.slice(8));
+const duels=process.argv.slice(2).filter(p=>p.startsWith("--duels=")).map(p=>p.slice(8));
+if (duels.some(id=>!rooms.includes(id))) throw new Error("Approve --rooms=<land-id> before enabling duels");
 if (rooms.length && !accounts && !travel) throw new Error("Use --rooms=<land-id> with --travel or --accounts");
 const port=Number(process.argv.find(p=>p.startsWith("--port="))?.slice(7) ?? (accounts ? 8164 : 8160));
 const sites=accounts && (process.env.OBL_CHAMBER_ORIGIN || process.env.OBL_LANDS_ORIGIN)
@@ -100,6 +102,10 @@ if (accounts || travel || process.argv.includes("--bifrost") || extra.length) {
     const release=releases.find(r=>r.id===id);
     if (!release?.multiplayer) throw new Error("Missing multiplayer declaration for "+id);
     release.rooms=true;
+    if (duels.includes(id)) {
+      if (!release.duelArena) throw new Error("Missing reviewed duel arena for "+id);
+      release.duels=release.duelArena;
+    }
   }
   buildDirectory(target,accounts ? null : player,looks,releases,travel || accounts);
   const hosting={sites,releases:releases.map(({id,file,origin})=>({id,file,origin}))};
@@ -115,7 +121,7 @@ if (accounts || travel || process.argv.includes("--bifrost") || extra.length) {
       if (baked.validate(body)) throw new Error("Invalid island bake: "+file);
       bundled[body.character.handle]=hash(JSON.stringify(body),"sha256","hex");
     }
-    const catalog={chamber:sites.chamber,releases:releases.map(({id,slug,file,repository,origin,commit,reviewId,rooms})=>({id,slug,file,repository,origin,commit,reviewId,rooms})),bundled};
+    const catalog={chamber:sites.chamber,releases:releases.map(({id,slug,file,repository,origin,commit,reviewId,rooms,duels})=>({id,slug,file,repository,origin,commit,reviewId,rooms,duels})),bundled};
     writeFileSync(resolve(target,"catalog.json"),JSON.stringify(catalog,null,2)+"\n");
     writeFileSync(resolve(play,"_headers"),"/*\n  Content-Security-Policy: frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n");
   }

@@ -8,6 +8,10 @@ function joinLandRoom(BL,visit,request) {
   let stopped=false, socket, timer, heartbeat, controller, attempts=0;
   const peers=new Map();
   let digest, joined=false, next=0, pulseNext=0, activated=0, seat=null;
+  const duels=visit.release.duels && landDuelPanel(visit,peers,packet=>{
+    if (joined && socket.readyState===WebSocket.OPEN && socket.bufferedAmount<8192)
+      socket.send(JSON.stringify(packet));
+  });
   function send(status,self=null,players=[],slot,flags=0) {
     visit.port.postMessage({op:"room",status,self,players,slot,flags});
   }
@@ -77,6 +81,7 @@ function joinLandRoom(BL,visit,request) {
     peers.delete(id);
   }
   function clear() {
+    duels?.reset();
     joined=false;
     seat=null;
     activated=pulseNext=0;
@@ -115,6 +120,10 @@ function joinLandRoom(BL,visit,request) {
         if (e.data==="pong") { last=Date.now(); return; }
         let msg;
         try { msg=JSON.parse(e.data); } catch { dropped(); return; }
+        if (msg?.type==="duel") {
+          if (joined) duels?.receive(msg,seat);
+          return;
+        }
         if (msg?.type==="pulse") {
           if (peers.has(msg.id) && landByte(msg.key,15) && landByte(msg.value,100))
             visit.port.postMessage({op:"pulse",id:msg.id,key:msg.key,value:msg.value});
@@ -147,6 +156,7 @@ function joinLandRoom(BL,visit,request) {
         activated|=msg.flags;
         next=0;
         send("joined",msg.self,msg.players.filter(p=>p.id===msg.self || peers.has(p.id)).map(({id,handle})=>({id,handle})),msg.slot,msg.flags);
+        duels?.roster();
         visit.refreshLook();
       };
     } catch { if (!signal.aborted) dropped(); }

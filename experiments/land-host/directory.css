@@ -9,6 +9,25 @@
 #land-back { position:absolute; z-index:2; top:max(22px,env(safe-area-inset-top)); right:max(24px,env(safe-area-inset-right));
   min-height:44px; padding:0 16px; border:1px solid var(--ui-face-edge); border-radius:var(--ui-r-pill); background:var(--ui-glass); font:650 14px var(--ui-font); color:var(--ui-text); cursor:pointer; }
 #land-back:is(:hover,:focus-visible) { border-color:var(--ui-gold); color:var(--ui-gold-bright); }
+#land-duels {
+  position:absolute; z-index:3; top:max(22px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%);
+  max-width:min(340px,calc(100% - 32px)); max-height:60vh; overflow:auto;
+  background:var(--ui-glass); border:1px solid var(--ui-face-edge); border-radius:18px;
+  font:600 14px/1.4 var(--ui-font); color:var(--ui-text); text-align:center;
+}
+#land-duel-status:not(:empty) { padding:9px 14px 4px; }
+#land-duel-status strong { color:var(--ui-gold-bright); }
+#land-duel-status div { display:flex; gap:8px; align-items:center; justify-content:space-between; overflow-wrap:anywhere; }
+#land-duel-status meter { width:100px; flex:1; min-width:65px; height:16px; }
+#land-duel-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:4px; }
+#land-duel-actions button { min-height:44px; padding:0 16px; border-radius:16px; font:inherit; overflow-wrap:anywhere; }
+#land-duel-actions button:first-child { color:var(--ui-gold-bright); }
+@media (min-width:1151px) and (max-width:1440px) {
+  #land-duels { left:56%; }
+}
+@media (max-width:1150px) {
+  #land-duels { top:calc(max(16px,env(safe-area-inset-top)) + 92px); }
+}
 @media (max-width:965px) {
   #land-appearance { top:calc(max(22px,env(safe-area-inset-top)) + 120px); right:50%; transform:translateX(50%); max-width:min(44ch,calc(100% - 32px)); text-align:center; }
 }

@@ -131,6 +131,7 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
       if (m?.op==="return") { close(m.view); return; }
       if (m?.op==="pose") { v.sendPose?.(m.data); return; }
       if (m?.op==="action") { v.sendAction?.(m.self,m.data); return; }
+      if (m?.op==="duel-attack") { v.attack?.(m.id,m.input); return; }
       if (m?.op!=="applied" || !v.latest || m.sequence!==v.latest) return;
       explain(v);
       v.refreshLook?.();

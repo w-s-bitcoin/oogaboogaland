@@ -5,6 +5,7 @@ import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Script } from "node:vm";
 import { controls } from "./build.mjs";
+import { validLandArena } from "../../worker/src/land-wire.js";
 import { characterVersions } from "./character-versions.mjs";
 import { checkVersion, defaultThree } from "./versions.mjs";
 import { aimMarkup, aimStyles, equipmentMarkup } from "./assemble.mjs";
@@ -19,12 +20,14 @@ const text=(s,max)=>typeof s==="string" && s && s===s.trim() && s.length<=max &&
 export function validateLand(row) {
   const versioned=row && Object.hasOwn(row,"three"), named=row && Object.hasOwn(row,"slug");
   const bodies=row && Object.hasOwn(row,"bodies"), multiplayer=row && Object.hasOwn(row,"multiplayer");
-  if (!row || Object.keys(row).length!==5+Number(versioned)+Number(named)+Number(bodies)+Number(multiplayer) ||
+  const arena=row && Object.hasOwn(row,"duelArena");
+  if (!row || Object.keys(row).length!==5+Number(versioned)+Number(named)+Number(bodies)+Number(multiplayer)+Number(arena) ||
+      (arena && (row.multiplayer!==true || !validLandArena(row.duelArena))) ||
       (multiplayer && typeof row.multiplayer!=="boolean") || row.protocol!==1 ||
       !slug(row.id) || row.id.startsWith("world-") || (named && !slug(row.slug)) ||
       !text(row.name,64) || !text(row.description,240) ||
       !text(row.repository,140) || !/^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9._-]*$/i.test(row.repository))
-    throw new Error("Invalid land.json. Expected protocol 1, id, name, description and repository, with optional slug, three, bodies and multiplayer.");
+    throw new Error("Invalid land.json. Expected protocol 1, id, name, description and repository, with optional slug, three, bodies, multiplayer and duelArena.");
   if (versioned) checkVersion(row.three);
   if (bodies) characterVersions.declare(row.bodies);
   return row;

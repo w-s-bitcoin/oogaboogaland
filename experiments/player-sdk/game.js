@@ -2,7 +2,7 @@
 // Use visit.step(dt) in the game's loop, or supply frame() to run one SDK-owned loop.
 function attachOogaGame(THREE, {
   scene, camera, renderer, canvas=renderer.domElement, resize, ready, changed, dispose,
-  frame, paused, action, ability, roomChanged, roomPulse, ...options
+  frame, paused, action, ability, roomChanged, roomPulse, duelChanged, ...options
 }, host=window) {
   if (!(scene instanceof THREE.Scene) || !(camera instanceof THREE.PerspectiveCamera))
     throw new Error("Use the supplied THREE instance for the scene and perspective camera");
@@ -11,7 +11,7 @@ function attachOogaGame(THREE, {
   const root=el("land-root"), bar=el("ooga-actions"), view=el("ooga-view");
   const listeners=new AbortController(), signal=listeners.signal;
   const position=new THREE.Vector3(), velocity=new THREE.Vector3();
-  let player, width, height, last, raf, arrival=null, held=false, closed=false;
+  let player, width, height, last, raf, arrival=null, duel=null, held=false, closed=false;
   let route=null, waypoint=0, stuck=0, room=null;
   const visit={
     position, velocity, signal, step, stop, walk,
@@ -22,6 +22,7 @@ function attachOogaGame(THREE, {
     get player() { return player; },
     get arrival() { return arrival; },
     get room() { return room; },
+    get duel() { return duel; },
     get actions() { return player?.actions; },
     get walking() { return !!route; },
     get paused() { return held; },
@@ -123,7 +124,9 @@ function attachOogaGame(THREE, {
     changed() { sync(0); changed?.(visit); controls(); },
     roomChanged(snapshot) { room=snapshot; roomChanged?.(room,visit); },
     roomPulse(event) { roomPulse?.(event,visit); },
+    duelChanged(snapshot) { duel=snapshot; duelChanged?.(duel,visit); },
     dispose() {
+      duel=null;
       room=null;
       closed=true;
       if (raf!==undefined) host.cancelAnimationFrame(raf);

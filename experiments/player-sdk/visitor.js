@@ -1,10 +1,10 @@
 // A land supplies its world, canvas and draw loop. The SDK owns the visit protocol.
 // A fresh sandbox receives one visitor and is destroyed on return.
-function connectOogaLand({open, resize, start, changed, roomChanged, roomPulse, dispose}, host=window) {
+function connectOogaLand({open, resize, start, changed, roomChanged, roomPulse, duelChanged, dispose}, host=window) {
   if (host.parent===host || host.origin!=="null") throw new Error("Open this land through ₿IFRÖST");
   const {port1:port,port2}=new MessageChannel();
   let rig, revision=0, pending=null, applying=false, closed=false, firstFrame;
-  let room=null;
+  let room=null, duel=null;
   function close() {
     if (closed) return;
     closed=true;
@@ -32,7 +32,14 @@ function connectOogaLand({open, resize, start, changed, roomChanged, roomPulse, 
     resize(m.width,m.height);
   }
   const sendPose=data=>port.postMessage({op:"pose",data});
+  const attack=input=>port.postMessage({op:"duel-attack",id:duel.id,input});
+  function match(snapshot) {
+    duel=snapshot && Object.freeze(snapshot);
+    rig.setDuel?.(duel?.phase==="active" ? attack : null);
+    duelChanged?.(duel);
+  }
   function roster({status,self,slot,flags=0,players}) {
+    if (duel && (status!=="joined" || self!==room?.self)) match(null);
     // A saved callback cannot send into a replacement seat or a later visit.
     const send=data=>{
       if (closed || !room || room.self!==self || room.status!=="joined" || !validLandAction(data)) return false;
@@ -50,6 +57,10 @@ function connectOogaLand({open, resize, start, changed, roomChanged, roomPulse, 
     try {
       if (m?.op==="leave") { leave(); return; }
       if (m?.op==="resize") { size(m); return; }
+      if (m?.op==="duel" && rig && room?.status==="joined") {
+        match(m.state);
+        return;
+      }
       if (m?.op==="pulse") {
         const player=room?.players.find(p=>p.id===m.id);
         if (player && player.id!==room.self && room.status==="joined")

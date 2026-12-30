@@ -76,9 +76,18 @@ function open(bytes, { canvas, width, height, groundAt, waterAt, onSplash, walka
     close:{ ...CLOSE_VIEW, groundAt:floor, maxStep:BL.pilot.WALK.step }, coarse:host.matchMedia("(pointer: coarse)").matches
   });
   Object.assign(hooks,pilot.hooks);
+  let duelAttack=null, loan=null;
   const shared = { root, input, hud, game:{}, world:{level:0}, playerName:name, weaponsEnabled:true,
     // Crew reports committed primary swings on release. A negative charge is a rifle bash.
-    onSwing(_,charge) { if (charge>=0) pendingStrike=charge; },
+    onSwing(_,charge) {
+      if (charge>=0) pendingStrike=charge;
+      if (duelAttack && policy.weapons==="visitor") duelAttack(charge<0 ? "bash" : "swing");
+    },
+    onPlayerShot(_,from,to) {
+      if (!duelAttack || policy.weapons!=="visitor") return;
+      const x=to.x-from.x, y=to.y-from.y, z=to.z-from.z, length=Math.hypot(x,y,z);
+      if (length>0) duelAttack([x/length,y/length,z/length]);
+    },
     aimSurface, absorbProjectile,
     viewYaw:0, groundAt:floor, walkable, jetpackAllowed:()=>policy?.jetpack!==false, reloadPolicy:reloadPolicy || {near:()=>false, available:()=>false},
     fx };
@@ -265,6 +274,22 @@ function open(bytes, { canvas, width, height, groundAt, waterAt, onSplash, walka
   const pose = new THREE.Group();
   const display = drawPlayer(root,pose,cave);
   let room;
+  // A duel borrows island ammunition only for the duration of this match.
+  function setDuel(attack) {
+    if (attack && !duelAttack && policy.weapons==="visitor") {
+      const loaded=cave.weapon.ammo, spares=cave.weapon.spareAmmo.slice();
+      if (crew.fillAmmo(cave)) loan={loaded,spares};
+    } else if (!attack && loan) {
+      // A land may have switched to a peaceful area while the match ended.
+      const parked=cave.weapon.parked;
+      if (parked) {
+        parked.ammo=loan.loaded;
+        parked.spareAmmo=loan.spares;
+      } else crew.setAmmo(cave,loan.loaded,loan.spares);
+      loan=null;
+    }
+    duelAttack=attack;
+  }
   function receiveRoom(message,send) {
     if (!room && message.op==="room" && message.status==="joined")
       room=roomPlayers({root,pose,cave,camera,crew,fx,display,remoteLooks,water,send});
@@ -341,6 +366,7 @@ function open(bytes, { canvas, width, height, groundAt, waterAt, onSplash, walka
     target.projectionMatrixInverse.copy(target.projectionMatrix).invert();
   }
   function dispose() {
+    setDuel(null);
     actions?.dispose();
     cancel();
     BL.gamepad.hold(true);
@@ -354,7 +380,7 @@ function open(bytes, { canvas, width, height, groundAt, waterAt, onSplash, walka
     display.dispose();
   }
   const player={ pose, camera, pilot, crew, cave, state, bindActions, get actions(){return actions?.api;},
-    receiveRoom, remote:id=>room?.body(id) || null,
+    receiveRoom, setDuel, remote:id=>room?.body(id) || null,
     attach:display.attach, handle:name, get version() { return cave.traits.baked?.body || reader.BODY; },
     get isDefault() { return !cave.traits.baked; },
     get companion() { return !cave.pet || cave.petAway ? "none" : cave.pet.python ? "python-ground-v1" : (look.pet || look.equipment.wardrobe?.pet)?.species || "pet"; },

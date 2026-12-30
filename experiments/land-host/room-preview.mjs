@@ -1,7 +1,8 @@
 // Deno's native WebSocket upgrade keeps this optional loopback fixture free
 // of third-party networking code. Only the Node builder supplies identities.
 import { createHash } from "node:crypto";
-import { LandRoster, PROTOCOL, roomProof } from "../../worker/src/land-room.js";
+import { createLandRoom, PROTOCOL } from "../player-sdk/room-server.mjs";
+import { roomProof } from "../../worker/src/land-room.js";
 import { localAdmissions, travelFiles } from "./travel-server.mjs";
 
 const { origin, releases, players } = JSON.parse(await new Response(Deno.stdin.readable).text());
@@ -19,13 +20,13 @@ const admissions = players.map(body => localAdmissions(releases, body));
 const rooms = new Map();
 for (const release of releases) {
   if (!release.rooms) continue;
-  rooms.set(release.id, { release, roster: new LandRoster() });
+  rooms.set(release.id, { release, roster: createLandRoom({duelArena:release.duels}) });
   const path = "/x/"+(release.slug || release.id);
   console.log("Local player 1",origin+path,"\nLocal player 2",origin+"/second"+path);
 }
 setInterval(() => {
-  for (const { roster } of rooms.values()) roster.sweep(Date.now());
-}, 15000);
+  for (const { roster } of rooms.values()) roster.sweep();
+}, 1000);
 
 function reply(status, data = null, type = "text/plain") {
   return new Response(data,{status,headers:{
@@ -47,9 +48,7 @@ function connect(request, id) {
   const who = admit("room",{ ...release, path:"/x/"+(release.slug || id), ...proof });
   if (!who) return reply(403);
   const {socket,response} = Deno.upgradeWebSocket(request,{protocol:PROTOCOL});
-  socket.onopen = () => roster.join(socket,{owner:who.subject,handle:who.handle,digest:who.revision});
-  socket.onmessage = e => roster.message(socket,e.data);
-  socket.onclose = socket.onerror = () => roster.leave(socket);
+  socket.onopen = () => roster.join(socket,who);
   return response;
 }
 Deno.serve({hostname,port:Number(port)},async request=>{

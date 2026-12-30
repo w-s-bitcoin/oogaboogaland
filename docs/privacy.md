@@ -41,6 +41,12 @@ seat and heartbeat on the active socket for authorization and expiry. The room h
 the latest pose and look per connection in memory for late arrivals. There is no stored
 room history or voice. The local preview uses fixture identities only.
 
+For an optional duel, the room receives the challenge and response, then attack inputs
+including rifle aim. It uses the participants' recent poses and keeps a match ID,
+opponent seat, health, ammunition allowance, arena position and timers on live sockets.
+Only the participants and their game frames receive duel status and the outcome.
+The room discards the match at the end. No match history or rewards are saved.
+
 ## Island services
 
 The island Worker periodically reads all active OogaBoogaX members from GitHub, including private members

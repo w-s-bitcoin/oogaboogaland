@@ -1044,6 +1044,7 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
     port=channel;
   }};
   const pack=new THREE.Group(), effects=[], pulses=[];
+  const duelStart=Promise.withResolvers();
   const visit=attachOogaGame(THREE,{
     ...options(),scene,camera,renderer,paused:()=>paused,
     ability:{label:"Pulse",duration:.2,end(v,reason) {
@@ -1054,6 +1055,7 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
     action:{label:()=>"Talk",run(){ calls++; paused=true; }},
     ready:v=>{ other=v.player; v.attach("back",pack); },
     roomPulse:({player,key,value},v)=>pulses.push([player.handle,key,value,v.room.flags]),
+    duelChanged:state=>duelStart.resolve(state),
     dispose:()=>{ disposed=true; }
   },frame);
   async function send(message) {
@@ -1104,6 +1106,16 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
     port.postMessage({op:"resize",width:390,height:844});
     assert.deepEqual(await send({op:"look",packet}),{op:"applied",sequence:2});
     assert.equal(visit.room.self,"a");
+    const gun=other.cave.weapon;
+    other.crew.setAmmo(other.cave,7,[12]);
+    const ammo=[gun.ammo,...gun.spareAmmo];
+    port.postMessage({op:"duel",state:{phase:"active",id:"pier",peer:"b",hp:100,opponentHP:100}});
+    assert.equal(await duelStart.promise,visit.duel);
+    assert.ok(gun.ammo>7);
+    assert.equal(visit.duel.phase,"active");
+    other.enter({pets:true,weapons:"none"});
+    assert.ok(gun.parked);
+    assert.ok(Object.isFrozen(visit.duel));
     assert.deepEqual(pulses,[["Tidewalker",0,80,1]]);
     assert.equal(visit.room.players[1].handle,"Tidewalker");
     assert.ok(Object.isFrozen(visit.room.players[0]));
@@ -1129,6 +1141,9 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
     assert.deepEqual(packet.appearance.movements,first.appearance.movements);
     assert.deepEqual(await send({op:"look",packet}),{op:"applied",sequence:3});
     assert.equal(visit.room.status,"offline");
+    assert.equal(visit.duel,null);
+    other.enter({pets:true,weapons:"visitor"});
+    assert.deepEqual([gun.ammo,...gun.spareAmmo],ammo);
     assert.equal(joined.pulse(0),false);
     assert.ok(!other.isDefault && other.cave.traits.baked);
     let rejected, choice;
@@ -1393,6 +1408,11 @@ console.log("Consent cancellation, guest privacy and revision change before tran
     assert.throws(()=>validateLand({...manifest,bodies:invalid}),/body range/);
   assert.equal(validateLand({...manifest,three:version}).three,version);
   assert.equal(validateLand({...manifest,multiplayer:true}).multiplayer,true);
+  const duelArena={name:"Pier",x:[-2,2],z:[1,8],floor:0};
+  assert.equal(validateLand({...manifest,multiplayer:true,duelArena}).duelArena,duelArena);
+  assert.throws(()=>validateLand({...manifest,duelArena}),/Invalid land.json/);
+  for (const change of [{x:[2,1]},{z:[-500,500]},{floor:Infinity},{damage:100}])
+    assert.throws(()=>validateLand({...manifest,multiplayer:true,duelArena:{...duelArena,...change}}),/Invalid land.json/);
   assert.throws(()=>validateLand({...manifest,multiplayer:"yes"}),/Invalid land.json/);
   assert.throws(()=>validateLand({...manifest,rooms:true}),/Invalid land.json/);
   assert.equal(validateLand({...manifest,three:version,slug:"the-coast"}).slug,"the-coast");

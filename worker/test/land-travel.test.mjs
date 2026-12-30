@@ -12,6 +12,7 @@ import { validLandPose } from "../src/land-wire.js";
 import { VISUAL_LOWS, VISUAL_LIMITS } from "../src/protocol.js";
 
 const origin = "https://site.test";
+const arena = { name: "Pier", x: [-2,2], z: [0,12], floor: .067 };
 const coast = { id: "coast", origin: "https://coast.lands.test", file: "land-coast-" + "a".repeat(64) + ".html", path: "/x/coast" };
 const port = { id: "port", origin: "https://port.lands.test", file: "land-port-" + "b".repeat(64) + ".html", path: "/x/harbor" };
 const catalog = { chamber: origin, releases: [{ ...coast, repository: "owner/coast" },
@@ -100,6 +101,13 @@ test("contract: an authenticated visit belongs to one session, one visible chara
   assert.equal(forwarded.headers.get("x-land-handle"), me.character.handle);
   assert.equal(forwarded.headers.has("cookie"), false);
   assert.equal(forwarded.headers.has("sec-websocket-protocol"), false);
+  assert.equal(forwarded.headers.has("x-land-arena"), false);
+  env.LAND_TRAVEL_CATALOG.releases[0].duels = arena;
+  const grant = await roomRequest();
+  assert.equal(grant.status,200);
+  const duelTicket = (await grant.json()).code;
+  assert.equal((await connect(duelTicket)).status, 200);
+  assert.deepEqual(JSON.parse(forwarded.headers.get("x-land-arena")),arena);
   // A failed room must not block account lookup or a visit to another release.
   const rooms = env.LAND_ROOMS;
   env.LAND_ROOMS = { getByName: () => ({ fetch: async () => { throw new Error("room offline"); } }) };
@@ -241,6 +249,137 @@ test("contract: only present peers hear pulses, switches survive until the last 
   const next = socket();
   room.join(next,{owner:4,handle:"New"},400);
   assert.equal(next.inbox[0].flags,0);
+});
+
+function pier(enabled = true) {
+  const socket = () => ({ send(data) {
+    if (data !== "pong" && JSON.parse(data).type === "duel") this.last = JSON.parse(data);
+  }, serializeAttachment(seat) { this.saved = structuredClone(seat); }, close(code) { this.closed = code; } });
+  const room = new LandRoster(enabled ? arena : null), a = socket(), b = socket();
+  const apple = room.join(a,{owner:"one",handle:"Apple"},0);
+  const tide = room.join(b,{owner:"two",handle:"Tidewalker"},0);
+  const send = (ws,msg,t) => room.message(ws,JSON.stringify(msg),t);
+  const pose = (ws,t,z,hand=1,wind=false) =>
+    send(ws,[0,.067,z,0,0,hand,0,100,...VISUAL_LOWS].with(11,wind ? 33 : 1),t);
+  function offer(t) {
+    pose(a,t,1); pose(b,t,3);
+    send(a,{duel:"challenge",id:tide.id},t);
+    return a.last?.id;
+  }
+  return {room,a,b,apple,tide,pose,send,offer};
+}
+
+test("playthrough: a room resolves a consensual duel and reports the same winner", () => {
+  const {room,a,b,apple,tide,pose,send,offer} = pier();
+  const id = offer(0);
+  assert.equal(a.last.phase,"offered");
+  assert.equal(b.last.phase,"invited");
+  const strike = (input,t) => send(a,{duel:"attack",id,input},t);
+  send(a,{duel:"accept",id},10);
+  strike("swing",20);
+  assert.equal(b.last.phase,"invited");
+  send(b,{duel:"accept",id},50);
+  assert.equal(a.last.phase,"active");
+  assert.equal(b.last.wait,3000);
+  pose(a,3000,1); pose(b,3000,3);
+  strike("swing",3010);
+  strike([0,0,1],3100);
+  pose(b,3200,10);
+  strike("swing",3250);
+  assert.equal(tide.match.hp,100);
+  pose(a,3600,1,2);
+  strike([1,0,0],3620);
+  assert.equal(tide.match.hp,100);
+  strike([0,0,1],3800);
+  strike([0,0,1],3801);
+  assert.equal(b.last.hp,96);
+  assert.equal(a.last.opponentHP,b.last.hp);
+  pose(b,3900,3);
+  strike("bash",3950);
+  assert.equal(b.last.hp,90);
+  pose(a,4300,1);
+  strike("swing",4310);
+  assert.equal(b.saved.match.hp,80);
+  for (let i=0;i<4;i++) {
+    const t=4700+i*1200;
+    pose(a,t,1,1,true); pose(b,t,3);
+    strike("swing",t+850);
+  }
+  for (const ws of [a,b]) {
+    assert.equal(ws.last.winner,apple.id);
+    assert.equal(ws.last.reason,"defeat");
+    assert.equal(ws.saved.match,null);
+  }
+  const again=offer(10000);
+  send(b,{duel:"accept",id:again},10020);
+  pose(a,14000,1); pose(b,14000,3);
+  strike("swing",14001);
+  assert.equal(b.last.hp,100);
+  room.leave(a);
+  assert.equal(b.last.reason,"left");
+  assert.equal(b.last.winner,tide.id);
+});
+
+test("rule: disabled, declined, expired and out-of-bounds matches cannot score", () => {
+  const solo=pier(false);
+  solo.offer(0);
+  assert.equal(solo.a.closed,4003);
+  const {room,a,b,tide,pose,send,offer}=pier();
+  let id=offer(0);
+  send(b,{duel:"decline",id},1);
+  assert.equal(a.last.reason,"declined");
+  id=offer(2000);
+  send(a,{duel:"cancel",id},2100);
+  assert.equal(b.last.reason,"cancelled");
+  offer(4000);
+  room.sweep(34000);
+  assert.equal(a.last.reason,"expired");
+  id=offer(35000);
+  pose(a,35100,-2);
+  send(b,{duel:"accept",id},35110);
+  assert.equal(b.last.reason,"arena");
+  id=offer(37000);
+  send(b,{duel:"accept",id},37001);
+  pose(a,38000,-2);
+  assert.equal(a.last.outside,true);
+  room.sweep(48000);
+  assert.equal(b.last.reason,"fled");
+  assert.equal(b.last.winner,tide.id);
+  id=offer(49000);
+  send(b,{duel:"accept",id},49001);
+  send(a,{duel:"yield",id},49500);
+  assert.equal(b.last.reason,"forfeit");
+  id=offer(51000);
+  send(b,{duel:"accept",id},51001);
+  for (const t of [55000,120000,190000]) for (const ws of [a,b]) room.message(ws,"ping",t);
+  room.sweep(235000);
+  assert.equal(b.last.reason,"draw");
+  assert.equal(b.last.winner,null);
+  id=offer(236000);
+  send(b,{duel:"accept",id},236001);
+  send(a,{duel:"attack",id,input:"swing",damage:100},236100);
+  assert.equal(a.closed,4003);
+  assert.equal(b.last.reason,"left");
+});
+
+test("contract: waking a duel keeps health and requires fresh positions", () => {
+  const {a,b,send,offer,pose}=pier();
+  const id=offer(0);
+  send(b,{duel:"accept",id},50);
+  pose(a,3200,1); pose(b,3200,3);
+  const swing={duel:"attack",id,input:"swing"};
+  send(a,swing,3300);
+  for (const ws of [a,b]) {
+    ws.readyState=1;
+    ws.deserializeAttachment=()=>structuredClone(ws.saved);
+  }
+  const {room}=new LandRoom({getWebSockets:()=>[a,b]}, {});
+  room.message(a,JSON.stringify(swing),4000);
+  assert.equal(room.seats.get(b).match.hp,90);
+  for (const [ws,z] of [[a,1],[b,3]])
+    room.message(ws,JSON.stringify([0,.067,z,0,0,1,0,100,...VISUAL_LOWS]),4100);
+  room.message(a,JSON.stringify(swing),4150);
+  assert.equal(b.last.hp,80);
 });
 
 test("rule: a room wakes with live seats and drops revoked sessions", async () => {

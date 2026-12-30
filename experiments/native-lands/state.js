@@ -1,6 +1,7 @@
 // Private operator RPC on the optional native hosts. Nothing here is routed through
 // fetch. Each gate belongs to the same Durable Object and transaction as its rows.
 const GATE = "native-transfer", OPEN = { phase: "open", last: null };
+const GENERATION = "land-backup-generation";
 const venues = new Set(["keep:keep:v1", "dsb-rescue:dsb:v1"]);
 const MAX_OWNERS = 512;
 export const archiveLimit = 2 * 1024 * 1024;
@@ -76,8 +77,49 @@ export const transferable = (Host, side) => class extends Host {
     if (!this.gate) return super.forgetAccount(name, id);
     if (this.gate.phase !== "open") return false;
     this.pendingVisits = (this.pendingVisits || 0) + 1;
-    try { return await super.forgetAccount(name, id); }
+    try {
+      const erased = await super.forgetAccount(name, id);
+      // Invalidate the entire previous backup set without keeping a list of
+      // erased accounts. Block checkpoints throughout the deletion.
+      if (erased && this.budget) await this.ctx.storage.put(GENERATION, crypto.randomUUID());
+      return erased;
+    }
     finally { this.pendingVisits--; }
+  }
+
+  // The dedicated backup reader can only copy the last committed game and
+  // ownership rows together. A read never freezes, activates or edits a world.
+  async checkpoint(release, revision, metadataOnly) {
+    const name = this.ctx.id.name;
+    const result = await this.ctx.blockConcurrencyWhile(async () => {
+      try {
+        ensure(side === "land" && this.budget?.version === release && this.budget.state.revision === revision &&
+          this.gate?.phase === "open" && !this.pendingVisits, "Checkpoint unavailable");
+        const store = this.ctx.storage;
+        const generation = (await store.get(GENERATION) || "initial") + ":" + (this.gate.last || "origin");
+        if (metadataOnly) return { generation };
+        const rows = await readRows(store);
+        ensure(rows.game || !rows.accounts.length, "Incomplete world");
+        if (!rows.game) return { generation, world: null };
+        const world = { name, at: Date.now(), ...rows };
+        await fingerprint(world);
+        return { generation, world };
+      } catch { return null; }
+    });
+    ensure(result, "Checkpoint unavailable");
+    return result;
+  }
+
+  async verifyCheckpoint(release, revision, generation, world) {
+    const current = await this.checkpoint(release, revision, true);
+    ensure(generation === current.generation, "Backup invalidated");
+    if (!world) return { owners: 0, saved: false };
+    const now = Date.now();
+    ensure(this.kind && world.name === this.ctx.id.name && now - world.game.at < this.kind.keepMs, "Expired world");
+    // Restore a detached instance with no bindings or writes to the live game.
+    const copy = decode(this.kind, {}, world, now);
+    ensure(copy.save() !== null, "Unreadable game");
+    return { owners: world.accounts.length, saved: true };
   }
 
   async summary(...args) {

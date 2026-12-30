@@ -7,6 +7,9 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 import { buildManaged } from "../land-host/managed.mjs";
+import { operatorLab } from "../land-ops/lab.mjs";
+import { busyMonth, reading } from "../land-ops/meter.mjs";
+import { zeroUsage } from "../../scripts/phase-budget.mjs";
 import { digest } from "../player-sdk/package.mjs";
 import { localSites, landOrigin } from "../player-sdk/land-server.mjs";
 import { Budget } from "../../worker/src/land-operations.js";
@@ -33,7 +36,7 @@ function fixture(tmp) {
   return tmp;
 }
 
-function prepare(t, land) {
+function prepare(t, land, operations = false) {
   const tmp = temp(t), native = land !== "breakwater";
   const dir = native ? build(land, "local", null, null, tmp) : join(tmp, "room");
   const target = !native && fixture(tmp);
@@ -61,6 +64,8 @@ function prepare(t, land) {
   const core = [
     'export default { fetch(req,env,ctx) {',
     '  const url = new URL(req.url);',
+    operations && !native ? '  if (url.pathname === "/fixture-package") return env.PACKAGE_SERVICE.fetch(' +
+      JSON.stringify(route) + ', { headers: { "Sec-Fetch-Dest": "iframe" } });' : "",
     '  if (url.pathname === "/fixture-join") {',
     '    const id = url.searchParams.get("id");',
     '    const fields = ' + (native ? '{"x-game-name":' + JSON.stringify(venue) + ',"x-player-id":id,"x-player-login":"test"+id,"x-player-contributor":"1","x-game-session":"test"}' :
@@ -70,6 +75,8 @@ function prepare(t, land) {
     '  return new Response(null,{status:404});',
     '} };'
   ].join("\n");
+  const targetGame = { className: kind, scriptName: config.name, useSQLite: true };
+  const lab = operations && operatorLab(tmp, land, venue, targetGame, mod);
   const start = async () => {
     const mf = new Miniflare(convertV4MiniflareOptions({
       host: "127.0.0.1", port: 0,
@@ -78,7 +85,8 @@ function prepare(t, land) {
       // bindings exactly as they do when the land is a private service.
       workers: [{
         name: "fixture-core", compatibilityDate: config.compatibility_date,
-        durableObjects: { [binding]: { className: kind, scriptName: config.name, useSQLite: true } },
+        ...(operations && !native ? { serviceBindings: { PACKAGE_SERVICE: config.name } } : {}),
+        durableObjects: { [binding]: targetGame },
         modulesRoot: root, modules: [mod("local-core.js", core)]
       }, {
         name: config.name, compatibilityDate: config.compatibility_date,
@@ -87,7 +95,7 @@ function prepare(t, land) {
         durableObjects: { [binding]: { className: kind, useSQLite: true } }, modulesRoot: root,
         modules: [mod("local-check.js", entry), mod("service.js", bundle), mod("experiments/native-lands/state-fixture.js"),
           mod("experiments/native-lands/state.js")]
-      }]
+      }, ...(lab ? lab.workers : [])]
     }));
     let disposed = false;
     const stop = async () => { if (!disposed) { disposed = true; await mf.dispose(); } };
@@ -106,8 +114,10 @@ function prepare(t, land) {
     const change = async (action, fields = {}) => game.attempt({ land, release: version,
       revision: (await status()).revision, action, ...fields });
     const service = await mf.getWorker(config.name);
-    const asset = (url = route, method = "GET") => service.fetch(url, { method, headers: { "Sec-Fetch-Dest": "iframe" } });
+    const asset = (url = route, method = "GET") => lab && !native && method === "GET" && url === route ?
+      fetch(new URL("/fixture-package", origin)) : service.fetch(url, { method, headers: { "Sec-Fetch-Dest": "iframe" } });
     return { native, version, route, land, game, status, change, playerURL, joinPlayer, upload, asset, stop, start,
+      operations: lab && await lab.connect(mf),
       health: () => native ? asset("https://native.internal/" + version + "/health").then(r => r.status) :
         game.reserve("probe", version) };
   };
@@ -161,6 +171,7 @@ async function enter(host, id) {
     assert.equal(ws.readyState, WebSocket.OPEN);
     const packet = JSON.parse(first.data);
     assert.equal(host.native ? packet.t : packet.type, host.native ? "welcome" : "roster");
+    if (!host.native) player.seat = packet.self;
     if (host.native) {
       assert.equal(player.link.id, id);
       assert.equal(player.link.state, "live");
@@ -300,6 +311,147 @@ for (const land of lands) {
     await restarted.stop();
   });
 }
+
+// Short full-room sample. Measure accepted game messages and actual fan-out,
+// without a browser per socket or a connection to a live media provider.
+async function traffic(host, players) {
+  const { land } = host;
+  const pose = Array(31).fill(0), silence = new Uint8Array(641);
+  if (!host.native) for (const player of players)
+    player.ws.send(JSON.stringify({ voice: "talk", radius: 6, peers: players.filter(p => p !== player).map(p => p.seat) }));
+  const before = (await host.operations.report()).status.period;
+  const start = performance.now();
+  for (let tick = 0; tick < 80; tick++) {
+    for (const { ws, id } of players) {
+      if (land === "breakwater") {
+        pose[0] = (id % 8) * .25;
+        pose[2] = tick / 80;
+        ws.send(JSON.stringify(pose));
+        ws.send(silence);
+      } else if (land === "valhodl" && tick % 4 === 0) {
+        ws.send(JSON.stringify({ t: "pos", x: id % 5, y: 0, z: tick / 10 }));
+      } else if (land === "dsb" && tick % 20 === 0) {
+        ws.send(JSON.stringify({ t: "zone", zone: "dsb-outside" }));
+      }
+    }
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  const elapsed = performance.now() - start;
+  const { period, players: count, dropped, errors, voice } = (await host.operations.report()).status;
+  assert.equal(count, players.length);
+  if (!host.native) assert.equal(voice, count);
+  assert.equal(dropped, 0);
+  assert.equal(errors, 0);
+  const messages = period.messages - before.messages, bytes = period.wireBytes - before.wireBytes;
+  assert.ok(messages >= count * 4 && bytes > 0);
+  return { land, players: count, elapsedMs: Math.round(elapsed), messages, bytes, drops: dropped };
+}
+
+for (const land of lands) test("contract: " + land + " private operations at capacity and encrypted recovery",
+  { timeout: 120000 }, async t => {
+    const host = await prepare(t, land, true)();
+    const { call, report, sample, bucket, worker } = host.operations;
+    if (host.native) await host.game.populate();
+    else await host.upload();
+    const first = (await report()).status;
+    assert.equal(first.routed, true);
+    assert.equal(first.release, host.version);
+    const ref = { land, stage: "local", revision: first.revision, release: first.release };
+    const manage = (action, extra) => call("Manager", "change", { ...ref, action, ...extra });
+    const spend = otherMicros => call("Meter", "record", reading({ ...first, ...ref },
+      { stage: ref.stage, land, month: first.period.month, measuredAt: Date.now(), usage: { ...zeroUsage(), otherMicros } }));
+    assert.equal((await worker.fetch("https://private.invalid/admin", { method: "POST" })).status, 404);
+    await assert.rejects(call("Observer", "change", { ...ref, action: "stop" }));
+    await assert.rejects(manage("spend"));
+    await assert.rejects(manage("stop", { stage: "production" }));
+    await assert.rejects(manage("stop", { land: "unknown" }));
+    const updated = await manage("monthly", { limits: { spentMicros: 1000000, requests: 5000, joins: 250 } });
+    await assert.rejects(manage("drain"));
+    ref.revision = updated.revision;
+    await spend(810000);
+    await assert.rejects(spend(100));
+    const atRisk = await sample();
+    assert.deepEqual(atRisk.alerts, ["spentMicros-warning"]);
+    assert.ok(atRisk.archive);
+    await sample();
+    const history = await report();
+    assert.equal(history.pending, 0);
+    assert.equal(history.events.filter(e => e.action === "alerts").length, 1);
+    assert.doesNotMatch(JSON.stringify(history), /account:|test73|adopted:|Sun|Rain/);
+    const players = [];
+    // Keep all full package reads and the refusal in one real minute window.
+    if (source && !host.native && Date.now() % 60000 > 45000)
+      await new Promise(resolve => setTimeout(resolve, 60010 - Date.now() % 60000));
+    try {
+      const response = await host.asset();
+      assert.equal(response.status, 200);
+      const countBytes = async file => {
+        let count = 0;
+        for await (const chunk of file.body) count += chunk.byteLength;
+        return count;
+      };
+      const bytes = await countBytes(response);
+      if (!host.native) {
+        const downloads = Math.floor(first.limits.assetBytes / bytes);
+        t.diagnostic("Breakwater " + bytes + " bytes, " + downloads + " complete downloads per minute");
+        if (source) {
+          assert.ok(downloads >= 1 && downloads <= 64, "Use a full Breakwater package for the transfer exercise");
+          for (let i = 1; i < downloads; i++) {
+            const file = await host.asset();
+            assert.equal(file.status, 200);
+            assert.equal(await countBytes(file), bytes);
+          }
+          assert.equal((await report()).status.period.assetBytes, downloads * bytes);
+        }
+      }
+      for (let i = 0; i < first.limits.seats; i++) players.push(await enter(host, 200 + i));
+      assert.equal((await host.joinPlayer(999)).status, 429);
+      const archive = (await call("Recovery", "backup", ref)).archive;
+      const verify = () => call("Recovery", "verify", { ...ref, id: archive.id, digest: archive.digest });
+      const restored = await verify();
+      assert.equal(restored.saved, host.native);
+      assert.equal(restored.owners, land === "dsb" ? 2 : 0);
+      assert.equal(restored.policy.monthly.spentMicros, 1000000);
+      assert.ok((await sample()).alerts.includes("full"));
+      const load = await traffic(host, players);
+      t.diagnostic(JSON.stringify({ ...load, busyMonthObjectUsd: busyMonth(load) }));
+      if (!host.native && source) assert.equal((await host.asset()).status, 429);
+      if (land === "dsb") {
+        assert.equal(await host.game.forgetAccount(spec(land).name, 73), true);
+        await assert.rejects(verify());
+        const fresh = (await sample()).archive;
+        assert.ok(fresh);
+        assert.equal(await bucket.head("local/dsb/" + archive.id), null);
+        const copy = await call("Recovery", "verify", { ...ref, id: fresh.id, digest: fresh.digest });
+        assert.equal(copy.owners, 1);
+      }
+      const ends = players.map(stopped);
+      const [blocked] = await Promise.all([spend(1000000), ...ends]);
+      assert.equal(blocked.available, false);
+      assert.equal(await host.health(), 410);
+      assert.ok((await sample()).alerts.includes("spentMicros-limit"));
+    } finally {
+      for (const player of players) { player.link?.close(); player.ws.close(); }
+    }
+    await host.stop();
+    const next = await host.start();
+    const saved = await next.operations.report();
+    assert.equal(saved.status.available, false);
+    assert.equal(saved.status.period.spentMicros, 1000000);
+    assert.equal(saved.status.period.joins, first.limits.seats);
+    const last = saved.archives.at(-1);
+    assert.equal((await next.operations.call("Recovery", "verify", { ...ref, id: last.id, digest: last.digest })).saved, host.native);
+    const raised = await next.operations.call("Manager", "change", { ...ref, action: "monthly", limits: { spentMicros: 2000000 } });
+    assert.equal(raised.available, true);
+    assert.equal(await next.health(), 204);
+    const reopened = { ...ref, revision: raised.revision };
+    const drained = await next.operations.call("Manager", "change", { ...reopened, action: "drain" });
+    assert.equal(drained.admitting, false);
+    assert.equal((await next.joinPlayer(999)).status, 503);
+    const ready = await next.operations.call("Manager", "change", { ...reopened, revision: drained.revision, action: "resume" });
+    assert.equal(ready.mode, "open");
+    await next.stop();
+  });
 
 test("rule: an overload cools down without spending another land’s allowance or unrevoking old code", () => {
   const current = "1".repeat(64), old = "2".repeat(64);

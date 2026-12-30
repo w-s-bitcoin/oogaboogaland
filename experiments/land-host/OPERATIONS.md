@@ -24,13 +24,12 @@ Use the generated catalog for the same release on Core. A missing binding or sta
 
 ## Operator actions
 
-Bind the [Core entry point](../native-lands/bindings.js) named `LandOperations` only to a trusted, access-controlled operator Worker. The following example calls that private binding. There is no public control URL. Keep the binding and all credentials out of owner repositories, client code and land services.
+Use the [private operator Worker](../land-ops/README.md) for each land and environment. Only that Worker receives Core's scoped bindings. An operator tool can receive a read-only binding and, separately, management access to the same land. There is no public control URL. Keep all these bindings and credentials out of owner repositories, client code and land services.
 
 ```js
-const ops = env.LAND_OPERATIONS;
-const reports = await Promise.all(["breakwater", "valhodl", "dsb"].map(id => ops.health(id)));
-const { land, release, revision } = reports[0];
-const result = await ops.command({ land, release, revision, action: "drain" });
+const { status } = await env.OBSERVER.report();
+const { stage, land, release, revision } = status;
+const result = await env.MANAGER.change({ stage, land, release, revision, action: "drain" });
 ```
 
 Read a fresh report before each edit. A stale revision, wrong release or mismatched land rejects the command. If a write loses its response, read back the mode and revision before acting again.
@@ -38,6 +37,7 @@ Read a fresh report before each edit. A stale revision, wrong release or mismatc
 | Action | Effect |
 | --- | --- |
 | `limits` | Supply a partial `limits` object with nonnegative whole numbers. Drain before lowering capacity below current use. |
+| `monthly` | Supply partial month-to-date ceilings in `limits`. The [meter and alert guide](../land-ops/README.md) covers freshness, enforcement and rollover. |
 | `drain` | Deny new admissions and package requests while active sockets and their health checks continue. |
 | `stop` | Deny access and end gameplay sockets. The chamber and native clients also check for withdrawal during the visit. Saves and transfer ownership stay in place. |
 | `resume` | Open a non-revoked release. Existing consumption and overload cooldown still apply. |
@@ -71,7 +71,7 @@ The counters cover this service's payloads. They exclude transport overhead, alr
 Use Node 22 with the repository's installed Worker tools. The tests compile offline, create disposable SQLite and R2 stores, and use synthetic accounts on loopback. Point `BREAKWATER_HOST` to a built preview directory containing `games/releases.json` to exercise the full local file. Omitting it uses a small offline frame.
 
 ```sh
-BREAKWATER_HOST=untracked/breakwater/isolated/live-test node --test experiments/native-lands/isolation.test.mjs
+BREAKWATER_HOST=untracked/breakwater/isolated/live-test node --test experiments/land-ops/operations.test.mjs experiments/native-lands/isolation.test.mjs
 node --test experiments/native-lands/{release,state,deploy}.test.mjs worker/test/{land-travel,voice-links,game-host}.test.mjs
 node experiments/land-host/contract.mjs
 ```

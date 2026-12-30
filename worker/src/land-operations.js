@@ -18,6 +18,17 @@ const windowFor = now => ({ minute: minute(now), requests: 0, joins: 0, bytes: 0
 const initial = now => ({ revision: 0, mode: "open", revoked: [], limits: {}, window: windowFor(now) });
 const reject = status => new Response(null, { status, headers: { "Cache-Control": "no-store" } });
 
+// UTC calendar months. Persist socket allowances in chunks, never one storage
+// write per packet. A cold start forfeits unused credit rather than reissuing it.
+function period(now) {
+  const date = new Date(now);
+  return { month: date.toISOString().slice(0, 7), end: Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1),
+    requests: 0, joins: 0, assetBytes: 0, messages: 0, wireBytes: 0, spentMicros: 0, exhausted: "" };
+}
+const monthly = ["requests", "joins", "assetBytes", "messages", "wireBytes", "spentMicros"];
+const stale = (state, now) => state.monthly.spentMicros !== undefined &&
+  (!state.period.reportedAt || now - state.period.reportedAt > 15 * 60000);
+
 // These are technical ceilings. Operators can lower any of them, including to
 // zero. Never change the arena's slot count or spend another land's allowance.
 export function ceilings(land, native) {
@@ -33,6 +44,9 @@ export class Budget {
     this.version = version;
     this.max = ceilings(land, native);
     this.state = saved || initial(now);
+    this.state.monthly ||= {};
+    this.messageCredit = this.byteCredit = 0;
+    this.roll(now);
     this.limits = { ...this.max, ...this.state.limits };
     this.second = -1;
     this.messages = this.wire = 0;
@@ -41,7 +55,17 @@ export class Budget {
     this.failures = 0;
     this.changed = false;
   }
+  roll(now) {
+    if (!this.state.period || now >= this.state.period.end) {
+      this.state.period = period(now);
+      if (this.state.monthly.messages === 0) this.state.period.exhausted = "messages";
+      else if (this.state.monthly.wireBytes === 0) this.state.period.exhausted = "wireBytes";
+      this.messageCredit = this.byteCredit = 0;
+    }
+    return this.state.period;
+  }
   current(now) {
+    this.roll(now);
     const w = this.state.window;
     if (w.minute < minute(now)) {
       this.state.window = windowFor(now);
@@ -50,22 +74,47 @@ export class Budget {
     return this.state.window;
   }
   blocked(version = this.version) {
-    return this.state.mode === "stop" || this.state.revoked.includes(this.version) || this.state.revoked.includes(version);
+    const { period: p, monthly: caps } = this.state;
+    return this.state.mode === "stop" || !!p.exhausted || p.spentMicros >= caps.spentMicros ||
+      this.state.revoked.includes(this.version) || this.state.revoked.includes(version);
   }
   status(players, voice, now = Date.now()) {
     const w = this.current(now);
+    const { period: p, monthly: caps } = this.state;
+    const period = { ...p, messages: p.messages - this.messageCredit, wireBytes: p.wireBytes - this.byteCredit };
     return { land: this.land, release: this.version, revision: this.state.revision,
       mode: this.state.mode, revoked: this.state.revoked.slice(), limits: { ...this.limits },
-      available: !this.blocked(), admitting: !this.blocked() && this.state.mode === "open" && w.until <= now &&
-        players < this.limits.seats && w.joins < this.limits.joins,
+      monthly: { ...caps }, period,
+      available: !this.blocked(), admitting: !this.blocked() && !stale(this.state, now) && this.state.mode === "open" && w.until <= now &&
+        players < this.limits.seats && w.joins < this.limits.joins && !(p.joins >= caps.joins),
       players, voice, usage: { ...w }, denied: this.denied, errors: this.errors, dropped: this.dropped, reason: this.reason };
   }
-  change(command, players, voice) {
+  change(command, players, voice, now = Date.now()) {
     const { land, release, revision, action, limits, version } = command;
     const state = this.state;
     if (this.land !== land || this.version !== release || revision !== state.revision) throw Error("Stale land command");
+    this.roll(now);
     const next = structuredClone(state);
-    if (action === "limits") {
+    if (action === "monthly") {
+      if (!limits || !Object.keys(limits).length) throw Error("Missing monthly limits");
+      for (const [key, value] of Object.entries(limits)) {
+        if (!monthly.includes(key) || !count(value)) throw Error("Invalid monthly limit");
+        next.monthly[key] = value;
+      }
+      // Return this instance's unspent reservation before resizing it.
+      const p = next.period;
+      p.messages -= this.messageCredit;
+      p.wireBytes -= this.byteCredit;
+      p.exhausted = p.messages >= next.monthly.messages ? "messages" :
+        p.wireBytes >= next.monthly.wireBytes ? "wireBytes" : "";
+    } else if (action === "spend") {
+      if (command.month !== next.period.month || !count(command.spentMicros) || !count(command.measuredAt) ||
+          command.measuredAt > now || now - command.measuredAt > 15 * 60000 ||
+          command.measuredAt < (next.period.reportedAt || 0) || period(command.measuredAt).month !== command.month ||
+          command.spentMicros < next.period.spentMicros) throw Error("Invalid cumulative spend");
+      next.period.spentMicros = command.spentMicros;
+      next.period.reportedAt = command.measuredAt;
+    } else if (action === "limits") {
       if (!limits || !Object.keys(limits).length) throw Error("Missing limits");
       for (const [key, value] of Object.entries(limits)) {
         if (!Object.hasOwn(this.max, key) || !count(value) || value > this.max[key]) throw Error("Invalid land limit");
@@ -84,7 +133,7 @@ export class Budget {
       if (action === "drain" && state.mode === "stop") throw Error("Stopped land");
       next.mode = action;
     } else throw Error("Unknown land command");
-    next.revision++;
+    if (action !== "spend") next.revision++;
     return next;
   }
   overload(reason, now) {
@@ -101,23 +150,33 @@ export class Budget {
   }
   admit(kind, version, bytes, now) {
     const w = this.current(now);
+    const { period: p, monthly: caps } = this.state;
     let status = 0;
     if (this.blocked(version)) status = 410;
     else if (kind === "probe") return 204;
-    else if (this.state.mode === "drain") status = 503;
+    else if (this.state.mode === "drain" || stale(this.state, now)) status = 503;
     else if (w.until > now) status = 429;
-    else if (kind === "join" ? w.joins >= this.limits.joins :
+    else if (kind === "join" ? p.joins >= caps.joins :
+        (kind !== "bytes" && p.requests >= caps.requests) || bytes > caps.assetBytes - p.assetBytes) {
+      this.reason = "monthly";
+      status = 429;
+    } else if (kind === "join" ? w.joins >= this.limits.joins :
         (kind !== "bytes" && w.requests >= this.limits.requests) || bytes > this.limits.assetBytes - w.bytes) {
       this.overload(kind, now);
       status = 429;
     }
     if (status) { this.denied++; return status; }
-    if (kind === "join") w.joins++;
-    else { if (kind !== "bytes") w.requests++; w.bytes += bytes; }
+    if (kind === "join") { w.joins++; p.joins++; }
+    else {
+      if (kind !== "bytes") { w.requests++; p.requests++; }
+      w.bytes += bytes;
+      p.assetBytes += bytes;
+    }
     this.changed = true;
     return 204;
   }
   packet(bytes, now) {
+    const p = this.roll(now);
     const second = Math.floor(now / 1000);
     if (second !== this.second) { this.messages = this.wire = 0; this.second = second; }
     if (this.blocked() || (bytes === null ? ++this.messages > this.limits.messages :
@@ -126,6 +185,21 @@ export class Budget {
       if (!this.blocked()) this.overload(bytes === null ? "messages" : "wireBytes", now);
       return false;
     }
+    const inbound = bytes === null, key = inbound ? "messages" : "wireBytes";
+    const credit = inbound ? "messageCredit" : "byteCredit", amount = inbound ? 1 : bytes;
+    if (this[credit] < amount) {
+      const left = (this.state.monthly[key] ?? Number.MAX_SAFE_INTEGER) - p[key];
+      this.changed = true;
+      if (amount - this[credit] > left) {
+        p.exhausted = key;
+        this.dropped++;
+        return false;
+      }
+      const reserve = Math.min(left, Math.max(amount - this[credit], inbound ? 4096 : 4 * 1024 * 1024));
+      p[key] += reserve;
+      this[credit] += reserve;
+    }
+    this[credit] -= amount;
     return true;
   }
 }
@@ -171,6 +245,7 @@ export const guarded = (Host, land, release, native) => class extends Host {
       try { next = this.budget.change(command, this.sockets.size + this.pendingLand, native ? null : this.listeners()); }
       catch (err) { return { error: err.message }; }
       await this.ctx.storage.put(KEY, next);
+      if (command.action === "monthly") this.budget.messageCredit = this.budget.byteCredit = 0;
       this.budget.state = next;
       this.budget.limits = { ...this.budget.max, ...next.limits };
       if (this.budget.blocked()) this.disconnectLand();
@@ -197,6 +272,7 @@ export const guarded = (Host, land, release, native) => class extends Host {
     if (native && this.gate && this.gate.phase !== "open") return super.fetch(request);
     if (request.headers.get("upgrade") !== "websocket") return reject(403);
     const budget = this.budget;
+    budget.roll(Date.now());
     if (budget.blocked()) return reject(410);
     if (budget.state.mode === "drain") return reject(503);
     if (this.sockets.size + this.pendingLand >= budget.limits.seats) {
@@ -226,14 +302,21 @@ export const guarded = (Host, land, release, native) => class extends Host {
     }
   }
   webSocketMessage(ws, data) {
-    if (this.budget.packet(null, Date.now())) return super.webSocketMessage(ws, data);
-    this.saveBudget();
-    ws.close(4012, "Land overloaded");
+    if (this.allowPacket(null)) return super.webSocketMessage(ws, data);
+    // Monthly exhaustion triggers the same final offline notice as a stop.
+    if (!this.budget.blocked()) ws.close(4012, "Land overloaded");
+  }
+  allowPacket(bytes) {
+    const allowed = this.budget.packet(bytes, Date.now());
+    if (this.budget.changed) {
+      this.saveBudget();
+      // A send can be in the middle of broadcasting the roster.
+      if (this.budget.state.period.exhausted) queueMicrotask(() => this.disconnectLand());
+    }
+    return allowed;
   }
   permitSend(data) {
-    if (!this.budget || this.budget.packet(size(data), Date.now())) return true;
-    this.saveBudget();
-    return false;
+    return !this.budget || this.allowPacket(size(data));
   }
   send(ws, data) {
     const packet = typeof data === "string" || data instanceof ArrayBuffer ? data : JSON.stringify(data);

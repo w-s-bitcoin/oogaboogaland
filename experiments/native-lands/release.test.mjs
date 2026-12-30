@@ -28,17 +28,22 @@ test("contract: private operator reports isolate an unreachable service and cann
       return { land: id, available: true };
     } };
   } });
-  const operator = new LandOperations({}, {
-    LAND_TRAVEL: "1", LAND_TRAVEL_CATALOG: { releases: [{ id: "breakwater", managed: true }] },
+  const env = {
+    LAND_OPS_STAGE: "local", LAND_TRAVEL: "1", LAND_TRAVEL_CATALOG: { releases: [{ id: "breakwater", managed: true }] },
     VALHODL_GAMES: binding("valhodl"), DSB_GAMES: binding("dsb"), LAND_BREAKWATER_ROOM: binding("breakwater")
-  });
-  const rows = await Promise.all(["valhodl", "dsb", "breakwater"].map(id => operator.health(id)));
+  };
+  const operator = land => new LandOperations({ props: { stage: "local", land } }, env);
+  const rows = await Promise.all(["valhodl", "dsb", "breakwater"].map(id => operator(id).health(id, "local")));
   assert.deepEqual(names, ["keep:keep:v1", "dsb-rescue:dsb:v1", "breakwater"]);
   assert.deepEqual(rows.map(r => r.available), [true, false, true]);
   assert.equal(rows[0].routed, false);
   assert.equal(rows[2].routed, true);
   assert.equal(rows[1].reason, "unreachable");
-  await assert.rejects(operator.command({ action: "stop", land: "island" }), /Unknown/);
+  const stop = { stage: "local", action: "stop", land: "island" };
+  await assert.rejects(operator("island").command(stop), /Unknown/);
+  await assert.rejects(operator("valhodl").command({ ...stop, land: "dsb" }), /binding/);
+  await assert.rejects(new LandOperations({}, env).command({ ...stop, land: "valhodl" }), /binding/);
+  assert.equal(names.length, 3);
 });
 const temp = t => {
   const dir = mkdtempSync(join(root, "untracked/native-check-"));

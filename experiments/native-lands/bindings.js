@@ -21,6 +21,8 @@ export class LandOperations extends WorkerEntrypoint {
     const id = input?.land;
     if (typeof id !== "string" || !/^[a-z0-9-]{1,48}$/.test(id)) throw Error("Invalid land");
     const env = this.env;
+    if (!input.stage || input.stage !== env.LAND_OPS_STAGE || input.stage !== this.ctx.props?.stage ||
+        id !== this.ctx.props?.land) throw Error("Wrong operator binding");
     const venue = id === "valhodl" ? "keep:keep:v1" : id === "dsb" ? "dsb-rescue:dsb:v1" : null;
     const key = id.toUpperCase();
     if (!venue && !env.LAND_TRAVEL_CATALOG?.releases.some(row => row.id === id && row.managed === true))
@@ -28,19 +30,41 @@ export class LandOperations extends WorkerEntrypoint {
     const ns = env[venue ? key + "_GAMES" : roomBinding(id)];
     if (!ns) throw Error("Missing land service");
     const result = await ns.getByName(venue || id).operate(input);
+    result?.[Symbol.dispose]?.();
     if (result.land !== id) throw Error("Mismatched land service");
     return { ...result, routed: venue ? env[key + "_CUTOVER"] === venue : env.LAND_TRAVEL === "1" };
   }
   // An unreachable destination must not hold up its siblings' reports.
-  async health(land) {
+  async health(land, stage) {
     let timer;
     try {
-      return await Promise.race([this.command({ action: "status", land }), new Promise((_, reject) => {
+      return await Promise.race([this.command({ action: "status", land, stage }), new Promise((_, reject) => {
         timer = setTimeout(() => reject(Error("No response")), 2500);
       })]);
     } catch {
       return { land, available: false, admitting: false, reason: "unreachable" };
     } finally { clearTimeout(timer); }
+  }
+}
+
+// Separate from operational status and mutations. A backup deployment must
+// explicitly select this environment and the live owner of the native save.
+export class LandSnapshots extends WorkerEntrypoint {
+  #source({ stage, land }) {
+    const venue = land === "valhodl" ? "keep:keep:v1" : land === "dsb" ? "dsb-rescue:dsb:v1" : null;
+    if (!venue || !stage || stage !== this.env.LAND_OPS_STAGE || stage !== this.ctx.props?.stage || land !== this.ctx.props?.land ||
+        this.env[land.toUpperCase() + "_CUTOVER"] !== venue) throw Error("Unrouted checkpoint");
+    return this.env[land.toUpperCase() + "_GAMES"].getByName(venue);
+  }
+  async checkpoint(ref, metadataOnly = false) {
+    const result = await this.#source(ref).checkpoint(ref.release, ref.revision, metadataOnly);
+    result?.[Symbol.dispose]?.();
+    return result;
+  }
+  async verify(ref, generation, world) {
+    const result = await this.#source(ref).verifyCheckpoint(ref.release, ref.revision, generation, world);
+    result?.[Symbol.dispose]?.();
+    return result;
   }
 }
 

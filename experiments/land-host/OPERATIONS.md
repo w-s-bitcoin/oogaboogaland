@@ -22,6 +22,22 @@ The output contains Worker source, a Wrangler configuration and a receipt. The `
 
 Use the generated catalog for the same release on Core. A missing binding or stale digest denies admission. A self-hosted room keeps its builder's endpoint and identity flow. The static preview and legacy shared room lack these controls.
 
+## Distributed movement in Breakwater
+
+The optional `partitioned-v1` backend is local only. Omitting the final argument keeps `room-v1`. Build into a fresh private output directory. Use an installed host containing `games/releases.json` and the exact Breakwater file.
+
+```sh
+host=untracked/breakwater/isolated/accounts
+node experiments/land-host/managed.mjs "$host" breakwater local untracked/distributed-breakwater partitioned-v1
+BREAKWATER_HOST="$host" node --test --test-concurrency=1 --test-name-pattern='Breakwater refuses|Breakwater shared movement|breakwater private operations' experiments/native-lands/isolation.test.mjs
+```
+
+The rehearsal generates its own temporary service, compiles it offline and uses loopback WebSockets with synthetic accounts and audio. Without `BREAKWATER_HOST` the test uses a tiny fixture. The private test wrapper can request a live transfer. No transfer endpoint is exposed to players.
+
+The managed gateway retains admission, roster, emergency controls, voice and duels. It forwards the latest movement for each authenticated seat to one of two private owners. Only acknowledged poses feed peers, voice distance and combat. Each owner checks the connection, generation, sequence, lease and coordinate envelope. This does not validate a builder's terrain or movement speed. A transfer changes the writer while keeping the same player connection. A lost lease closes the affected seat. No fallback starts a second writer.
+
+The room still has one socket gateway and the original seat limit. Wider rollout needs distributed socket admission and delivery, load-driven scaling, dense crowd tests and cost measurements including the directory, owner RPCs and storage. The existing gateway counters alone cannot price this configuration. See the [backend promotion plan](ROLLOUT.md#one-multiplayer-implementation-independent-releases).
+
 ## Operator actions
 
 Use the [private operator Worker](../land-ops/README.md) for each land and environment. Only that Worker receives Core's scoped bindings. An operator tool can receive a read-only binding and, separately, management access to the same land. There is no public control URL. Keep all these bindings and credentials out of owner repositories, client code and land services.

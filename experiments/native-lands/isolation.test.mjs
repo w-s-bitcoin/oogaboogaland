@@ -36,11 +36,13 @@ function fixture(tmp) {
   return tmp;
 }
 
-function prepare(t, land, operations = false) {
+function prepare(t, land, operations = false, platform = "room-v1") {
   const tmp = temp(t), native = land !== "breakwater";
   const dir = native ? build(land, "local", null, null, tmp) : join(tmp, "room");
   const target = !native && fixture(tmp);
-  const receipt = native ? json(join(dir, "receipt.json")) : buildManaged(target, land, "local", dir);
+  const receipt = native ? json(join(dir, "receipt.json")) : buildManaged(target, land, "local", dir, platform);
+  const distributed = !native && platform === "partitioned-v1";
+  if (!native) assert.equal(receipt.platform, platform);
   const version = native ? receipt.manifest.version : receipt.version;
   const config = json(join(dir, "wrangler.json"));
   assert.equal(config.limits.cpu_ms, 50);
@@ -54,10 +56,19 @@ function prepare(t, land, operations = false) {
   const mod = (path, contents = read(path)) => ({ type: "ESModule", path: join(root, path), contents });
   const entry = [
     'import service, { ' + kind + ' as Base } from "./service.js";',
+    distributed ? 'export { LandDirectory, LandMovementOwner } from "./service.js";' : "",
     'import { rehearsal } from "./experiments/native-lands/state-fixture.js";',
     'export class ' + kind + ' extends ' + (native ? "rehearsal(Base)" : "Base") + ' {',
     '  constructor(ctx,env) { super(ctx,{ ...env, DSB_ADMISSION:{ admit:(id,hash)=>hash==="test" }, LAND_SESSIONS:{ check:rows=>rows.map(()=>true) } }); }',
     '  async attempt(cmd) { try { return await this.operate(cmd); } catch(e) { return { error:e.message }; } }',
+    ...(distributed ? [
+      '  async directory(q) { return JSON.stringify(await this.motion.command(q)); }',
+      '  async writer(n, moves) {',
+      '    const node = this.env.MOVEMENT_OWNERS.getByName("land-owner-" + n);',
+      '    const result = await (moves ? node.input(n, moves) : node.baseline(n));',
+      '    const text = JSON.stringify(result); result[Symbol.dispose]?.(); return text;',
+      '  }'
+    ] : []),
     '}',
     'export default service;'
   ].join("\n");
@@ -70,6 +81,7 @@ function prepare(t, land, operations = false) {
     '    const id = url.searchParams.get("id");',
     '    const fields = ' + (native ? '{"x-game-name":' + JSON.stringify(venue) + ',"x-player-id":id,"x-player-login":"test"+id,"x-player-contributor":"1","x-game-session":"test"}' :
       '{"x-land-owner":id,"x-land-handle":"test"+id,"x-land-session":"test","x-land-voice":"1","x-land-release":' + JSON.stringify(version) + '}') + ';',
+    distributed ? '    fields["x-land-arena"]=JSON.stringify({name:"Pier",x:[-8,8],z:[-8,8],floor:0}); fields["x-land-combat"]="3";' : "",
     '    return env.' + binding + '.getByName(' + JSON.stringify(venue) + ').fetch("https://room.internal/join",{headers:{upgrade:"websocket",...fields}});',
     '  }',
     '  return new Response(null,{status:404});',
@@ -92,7 +104,9 @@ function prepare(t, land, operations = false) {
         name: config.name, compatibilityDate: config.compatibility_date,
         ...(native ? { assets: { ...config.assets, directory: join(dir, "public"),
           routerConfig: { has_user_worker: true } } } : { r2Buckets: ["PACKAGE"] }),
-        durableObjects: { [binding]: { className: kind, useSQLite: true } }, modulesRoot: root,
+        ...(distributed ? { bindings: config.vars } : {}),
+        durableObjects: Object.fromEntries(config.durable_objects.bindings.map(row =>
+          [row.name, { className: row.class_name, useSQLite: true }])), modulesRoot: root,
         modules: [mod("local-check.js", entry), mod("service.js", bundle), mod("experiments/native-lands/state-fixture.js"),
           mod("experiments/native-lands/state.js")]
       }, ...(lab ? lab.workers : [])]
@@ -312,6 +326,132 @@ for (const land of lands) {
   });
 }
 
+test("contract: Breakwater shared movement survives handoff, renewal and replacement", { timeout: 90000 }, async t => {
+  const host = await prepare(t, "breakwater", false, "partitioned-v1")();
+  const command = async q => JSON.parse(await host.game.directory(q));
+  const members = async () => (await command({ op: "snapshot" })).members;
+  const writer = async (n, moves) => JSON.parse(await host.game.writer(n, moves)).accepted;
+  await host.upload();
+  const asset = await host.asset();
+  assert.equal(asset.status, 200);
+  const body = new Uint8Array(await asset.arrayBuffer());
+  assert.equal(digest(body), host.version);
+  t.diagnostic("Breakwater served " + body.length + " verified bytes");
+  const a = await enter(host, 101), b = await enter(host, 102);
+  const [one, two] = await members();
+  assert.deepEqual([one.id, two.id], [101, 102]);
+  assert.notEqual(one.owner, two.owner);
+  assert.equal(one.zone, "land");
+  assert.notEqual(one.session, "test");
+  const send = (p, data) => p.ws.send(JSON.stringify(data));
+  const receive = (p, type, check = () => true) => event(p.ws, "message", e => {
+    if (typeof e.data !== "string" || e.data === "pong") return false;
+    const m = JSON.parse(e.data);
+    return m.type === type && check(m);
+  }, type).then(e => JSON.parse(e.data));
+  const move = async (p, peer, x) => {
+    const data = Array(31).fill(0);
+    data[0] = x;
+    const received = receive(peer, "pose", m => m.id === p.seat);
+    send(p, data);
+    assert.deepEqual(await received, { type: "pose", id: p.seat, data });
+  };
+  const profile = receive(b, "profile");
+  send(a, { equipment: { primary: "axe" }, away: false });
+  assert.equal((await profile).id, a.seat);
+  await Promise.all([move(a, b, 1), move(b, a, 2)]);
+  const both = receive(a, "roster", m => m.players.every(p => p.listening));
+  send(a, { voice: "talk", radius: 6, peers: [b.seat] });
+  send(b, { voice: "listen", radius: 6, peers: [a.seat] });
+  await both;
+  b.ws.binaryType = "arraybuffer";
+  const audio = event(b.ws, "message", e => e.data instanceof ArrayBuffer, "nearby voice");
+  a.ws.send(new Uint8Array(641));
+  assert.equal((await audio).data.byteLength, 641);
+  const invite = receive(b, "duel", m => m.phase === "invited");
+  send(a, { duel: "challenge", id: b.seat });
+  const active = receive(a, "duel", m => m.phase === "active");
+  send(b, { duel: "accept", id: (await invite).id });
+  assert.equal((await active).peer, b.seat);
+  const done = receive(b, "duel", m => m.phase === "ended");
+  send(a, { duel: "yield", id: (await active).id });
+  await done;
+
+  // The managed coordinate envelope is wider than the island's. Both the
+  // writer and the directory have to accept it for a handoff to succeed.
+  await move(a, b, 900);
+  const [before] = await writer(one.owner);
+  assert.equal(before.x, 900);
+  const moved = await command({ op: "move", id: one.id, owner: one.owner, generation: one.generation,
+    session: one.session, destination: two.owner, transfer: crypto.randomUUID() });
+  assert.equal(moved.ok, true);
+  assert.ok(moved.generation > one.generation);
+  assert.deepEqual(await writer(one.owner, [{ ...before, x: 100, sequence: before.sequence + 1 }]), []);
+  assert.deepEqual(await writer(one.owner), []);
+  assert.equal((await writer(two.owner)).find(p => p.id === one.id).x, 900);
+  await move(a, b, 901);
+  const current = (await writer(two.owner)).find(p => p.id === one.id);
+  assert.equal(current.x, 901);
+  assert.equal(current.generation, moved.generation);
+  assert.ok(current.sequence > before.sequence);
+  assert.deepEqual(await writer(two.owner, [{ ...current, x: 902 }]), []);
+  t.diagnostic("Two owners, one live transfer, stale writer and duplicate sequence rejected");
+
+  // Let the actual room alarm run, including its Core session check.
+  const until = Date.now() + 30000;
+  while ((await members())[1]?.expiresAt <= two.expiresAt && Date.now() < until)
+    await new Promise(resolve => setTimeout(resolve, 500));
+  const renewed = await members();
+  assert.ok(renewed[0].expiresAt > moved.expiresAt && renewed[1].expiresAt > two.expiresAt);
+  const closed = event(a.ws, "close");
+  const replacement = await enter(host, 101);
+  assert.equal((await closed).code, 4001);
+  assert.notEqual(replacement.seat, a.seat);
+  assert.notEqual((await members())[0].session, one.session);
+  assert.deepEqual(await writer(two.owner, [{ ...current, sequence: current.sequence + 1 }]), []);
+  await move(replacement, b, 903);
+  const exits = Promise.all([stopped(replacement), stopped(b)]);
+  await host.change("stop");
+  await exits;
+  const deadline = Date.now() + 3000;
+  while ((await members()).length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 30));
+  assert.deepEqual(await members(), []);
+  assert.deepEqual(await writer(two.owner), []);
+  assert.equal((await host.joinPlayer(103)).status, 410);
+});
+
+test("rule: Breakwater refuses an incompatible replacement and stops relaying a revoked writer", async t => {
+  const host = await prepare(t, "breakwater", false, "partitioned-v1")();
+  const a = await enter(host, 101), b = await enter(host, 102);
+  const directory = async q => JSON.parse(await host.game.directory(q));
+  const [prior] = (await directory({ op: "snapshot" })).members;
+  const wrong = await host.game.fetch("https://room.internal/join", { headers: {
+    upgrade: "websocket", "x-land-owner": "101", "x-land-handle": "test101",
+    "x-land-session": "test", "x-land-release": host.version, "x-land-combat": "1"
+  } });
+  assert.equal(wrong.status, 403);
+  assert.equal((await directory({ op: "read", id: prior.id, session: prior.session })).generation, prior.generation);
+  assert.equal((await directory({ ...prior, op: "release" })).ok, true);
+  const poses = [];
+  b.ws.addEventListener("message", e => {
+    const m = JSON.parse(e.data);
+    if (m.type === "pose") poses.push(m.id);
+  });
+  const gone = event(a.ws, "close");
+  const roster = event(b.ws, "message", e => JSON.parse(e.data).players?.length === 1);
+  a.ws.send(JSON.stringify(Array(31).fill(0)));
+  assert.equal((await gone).code, 4012);
+  await roster;
+  assert.deepEqual(poses, []);
+  const returning = await enter(host, 101);
+  const seen = event(returning.ws, "message", e => JSON.parse(e.data).type === "pose");
+  b.ws.send(JSON.stringify(Array(31).fill(0)));
+  assert.equal(JSON.parse((await seen).data).id, b.seat);
+  assert.equal(b.ws.readyState, WebSocket.OPEN);
+  returning.ws.close();
+  b.ws.close();
+});
+
 // Short full-room sample. Measure accepted game messages and actual fan-out,
 // without a browser per socket or a connection to a live media provider.
 async function traffic(host, players) {
@@ -349,7 +489,7 @@ async function traffic(host, players) {
 
 for (const land of lands) test("contract: " + land + " private operations at capacity and encrypted recovery",
   { timeout: 120000 }, async t => {
-    const host = await prepare(t, land, true)();
+    const host = await prepare(t, land, true, land === "breakwater" ? "partitioned-v1" : "room-v1")();
     const { call, report, sample, bucket, worker } = host.operations;
     if (host.native) await host.game.populate();
     else await host.upload();
@@ -414,6 +554,12 @@ for (const land of lands) test("contract: " + land + " private operations at cap
       assert.equal(restored.policy.monthly.spentMicros, 1000000);
       assert.ok((await sample()).alerts.includes("full"));
       const load = await traffic(host, players);
+      if (!host.native) {
+        const { owners } = JSON.parse(await host.game.directory({ op: "counts" }));
+        assert.deepEqual(owners.map(p => p.active), [4, 4]);
+        for (const { owner } of owners) assert.equal(JSON.parse(await host.game.writer(owner)).accepted.length, 4);
+        t.diagnostic("Breakwater confirmed four live movers on each private owner");
+      }
       t.diagnostic(JSON.stringify({ ...load, busyMonthObjectUsd: busyMonth(load) }));
       if (!host.native && source) assert.equal((await host.asset()).status, 429);
       if (land === "dsb") {

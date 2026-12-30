@@ -2,6 +2,20 @@
 
 Use this pilot to stage one reviewed SDK across a registry of independent lands. It runs on an operator machine. It never publishes a GitHub release, edits a builder repo, deploys a Worker or replaces a running room.
 
+## One multiplayer implementation, independent releases
+
+The [local backend pilot](OPERATIONS.md#distributed-movement-in-breakwater) builds the island and managed services from the same [directory](../../worker/src/movement-directory.js), [membership book](../../worker/src/movement-book.js), [placement policy](../../worker/src/partition-policy.js) and [movement owner](../../worker/src/movement-owner.js). Fix handoffs, fencing, lease recovery and partition placement there once. Each deployment owns separate storage and live connections. There is no runtime call to the main island's directory. Island terrain, transport, accounts and combat stay with their adapters. The [land adapter](../../worker/src/land-movement.js) translates the existing SDK packets, including its wider coordinate range. A new movement backend does not select a new combat profile.
+
+The following is the promotion plan. Only local opt-in builds and the contracts are implemented here. The Web SDK release process below does not deploy multiplayer Workers.
+
+1. Classify each main-land change at review. Put shared fixes in the platform. Keep scene rules in the scene adapter. If a change is useful to several games, add a tested capability with a default that preserves existing behavior. Never maintain a copied SDK implementation. While the work lives on a fork, merge rock into the fork and check changes to those shared files and their callers before preparing a candidate.
+2. Build the island and all affected adapters from one reviewed source revision. Record the source revision, Worker bundle digest, storage migration, protocol family and compatible client versions for each deployment. The generated receipt's `platform` is a protocol choice. Two builds of the same protocol can have different code. Pin the exact Worker artifact independently of the HTML digest, client SDK and combat version.
+3. Gate shared changes on island contracts and the Breakwater rehearsal. Run both supported protocols through admission, handoff where supported, reconnect, shutdown and rollback. Require old and new readers to coexist before changing a storage schema. Introduce incompatible behavior under a new protocol and keep the previous one available while its connections drain.
+4. After staging approval, try a compatible patch on Breakwater first. Check owner load, handoff errors, disconnects, delay, dropped traffic and spend against the previous release. Then promote in small batches with a hold and rollback per land. A routine server fix should need no builder action. Self-hosted operators install their own updates. For an unsafe version, stop new admissions and withdraw or patch it through the operator controls.
+5. Roll back the affected service to its last compatible bundle with its own namespaces intact. Drain first if socket attachments differ. Keep prior migrations and restore a verified checkpoint before reopening if the old reader cannot read the current data. Never let both versions write the same world independently.
+
+Valhodl and DSB Land keep their current game services, routes, UI, physics and state until each has an adapter and has passed parity, migration and recovery checks. Their release schedules and failures remain independent.
+
 ## Local Breakwater rehearsal
 
 Use Node 22 and Deno 2. From the SDK checkout, prepare the generated Worker data and a current, multiplayer-capable Breakwater package from the builder's separate checkout. Older solo packages lack the required room declarations. Review the builder's build script and run it separately without OBL credentials. The installer uses the existing verified Three.js archive cache under `untracked/breakwater`.

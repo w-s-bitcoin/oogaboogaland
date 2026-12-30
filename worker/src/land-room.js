@@ -27,9 +27,7 @@ export class LandRoster {
     this.sweep(now);
     for (const [other, seat] of this.seats) {
       if (seat.owner !== who.owner) continue;
-      this.duels?.leave(other);
-      this.seats.delete(other);
-      this.latest.delete(other);
+      this.forget(other);
       other.close(4001, "Joined elsewhere");
     }
     if (this.seats.size >= LIMIT) {
@@ -70,10 +68,16 @@ export class LandRoster {
       this.send(ws, JSON.stringify({ type: "roster", self: seat.id, slot: seat.slot, players, flags: this.flags }));
     }
   }
-  leave(ws) {
+  forget(ws) {
+    const seat = this.seats.get(ws);
+    if (!seat) return false;
+    this.operations?.motion?.release(seat.motion);
     this.duels?.leave(ws);
     this.latest.delete(ws);
-    if (this.seats.delete(ws)) this.publish();
+    return this.seats.delete(ws);
+  }
+  leave(ws) {
+    if (this.forget(ws)) this.publish();
   }
   message(ws, data, now = Date.now()) {
     const seat = this.seats.get(ws);
@@ -134,7 +138,6 @@ export class LandRoster {
     if (value?.duel !== undefined) return !!this.duels && this.duels.request(ws, value, now);
     if (value?.voice !== undefined) return this.voiceControl(ws, seat, last, value, now);
     const { id } = seat;
-    let type, packet;
     if (validLandAction(value)) {
       if (value.action === "activate") {
         // Merge concurrent switches. At most one update per bit per room.
@@ -157,21 +160,30 @@ export class LandRoster {
       // A little burst allowance for network jitter. Never queue old poses.
       if (last.next > now + 100) return true;
       last.next = Math.max(now, last.next || 0) + 50;
-      this.duels?.pose(ws, value, now);
-      if (this.voice) { last.feet = value; last.at = now; }
-      type = "pose";
-      packet = { type, id, data: value };
-    } else {
-      if (!value || typeof value.away !== "boolean" || !value.equipment ||
-          Object.keys(value).some(k => !["equipment","movements","pets","away","outfit"].includes(k)) ||
-          value.outfit != null) return false;
-      if (last.raw === data) return true;
-      if (last.lookNext > now + 1000) return false;
-      last.lookNext = Math.max(now, last.lookNext || 0) + 250;
-      last.raw = data;
-      type = "profile";
-      packet = { type, id, digest: seat.digest || null, appearance: value };
+      if (this.operations?.motion) {
+        this.operations.motion.submit(this, ws, seat, value, now);
+        return true;
+      }
+      return this.pose(ws, seat, value, now);
     }
+    if (!value || typeof value.away !== "boolean" || !value.equipment ||
+        Object.keys(value).some(k => !["equipment","movements","pets","away","outfit"].includes(k)) ||
+        value.outfit != null) return false;
+    if (last.raw === data) return true;
+    if (last.lookNext > now + 1000) return false;
+    last.lookNext = Math.max(now, last.lookNext || 0) + 250;
+    last.raw = data;
+    return this.broadcast(ws, last, { type: "profile", id, digest: seat.digest || null, appearance: value });
+  }
+  // Only confirmed positions enter the duel, proximity and late-join caches.
+  pose(ws, seat, value, now) {
+    const last = this.latest.get(ws);
+    this.duels?.pose(ws, value, now);
+    if (this.voice) { last.feet = value; last.at = now; }
+    return this.broadcast(ws, last, { type: "pose", id: seat.id, data: value });
+  }
+  broadcast(ws, last, packet) {
+    const type = packet.type;
     let wire;
     try { wire = JSON.stringify(packet); } catch { return false; }
     last[type] = wire;
@@ -186,9 +198,7 @@ export class LandRoster {
     for (const [ws, seat] of this.seats) {
       this.duels?.check(ws, now);
       if (now - seat.seen < IDLE) continue;
-      this.duels?.leave(ws);
-      this.seats.delete(ws);
-      this.latest.delete(ws);
+      this.forget(ws);
       ws.close(4000, "Idle");
       changed = true;
     }
@@ -220,13 +230,15 @@ export class LandRoom {
     for (const ws of ctx.getWebSockets()) {
       const seat = ws.deserializeAttachment();
       if (seat && ws.readyState === 1) {
-        if (version && seat.version !== version) {
+        if (version && (seat.version !== version || !!seat.motion !== !!operations?.motion)) {
+          if (seat.motion) operations?.motion?.release(seat.motion);
           ws.serializeAttachment(null);
           ws.close(4013, "Release changed");
           continue;
         }
         if (!this.room.seats.size) this.room = new LandRoster(seat.arena, false, seat.primaryCombat);
         if (landCombat(seat.primaryCombat)!==this.room.combat) {
+          if (seat.motion) operations.motion.release(seat.motion);
           ws.close(4004, "Combat revision changed");
           continue;
         }
@@ -247,18 +259,35 @@ export class LandRoom {
     const revision = request.headers.get("x-land-combat") ?? "1";
     let combat;
     try { combat = landCombat(Number(revision)); } catch { return new Response(null, { status: 403 }); }
-    if (String(combat.version) !== revision) return new Response(null, { status: 403 });
+    // A rejected upgrade must not evict an existing writer. Check again
+    // after admission in case the last seat left and the room reopened.
+    if (String(combat.version) !== revision || this.room.seats.size && !this.compatible(arena, voice, combat))
+      return new Response(null, { status: 403 });
+    const who = { owner, handle, session, digest: request.headers.get("x-land-digest") };
+    if (this.operations?.motion) return this.operations.motion.join(owner, motion => {
+      if (this.operations.budget.blocked() || this.operations.budget.state.mode !== "open")
+        return new Response(null, { status: 503 });
+      return this.accept({ ...who, motion }, arena, voice, combat);
+    });
+    return this.accept(who, arena, voice, combat);
+  }
+  compatible(arena, voice, combat) {
+    return this.room.combat === combat && this.room.voice === voice &&
+      (this.room.duels ? JSON.stringify(this.room.duels.arena) : null) === arena;
+  }
+  accept(who, arena, voice, combat) {
     if (!this.room.seats.size) this.room = new LandRoster(arena && JSON.parse(arena), voice, combat.version);
     this.room.operations = this.operations;
-    if (this.room.combat !== combat || this.room.voice !== voice || (this.room.duels ? JSON.stringify(this.room.duels.arena) : null) !== arena)
-      return new Response(null, { status: 403 });
+    if (!this.compatible(arena, voice, combat)) return new Response(null, { status: 403 });
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
-    const seat = this.room.join(server, { owner, handle, session, digest: request.headers.get("x-land-digest") });
+    const seat = this.room.join(server, who);
     if (seat) {
       if (this.version) seat.version = this.version;
       server.serializeAttachment(seat);
-      if (this.room.seats.size === 1) this.ctx.storage.setAlarm(Date.now() + 30000);
+      if (this.room.seats.size === 1) this.schedule();
+    } else if (who.motion) {
+      this.operations.motion.release(who.motion);
     }
     return new Response(null, { status: 101, webSocket: client, headers: { "Sec-WebSocket-Protocol": PROTOCOL } });
   }
@@ -271,11 +300,14 @@ export class LandRoom {
     if (!this.operations) ws.close(1000);
   }
   webSocketError(ws) { this.room.leave(ws); }
+  schedule() {
+    return this.ctx.storage.setAlarm(Date.now() + (this.operations?.motion ? 20000 : 30000));
+  }
   async alarm() {
     this.room.sweep(Date.now());
     const live = [...this.room.seats];
     if (!live.length) return;
-    await this.ctx.storage.setAlarm(Date.now() + 30000);
+    await this.schedule();
     const seats = live.map(([, { session, owner }]) => ({ session, owner }));
     let results;
     if (this.operations) {
@@ -290,5 +322,6 @@ export class LandRoom {
       this.room.leave(ws);
       ws.close(4004, "Visit ended");
     }
+    if (this.operations?.motion) await this.operations.motion.renew(this.room);
   }
 }

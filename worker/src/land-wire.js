@@ -33,9 +33,12 @@ export function validLandAction(a) {
   return a.action === "pulse" ? landByte(a.value,100) && Object.keys(a).length === 3 :
     a.action === "activate" && Object.keys(a).length === 2;
 }
+export function landCoordinates(x, y, z, yaw) {
+  return Number.isFinite(x) && Math.abs(x) <= 10000 && Number.isFinite(y) && Math.abs(y) <= 10000 &&
+    Number.isFinite(z) && Math.abs(z) <= 10000 && Number.isFinite(yaw) && Math.abs(yaw) <= 3.142;
+}
 function landPosition(a, offset) {
-  for (let i = offset; i < offset + 3; i++) if (!Number.isFinite(a[i]) || Math.abs(a[i]) > 10000) return false;
-  return Number.isFinite(a[offset+3]) && Math.abs(a[offset+3]) <= 3.142;
+  return landCoordinates(a[offset], a[offset+1], a[offset+2], a[offset+3]);
 }
 export function validLandPose(a) {
   if (!Array.isArray(a) || (a.length !== 31 && a.length !== 36) || !landPosition(a, 0) ||

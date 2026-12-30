@@ -4,10 +4,11 @@ import { DurableObject } from "cloudflare:workers";
 import { LandRoom } from "./land-room.js";
 import { guarded } from "./land-operations.js";
 
-export function managedRoom(id, version) {
+export function managedRoom(id, version, Motion) {
   class Room extends DurableObject {
     constructor(ctx, env) {
       super(ctx, env);
+      this.motion = Motion && new Motion(ctx, env);
       this.live = new LandRoom(ctx, env, this, version);
     }
     get sockets() { return this.live.room.seats; }
@@ -17,13 +18,15 @@ export function managedRoom(id, version) {
       return n;
     }
     disconnectRoom() {
-      for (const ws of this.sockets.keys()) {
+      for (const [ws, seat] of this.sockets) {
+        this.motion?.release(seat.motion);
         ws.serializeAttachment(null);
         ws.close(4013, "Land offline");
       }
       this.sockets.clear();
     }
     fetch(request) {
+      if (this.motion && this.ctx.id.name !== id) return denied(403);
       if (request.headers.get("x-land-release") !== version) return denied(410);
       return this.live.fetch(request);
     }

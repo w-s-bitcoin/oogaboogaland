@@ -1,14 +1,53 @@
 // Direct projection of engine transforms. No second skeleton, view-model arm or custom poses.
 const T = THREE;
-// Match OBL's face fans, per-face sRGB and hard edges. No runtime materials from imported data.
+// The native sculpt shares smooth normals across face colours. Three stores
+// separate corners for those colours, so sum on the original vertices first.
+function sculptSurface(source,mesh,indices,smooth) {
+  const v=source.verts, given=source.normals;
+  if (smooth) {
+    smooth.fill(0);
+    for (let f=0;f<source.faces.length;f++) {
+      const ids=source.faces[f].i;
+      let x=0,y=0,z=0;
+      for (let i=0;i<ids.length;i++) {
+        const a=3*ids[i], b=3*ids[(i+1)%ids.length];
+        x+=(v[a+1]-v[b+1])*(v[a+2]+v[b+2]);
+        y+=(v[a+2]-v[b+2])*(v[a]+v[b]);
+        z+=(v[a]-v[b])*(v[a+1]+v[b+1]);
+      }
+      for (let i=0;i<ids.length;i++) {
+        const j=3*ids[i];
+        smooth[j]+=x; smooth[j+1]+=y; smooth[j+2]+=z;
+      }
+    }
+  }
+  const {position,normal}=mesh.attributes;
+  for (let i=0;i<indices.length;i++) {
+    const j=indices[i];
+    if (source.dynamic) position.setXYZ(i,v[j],v[j+1],v[j+2]);
+    const n=given && (given[j] || given[j+1] || given[j+2]) ? given : smooth;
+    if (!n) continue;
+    const scale=1/(Math.hypot(n[j],n[j+1],n[j+2]) || 1);
+    normal.setXYZ(i,n[j]*scale,n[j+1]*scale,n[j+2]*scale);
+  }
+  normal.needsUpdate=true;
+  if (source.dynamic) {
+    position.needsUpdate=true;
+    mesh.computeBoundingSphere();
+    mesh.userData.revision=source.revision;
+  }
+}
+// Match OBL's face fans and per-face sRGB. No runtime materials from imported data.
 function geometry(source) {
   let count = 0;
   for (const face of source.faces) count += 3 * (face.i.length - 2);
   const xyz = new Float32Array(count * 3), rgb = new Float32Array(count * 3);
   const finish = new Float32Array(count * 2);
+  const corners=source.smooth || source.normals || source.dynamic ? new Uint32Array(count) : null;
   let at = 0, index = 0, emission, gloss;
   const color = new T.Color(), verts = source.verts;
   function vertex(i) {
+    if (corners) corners[at/3]=i*3;
     xyz[at] = verts[i * 3]; xyz[at + 1] = verts[i * 3 + 1]; xyz[at + 2] = verts[i * 3 + 2];
     color.toArray(rgb, at);
     finish[at/3*2] = emission;
@@ -18,7 +57,9 @@ function geometry(source) {
   for (const face of source.faces) {
     const c = face.color, indices = face.i;
     emission = face.emissive || 0;
-    gloss = index < source.glassFaces ? 1 : index < source.glossFaces ? 0.55 : 0;
+    // Three's normalized Phong highlight uses the bright glass specular colour.
+    // Keep wax reflections faint where the skin meets matte facial details.
+    gloss = index < source.glassFaces ? 1 : index < source.glossFaces ? 0.015 : 0;
     index++;
     color.setRGB(c[0] / 255, c[1] / 255, c[2] / 255, T.SRGBColorSpace);
     for (let i = 2; i < indices.length; i++) {
@@ -30,6 +71,14 @@ function geometry(source) {
   mesh.setAttribute("color", new T.BufferAttribute(rgb, 3));
   mesh.setAttribute("finish", new T.BufferAttribute(finish, 2));
   mesh.computeVertexNormals();
+  if (corners) {
+    const smooth=source.smooth ? new Float32Array(verts.length) : null;
+    sculptSurface(source,mesh,corners,smooth);
+    if (source.dynamic) {
+      mesh.userData.corners=corners;
+      mesh.userData.smooth=smooth;
+    }
+  }
   return mesh;
 }
 
@@ -154,6 +203,8 @@ function drawPlayer(root, pose, cave) {
       const source = node.geometry;
       let geo = cache.get(source);
       if (!geo) { geo = geometry(source); cache.set(source,geo); }
+      else if (source.dynamic && geo.userData.revision!==source.revision)
+        sculptSurface(source,geo,geo.userData.corners,geo.userData.smooth);
       let mesh = meshes[used];
       if (!mesh) {
         mesh = new T.Mesh(geo,material);
@@ -211,7 +262,38 @@ function drawPlayer(root, pose, cave) {
   function dispose() { pose.removeFromParent(); props.dispose(); clear(); material.dispose(); }
   return { sync, clear, dispose, attach:props.attach };
 }
-const sdk = Object.freeze({ apiVersion:1, maxBytes:reader.LIMITS.bytes, open, attachmentPoints,
+// A fixed local supply. Copy the native tile transforms once and swap just
+// the shared tile geometry when the camera crosses the hub's detail threshold.
+function bananaPile(level) {
+  const layout=pileLayout(level), {shell,eye}=layout;
+  const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.81,envMapIntensity:.42});
+  const core=new T.Mesh(geometry(layout.core.geometry),material);
+  core.position.copy(layout.core.position);
+  core.scale.copy(layout.core.scale);
+  const near=geometry(layout.shellGeometry),far=geometry(layout.distantShellGeometry);
+  const fruit=new T.InstancedMesh(near,material,shell.instanceCount);
+  const matrix=new T.Matrix4(), object=new T.Group();
+  for (let i=0;i<shell.instanceCount;i++) fruit.setMatrixAt(i,matrix.fromArray(shell.instanceData,i*20));
+  core.castShadow=core.receiveShadow=fruit.receiveShadow=true;
+  object.add(core,fruit);
+  function update(camera) {
+    camera.getWorldPosition(eye);
+    object.worldToLocal(eye);
+    layout.updateDetail();
+    fruit.geometry=shell.geometry===layout.shellGeometry ? near : far;
+    fruit.castShadow=fruit.geometry===near;
+  }
+  function dispose() {
+    object.removeFromParent();
+    fruit.dispose();
+    core.geometry.dispose();
+    near.dispose();
+    far.dispose();
+    material.dispose();
+  }
+  return {object,core,level,radius:layout.footprint,update,dispose};
+}
+const sdk = Object.freeze({ apiVersion:1, maxBytes:reader.LIMITS.bytes, open, attachmentPoints, bananaPile,
   bodies:characterVersions.defaults, resolve:characterVersions.resolve,
   hats:hats.items, pets:catalog.PET_SPECIES, items:catalog.slotItems, checkEquipment, parseOutfits,
   inspect(bytes) { return decode(bytes).character.handle; },

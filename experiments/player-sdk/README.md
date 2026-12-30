@@ -2,7 +2,7 @@
 
 [Play Breakwater through ₿IFRÖST](../land-host/README.md) · [Connect another land](BUILDERS.md)
 
-This unofficial, offline pilot uses OBL’s pilot, controls, crew, pet movement, camera, character validator, body renewal, wardrobe, hat fitting, personal motions and auras. The host installs reviewed local packages. The shared OBL site and its backend are unchanged.
+This unofficial pilot uses OBL’s pilot, controls, crew, pet movement, camera, character validator, body renewal, wardrobe, hat fitting, personal motions and auras. The host installs reviewed local packages. Solo play remains the default. [Test a shared room](../land-host/README.md#two-player-room-preview) with two local visitors.
 
 ## Play the demo
 
@@ -38,7 +38,7 @@ Use the standalone fitting room by opening the generated `breakwater.html` with 
 
 **Import Ooga** starts a new visitor. **Update look** accepts a newer local character file with the same handle and owner. During studio play press U or drop one JSON file onto the canvas. When U is a signature key, use the drop or **Update look**.
 
-Open **Appearance**. Select a saved outfit, change the hat and its size, choose a pet, or try a movement clip. **Original** restores the character’s own hat or companion. **No hat** and **No pet** explicitly remove them. **Sway (demo)** is an optional format 2 example. Tidewalker demonstrates a Studio shirt and pixie dust. A land’s Pets switch never overwrites the visitor’s choice. The gate frames large pets separately for the portrait. In the world, the engine uses the selected size.
+Open **Appearance**. Select a saved outfit, change the hat and its size, choose a pet, or try a movement clip. **Original** restores the character’s own hat or companion. **No hat** and **No pet** explicitly remove them. **Sway (demo)** is an optional format 2 example. Tidewalker uses OBL’s default sculpt. A land’s Pets switch never overwrites the visitor’s choice. The gate frames large pets separately for the portrait. In the world, the engine uses the selected size.
 
 To include a local [standard 2 character repository](../../docs/character-repos.md) in the offline preview, run
 
@@ -80,6 +80,10 @@ Independent lands receive the visitor’s Ooga. The hub’s gorilla selection st
 The SDK registers its own shortcuts and polls the pad in `step`. Use `pause(true)` at the gate and `pause(false)` on return. `equipment: true` expects the demo’s button markup. The host supplies jetpack and spare ownership separately from land permission. Omit those options for a visitor with neither. A local reload source supplies `near(cave)`, `available(cave, rounds)` and `consume(cave, rounds)`. Without one the player can still swap an owned magazine.
 
 Keep the terrain callbacks pointed at the active world. Call `resize(width, height)` when the viewport changes. Call `dispose()` when the visitor leaves for good. The SDK uses the engine's final head visibility and world transforms. Three.js supplies lighting and materials. Collision with scenery, game objectives, sound and HUD are land responsibilities. The contract compares a flat walkable surface with a direct run of OBL's pilot and crew. It does not exercise hub-specific occlusion, online play or every possible Ooga.
+
+For [swimming](BUILDERS.md), add `waterAt(x,z)` above the solid bed supplied by `groundAt`. The SDK reuses Mempool's swimming pose and water spray with a depth limit for low faces. Read `rig.state.swimming` for wakes and pass `onSplash(x,z,strength)` for entry effects.
+
+For a practice pile, call `const pile = sdk.bananaPile(100_000)`. Add `pile.object` to your scene, position it at the base, and call `pile.update(camera)` after the camera moves. The hub's layout builds a core and an instanced shell, using less detail at a distance. Use `pile.radius` to size a local reload area and `pile.core` for terrain sampling. The level is fixed and independent of OBL donations and balances. Call `pile.dispose()` on exit.
 
 | Rule | During this visit |
 | --- | --- |
@@ -148,7 +152,7 @@ For a hosted land, the next step would be to reuse [OBL's publication flow](../.
 3. Apply the destination's permissions to every revision. A new pet can appear immediately where allowed. Elsewhere keep the latest choice for the next compatible visit. Retain the local mallet until departure.
 4. Enforce equipment, damage, inventory writes and ability limits in the room service. Scope land items to that room. Keep OBL credentials, private wardrobe data and global inventory authority out of builder code. Charge hosting usage to the builder, including the room traffic, with no player entry fee.
 
-The [account pilot](BUILDERS.md#account-travel) uses the OBL Worker session to authorize the starting look. The host supplies its current equipment and forwards appearance changes it observes. Remote players, delivery of room updates, server enforcement of gameplay, voice and billing are future work.
+The [account pilot](BUILDERS.md#account-travel) uses the OBL Worker session to authorize the starting look. The host supplies its current equipment and forwards appearance changes it observes. The [shared room](BUILDERS.md#shared-rooms) delivers the roster, public appearance and compact motion samples up to 15 times per second. The SDK projects the island's remote bodies, equipped items and pet animation into the visitor's scene. Server enforcement of gameplay, voice and billing are future work.
 
 ## Asset credits
 

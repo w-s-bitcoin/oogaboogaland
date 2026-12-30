@@ -1,6 +1,18 @@
 # Independent land host
 
-This unofficial single-player pilot keeps a player's URL, sign-in, consent and return controls on the OBL chamber origin. A separate server delivers one reviewed game file per land hostname. The [builder guide](../player-sdk/BUILDERS.md) describes the four source files and optional assets. [Breakwater](https://github.com/w-s-bitcoin/breakwater) lives in its own repository and uses this same installer.
+This unofficial pilot keeps a player's URL, sign-in, room connection, consent and return controls on the OBL chamber origin. A separate server delivers one reviewed game file per land hostname. The [builder guide](../player-sdk/BUILDERS.md) describes the four source files and optional assets. [Breakwater](https://github.com/w-s-bitcoin/breakwater) lives in its own repository and uses this same installer.
+
+## Two-player room preview
+
+Use a connected package with `"multiplayer": true` in `land.json`. Earlier pinned examples are solo. With the SDK and package built and Deno 2 on PATH, run this from the fork.
+
+```sh
+node experiments/land-host/build.mjs --travel --rooms=breakwater --land=../breakwater-build/ooga/connected
+```
+
+Open [your local visitor](http://127.0.0.1:8160/x/breakwater) and [Tidewalker](http://127.0.0.1:8160/second/x/breakwater) in separate tabs. In each, check **Join the shared room** and choose **Visit as my Ooga**. The apple and a generated Tidewalker should appear on the pier with different companions. Walk, turn, press **2** for the rifle, **J** for the jetpack and **P** to drive a pet. Look from the other tab after each change. Expand **2 players** to see the roster. Return one visitor to ₿IFRÖST and the other sees **1 player**. A guest or an unchecked box keeps the visit solo. These public test identities work only on loopback. The optional preview uses Deno's built-in WebSocket server and shares the [membership code](../../worker/src/land-room.js) with the Worker.
+
+Each `--rooms=<land-id>` approves one installed release. Account builds also require the operator to bind the `LandRoom` Durable Object as `LAND_ROOMS` on the test Worker and install the updated private catalog. The repository's deployment configurations leave it disabled. Only the chamber can request a seat. The chamber relays movement and active looks only for the approved release. The room draws no conclusions about combat or inventory from these poses. See [separate hosting](ISOLATION.md) for the path from this pilot to independently operated lands.
 
 ## Play the example
 
@@ -27,6 +39,35 @@ For another land, supply its own `--land=path/to/ooga/connected`. Repeat that op
 4. The player approves the handoff before the frame exists. The SDK addresses the exact parent and transfers a private channel. The parent accepts one channel from its active sandbox. The player can always close it. A guest gets a standard Ooga and camera view. The directory and ordinary website links stay on their usual routes.
 
 The offline `--bifrost` option is a static developer preview under `untracked/breakwater/play`. It uses the same-origin sandbox without account access. Use `--travel` or `--accounts` for isolated hosting. Keep generated files and offline fitting rooms local.
+
+## Onboard a builder with OBL Lands
+
+The operator can import a published GitHub release on demand. The [builder](../player-sdk/BUILDERS.md#publish-a-pilot-package) supplies the package. Only the operator needs the App credentials. A local folder preview still works without GitHub.
+
+1. [Register a separate GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app) named **OBL Lands** for the pilot owner. Choose **Only on this account** for Breakwater. Grant repository **Contents → Read-only** and the required read access to metadata. Leave every other permission off. Disable webhooks and user authorization. This pilot checks for releases when the operator runs the command. Supporting installers outside the pilot account requires a separate decision about public availability.
+2. Install on **Only select repositories** and choose **w-s-bitcoin/breakwater**. Keep the Ooga editor App separate. Store the Lands App private key outside both checkouts and any web root, in a private directory with owner-only file access. Never send it to a builder, the browser or the game server.
+3. Take the expected numeric GitHub owner ID from the builder's authenticated account. For this pilot the operator checks it manually. Run the commands below from the fork, substituting the GitHub App ID and local file path. Set `OBL_LANDS_APP_SLUG` if GitHub assigned a slug other than `obl-lands`.
+
+```sh
+export OBL_LANDS_APP_ID='<app-id>'
+export OBL_LANDS_KEY_FILE="$HOME/.config/obl-lands/obl-lands.pem"
+node experiments/land-host/lands-app.mjs w-s-bitcoin/breakwater 95375789
+node experiments/land-host/lands-app.mjs w-s-bitcoin/breakwater 95375789 v0.1.0-pilot.1 1517270671
+```
+
+The first command checks the App, personal installation and active public repository and lists recent published tags. Confirm the repository ID against the builder's record (Breakwater is `1517270671`). The second command stages the named release for review. The [importer](lands-app.mjs) asks for a read token scoped to that repository, checks the tag's commit against the package declaration, checks GitHub's asset digest and validates each file. It never runs the builder's build. Compare the submitted code and assets with the source at that commit. A matching declaration alone does not prove how a package was built.
+
+### Review a release
+
+Inspect `untracked/land-reviews/<review-id>/review.json` and the accompanying package outside both web roots. Confirm the owner and repository IDs, land ID and unused or already assigned slug before loading it. A transfer, replacement repository, changed asset or new tag needs fresh review. To preview approved bytes with a local character, copy the complete review ID into the following command.
+
+```sh
+node experiments/land-host/build.mjs --travel --port=8166 --reviewed='<review-id>'
+```
+
+Open [Breakwater](http://127.0.0.1:8166/x/breakwater), approve entry, check the controls and return to ₿IFRÖST. The [review loader](review.mjs) rechecks both files before assembly. A reviewed build uses `untracked/breakwater/reviewed/isolated/`. Simulated review records work only with local travel. Run `node --test experiments/land-host/onboarding.test.mjs` for the offline GitHub contract.
+
+No GitHub event changes the running catalog. To roll back, restart with a previous approved review ID. To withdraw a land, stop its preview and omit it from the next build. Uninstalling the App prevents future imports once GitHub removes access. It does not withdraw a local copy or stop a running preview.
 
 ## Test account travel
 

@@ -3,6 +3,7 @@
 import { allowed, clientIp, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
 import { randomToken, sha256Hex, toBase64Url } from "./crypto.js";
 import { visibleRevisions } from "./appearance-revisions.js";
+import { roomProof } from "./land-room.js";
 
 const TOKEN = /^[A-Za-z0-9_-]{43}$/, DIGEST = /^[a-f0-9]{64}$/;
 const token = value => typeof value === "string" && TOKEN.test(value);
@@ -45,11 +46,15 @@ const current = `EXISTS (SELECT 1 FROM sessions s JOIN players p ON s.player_id 
   AND (SELECT stamp FROM appearance_decisions WHERE id = 1) = ?8`;
 
 export const handleLandTravel = async (request, env, url) => {
-  const route = /^\/api\/land-travel\/(request|exchange)$/.exec(url.pathname);
+  const route = /^\/api\/land-travel\/(request|exchange|room-request|room\/([a-z0-9-]{1,48}))$/.exec(url.pathname);
   if (env.LAND_TRAVEL !== "1" || !route) return json({ error: "not_found" }, 404);
-  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, { allow: "POST" });
-  if (url.origin !== env.SITE_ORIGIN || !fromSite(request, env.SITE_ORIGIN) ||
-      request.headers.get("content-type") !== "application/json" || url.search) return denied();
+  const socket = !!route[2], room = socket || route[1] === "room-request";
+  const method = socket ? "GET" : "POST";
+  if (request.method !== method) return json({ error: "method_not_allowed" }, 405, { allow: method });
+  if (url.origin !== env.SITE_ORIGIN || !fromSite(request, env.SITE_ORIGIN) || url.search) return denied();
+  if (socket ? request.headers.get("origin") !== env.SITE_ORIGIN || request.headers.get("upgrade") !== "websocket" :
+      request.headers.get("content-type") !== "application/json") return denied();
+  if (room && !env.LAND_ROOMS) return denied();
   const unavailable = () => json({ error: "unavailable" }, 503);
   const catalog = env.LAND_TRAVEL_CATALOG;
   if (!env.DB || !env.LAND_TRAVEL_LIMITER || !Array.isArray(catalog?.releases) || catalog.chamber !== env.SITE_ORIGIN ||
@@ -61,19 +66,28 @@ export const handleLandTravel = async (request, env, url) => {
     const { player, session, character } = found, { handle } = character;
     if (!await allowed(env.LAND_TRAVEL_LIMITER, "player:" + player.id)) return json({ error: "rate_limited" }, 429);
     let data;
-    try { data = JSON.parse(await readBody(request, 2048)); } catch { return denied(); }
-    const issue = route[1] === "request";
-    if (!data || typeof data !== "object" || Object.keys(data).length !== 6) return denied();
+    if (socket) {
+      const proof = roomProof(request.headers.get("sec-websocket-protocol"));
+      if (!proof) return denied();
+      data = { id: route[2], ...proof };
+    } else {
+      try { data = JSON.parse(await readBody(request, 2048)); } catch { return denied(); }
+      if (!data || typeof data !== "object" || Object.keys(data).length !== 6) return denied();
+    }
+    const issue = route[1] === "request" || route[1] === "room-request";
     const land = catalog.releases.find(row => row.id === data.id);
-    if (!land || !land.repository || !land.file || data.file !== land.file ||
-        !land.origin || land.origin === url.origin || data.origin !== land.origin ||
-        data.path !== "/x/" + (land.slug || land.id)) return denied();
+    if (!land || !land.repository || !land.file || !land.origin || land.origin === url.origin ||
+        (room && land.rooms !== true)) return denied();
+    const path = "/x/" + (land.slug || land.id);
+    if (!socket && (data.file !== land.file || data.origin !== land.origin || data.path !== path)) return denied();
     if (issue ? !token(data.challenge) || !Object.hasOwn(data, "revision") :
         !token(data.code) || !token(data.verifier)) return denied();
 
     const look = await appearance(env, player, handle);
     if (!look || (issue && data.revision !== look.digest)) return denied();
-    const destination = JSON.stringify([land.repository, land.origin, land.file, data.path]);
+    const target = [land.repository, land.origin, land.file, path];
+    if (room) target.push("room-v1");
+    const destination = JSON.stringify(target);
     const revision = JSON.stringify([handle, look.revision]);
     const code = issue ? randomToken() : data.code;
     const args = [session.token_hash, land.id, await sha256Hex(code), destination, revision,
@@ -94,6 +108,14 @@ export const handleLandTravel = async (request, env, url) => {
       AND land_id = ?2 AND code_hash = ?3 AND destination = ?4 AND appearance = ?5
       AND challenge = ?9 AND expires_at > unixepoch() AND ${current}`).bind(...args, proof).run();
     if (result.meta.changes !== 1) return denied();
+    if (socket) {
+      // Never forward browser headers, cookies, the ticket or the verifier.
+      const key = await sha256Hex(JSON.stringify([land.id, destination]));
+      return await env.LAND_ROOMS.getByName(key).fetch("https://land-room.internal/join", {
+        headers: { upgrade: "websocket", "x-land-owner": String(player.id),
+          "x-land-handle": handle, "x-land-digest": look.digest || "", "x-land-session": session.token_hash }
+      });
+    }
     const subject = await subjectFor(env.LAND_TRAVEL_KEY, land, player.id);
     return json({ mode: "account", id: land.id, subject, handle, revision: look.digest });
   } catch { return unavailable(); }

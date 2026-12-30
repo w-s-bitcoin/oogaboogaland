@@ -2,7 +2,7 @@
 // Use visit.step(dt) in the game's loop, or supply frame() to run one SDK-owned loop.
 function attachOogaGame(THREE, {
   scene, camera, renderer, canvas=renderer.domElement, resize, ready, changed, dispose,
-  frame, paused, action, ability, ...options
+  frame, paused, action, ability, roomChanged, ...options
 }, host=window) {
   if (!(scene instanceof THREE.Scene) || !(camera instanceof THREE.PerspectiveCamera))
     throw new Error("Use the supplied THREE instance for the scene and perspective camera");
@@ -12,7 +12,7 @@ function attachOogaGame(THREE, {
   const listeners=new AbortController(), signal=listeners.signal;
   const position=new THREE.Vector3(), velocity=new THREE.Vector3();
   let player, width, height, last, raf, arrival=null, held=false, closed=false;
-  let route=null, waypoint=0, stuck=0;
+  let route=null, waypoint=0, stuck=0, room=null;
   const visit={
     position, velocity, signal, step, stop, walk,
     attach(point,object) {
@@ -21,6 +21,7 @@ function attachOogaGame(THREE, {
     },
     get player() { return player; },
     get arrival() { return arrival; },
+    get room() { return room; },
     get actions() { return player?.actions; },
     get walking() { return !!route; },
     get paused() { return held; },
@@ -120,7 +121,9 @@ function attachOogaGame(THREE, {
       if (frame) raf=host.requestAnimationFrame(draw);
     },
     changed() { sync(0); changed?.(visit); controls(); },
+    roomChanged(snapshot) { room=snapshot; roomChanged?.(room,visit); },
     dispose() {
+      room=null;
       closed=true;
       if (raf!==undefined) host.cancelAnimationFrame(raf);
       listeners.abort();

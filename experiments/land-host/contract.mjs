@@ -2,16 +2,17 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { localAdmissions } from "./travel-server.mjs";
+import { validLandPose } from "../../worker/src/land-wire.js";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getEventListeners, once } from "node:events";
-import { runInNewContext } from "node:vm";
+import { runInNewContext, runInThisContext } from "node:vm";
 import { fileURLToPath } from "node:url";
 import { loadThree } from "../player-sdk/runtime.mjs";
 import { installLands, readLand, validateLand } from "../player-sdk/release.mjs";
 import { landHandler, landOrigin, localSites } from "../player-sdk/land-server.mjs";
-import { modules } from "../player-sdk/assemble.mjs";
+import { assemble, modules } from "../player-sdk/assemble.mjs";
 import { createBodyVersions, characterVersions } from "../player-sdk/character-versions.mjs";
 import { createOogaSDK, attachOogaGame, watchOoga, oogaView, adoptOogaView } from "../../untracked/breakwater/ooga-three-1.mjs";
 import { checkVersion, defaultThree } from "../player-sdk/versions.mjs";
@@ -130,6 +131,74 @@ const clip = sign => [0,1,0,-1].map(x=>[6*x,7,-6*x,4,4*x,3,2,2,sign*8,1,4,7,5,-4
 const movements = {format:2,idleSeconds:4,idle:clip(1),walk:clip(-1),run:clip(1)};
 const pets = (active,size=100) => ({format:1,active,sizes:active ? {[active]:size} : {}});
 const straw = sdk => ({item:"bitcoin-bill-straw",version:sdk.hats.find(h=>h.id==="bitcoin-bill-straw").current});
+// Contract: two separate SDK instances drive only their own Ooga. A cached
+// pose may beat its body to the game and a look can change without new bytes.
+{
+  const guest={handle:"Tidewalker",github:"tidewalker"};
+  const win=host(), sdk=createOogaSDK(THREE,win);
+  const a=sdk.open(bundled,{...options(),jetpack:true,appearance:{pets:pets("original"),movements}});
+  const b=createOogaSDK(THREE,host()).open(null,{...options(),defaultOoga:guest,spawn:{x:2,z:5},appearance:{pets:pets("bearded-dragon",85)}});
+  const players=[a,b].map(p=>({id:p.handle,handle:p.handle}));
+  const link=(from,to,bytes)=>{
+    from.receiveRoom({op:"room",status:"joined",players,self:from.handle},
+      data=>{
+        assert.ok(validLandPose(data));
+        to.receiveRoom({op:"pose",id:from.handle,data:data.slice()});
+      });
+    to.receiveRoom({op:"peer",id:from.handle,bytes,appearance:from.appearance,
+      digest:bytes && createHash("sha256").update(JSON.stringify(JSON.parse(bytes))).digest("hex")});
+  };
+  const step=n=>{ for (let i=0;i<n;i++) { a.step(dt); b.step(dt); } };
+  const tap=k=>{ key(win,k,true); key(win,k,false); };
+  step(2);
+  link(a,b,bundled); link(b,a,null); link(a,b,bundled);
+  step(30);
+  const apple=b.remote(a.handle), tide=a.remote(b.handle);
+  assert.ok(!a.remote(a.handle) && !b.remote(b.handle));
+  assert.equal(apple.traits.name,a.handle);
+  assert.equal(tide.traits.name,b.handle);
+  const BL=native.win.BL;
+  BL.characters.meet(guest.handle);
+  const stock=BL.models.caveman(BL.characters.traitsFor(guest.handle));
+  assert.ok(stock.parts.loin.studyWrap && stock.traits.stoneIdentity);
+  for (const body of [tide,b.cave]) {
+    assert.equal(body.traits.stoneIdentity,stock.traits.stoneIdentity);
+    assert.deepEqual(body.headOpen.verts,stock.headOpen.verts);
+    assert.deepEqual(body.parts.club.geometry.verts,stock.parts.club.geometry.verts);
+  }
+  BL.characters.unmeet(guest.handle);
+  assert.ok(apple.pet.python && tide.pet.node.visible && !tide.pet.python);
+  assert.ok(apple.personalPose);
+  tap("p"); step(12);
+  assert.ok(a.cave.pet.drive && apple.pet.remote);
+  const petStart=apple.pet.z;
+  key(win,"w",true); step(36); key(win,"w",false); step(36);
+  assert.ok(Math.abs(apple.pet.z-petStart)>.5 && Math.abs(apple.pet.z-a.cave.pet.z)<.1);
+  tap("Escape"); step(12);
+  assert.ok(!apple.pet.remote);
+  const before=apple.root.position.z;
+  key(win,"w",true); step(45); key(win,"w",false); step(45);
+  assert.ok(Math.abs(apple.root.position.z-before)>.5 && Math.abs(apple.root.position.z-a.cave.root.position.z)<.1);
+  assert.ok(Math.abs(tide.root.position.x-2)<.01);
+  tap("2"); step(18);
+  assert.ok(apple.parts.gun.visible && a.cave.parts.gun.visible);
+  tap("j"); step(18);
+  assert.ok(apple.jet && a.cave.jet);
+  b.enter({...closed,jetpack:false}); step(12);
+  assert.ok(!apple.jet && !apple.parts.gun.visible && !apple.pet.node.visible);
+  b.enter(visitor); step(12);
+  assert.ok(apple.jet && apple.parts.gun.visible && apple.pet.node.visible);
+  b.receiveRoom({op:"peer",id:a.handle,appearance:{equipment:{selection:straw(sdk)},pets:pets("crocodile")}});
+  step(12);
+  assert.ok(b.remote(a.handle).pet.node.visible && !b.remote(a.handle).pet.python);
+  assert.ok(b.remote(a.handle).parts.head.children.length>apple.parts.head.children.length);
+  b.receiveRoom({op:"room",status:"joined",self:b.handle,players:players.slice(1)});
+  step(2);
+  assert.equal(b.remote(a.handle),null);
+  assert.ok(!apple.root.parent && !apple.pet.node.parent);
+  a.dispose(); b.dispose();
+  console.log("Two SDK visitors: remote motion, published bodies, gear, pets, restrictions, leave");
+}
 const visibleAt = (rig,world) => rig.pose.children.some(m=>m.visible && m.matrix.elements.every((n,i)=>n===world[i]));
 let samples = 0;
 {
@@ -264,6 +333,63 @@ let samples = 0;
 }
 console.log(samples+" frames matched OBL's pilot and crew");
 
+// Contract: the local pile uses a bounded shell and the same footprint
+// when seen from the water or right beside the practice supplies.
+{
+  const sdk=createOogaSDK(THREE,host());
+  assert.throws(()=>sdk.bananaPile(-1),/Invalid banana pile level/);
+  const pile=sdk.bananaPile(100000), eye=new THREE.PerspectiveCamera();
+  assert.equal(pile.level,100000);
+  const fruit=pile.object.children.find(m=>m.isInstancedMesh);
+  assert.ok(fruit.count>1000 && fruit.count<pile.level);
+  scene.add(pile.object);
+  pile.object.position.set(-35,8,-45);
+  const near=fruit.geometry;
+  eye.position.copy(pile.object.position);
+  pile.update(eye);
+  assert.equal(fruit.geometry,near);
+  eye.position.z+=100;
+  pile.update(eye);
+  assert.notEqual(fruit.geometry,near);
+  assert.ok(pile.radius>3 && pile.core.scale.x<=pile.radius);
+  pile.dispose();
+  assert.equal(pile.object.parent,null);
+  console.log("OBL pile at",pile.level,"bananas with",fruit.count,"instanced tiles passed");
+}
+
+// Contract: deep water carries the visitor, dry land gives the arms back
+// to the crew and each entry produces one splash, even on a moving surface.
+{
+  let level=-Infinity, entries=0;
+  const rig=createOogaSDK(THREE,host()).open(input,{...options(),waterAt:()=>level,
+    onSplash(x,z,power) {
+      assert.ok(Number.isFinite(x+z) && power>0);
+      entries++;
+    }});
+  const {cave,state}=rig, arm=cave.parts.armL.rotation;
+  const advance=n=>{ for(let i=0;i<n;i++) rig.step(dt); };
+  advance(5);
+  assert.ok(!state.swimming);
+  level=.1;
+  advance(10);
+  assert.equal(entries,0,"shallow water is walkable");
+  level=2;
+  advance(60);
+  const feet=cave.root.position.y-cave.baseY, stroke=arm.z;
+  assert.ok(state.swimming && feet>0 && feet<level && stroke>.8);
+  advance(27);
+  assert.notEqual(arm.z,stroke);
+  assert.equal(entries,1);
+  level=-Infinity;
+  advance(90);
+  assert.ok(!state.swimming && Math.abs(arm.z)<.8);
+  level=2;
+  advance(60);
+  assert.equal(entries,2);
+  rig.dispose();
+}
+console.log("Shallows, Mempool swimming, shore recovery and re-entry passed");
+
 // Contract: python motion survives corners and remounts. The land may park the pet, the
 // visitor's weapons, both or neither. Revisions can arrive during any of those states.
 for (let visit=0; visit<2; visit++) {
@@ -356,7 +482,13 @@ for (let visit=0; visit<2; visit++) {
   if (visit) {
     assert.equal(cave.parts.club.geometry,mallet.geometry);
     assert.ok(w.primaryEquipped);
-    rig.attack(true); step(62); rig.attack(false); step(30);
+    rig.attack(true); step(12);
+    assert.equal(strikes,0,"a held swing is still winding up");
+    rig.cancel(); step(30);
+    assert.equal(strikes,0,"cancelling a swing cannot hit");
+    rig.attack(true); step(62);
+    assert.equal(strikes,0);
+    rig.attack(false); step(30);
     assert.equal(strikes,1);
   } else {
     assert.ok(!w.primaryOwned && !cave.parts.club.visible && !cave.parts.gun.visible);
@@ -434,9 +566,16 @@ console.log("Attachment points, python movement, land rules, local weapon, live 
     if (e.key==="t") actorKeys++;
     return win.dispatchEvent(e);
   };
-  let near=false, rounds=0;
+  let near=false, rounds=0, segments=0, absorb=false, aimed=0;
   const reloadPolicy={near:()=>near,available:()=>true,consume:(_,n)=>{ rounds+=n; }};
-  const rig=createOogaSDK(THREE,win).open(input,{...opts,jetpack:true,spare:true,reloadPolicy});
+  const rig=createOogaSDK(THREE,win).open(input,{...opts,jetpack:true,spare:true,reloadPolicy,
+    aimSurface() { aimed++; },
+    absorbProjectile(x,y,z,end) {
+      if (end.x===x && end.y===y && end.z===z) return false;
+      segments++;
+      return absorb;
+    }
+  });
   const {cave,pilot}=rig, w=cave.weapon, position=cave.root.position;
   const step=(n=1)=>{ for(let i=0;i<n;i++) rig.step(dt); };
   const tap=k=>{ key(win,k,true); key(win,k,false); };
@@ -503,11 +642,13 @@ console.log("Attachment points, python movement, land rules, local weapon, live 
   assert.ok(cave.jet && cave.legForm && w.primaryEquipped);
   assert.equal(rig.signatureKey,"u");
   tap("u"); tap("j"); step(90); assert.ok(!cave.jet && !cave.legForm);
-  tap("v"); step(); assert.ok(w.meleeTime>0);
+  key(win,"v",true); step(12); assert.ok(w.meleeHeld);
+  key(win,"v",false); step(); assert.ok(!w.meleeHeld && w.meleeTime>0);
   step(45);
   tap("g"); step(45); assert.ok(w.equipped);
   const full=w.ammo;
   tap("v"); step(45); assert.ok(w.ammo<full);
+  assert.ok(segments>full-w.ammo,"missed rounds keep flying");
   tap("r"); step(80); assert.equal(w.ammo,full);
   tap("x"); step(50); assert.ok(w.aiming && doc.pointerLockElement===canvas);
   const yaw=pilot.viewState().relYaw, facing=cave.root.rotation.y;
@@ -520,10 +661,16 @@ console.log("Attachment points, python movement, land rules, local weapon, live 
   const wide=rig.camera.fov;
   pointer(canvas,"down",635,333,1,2,"mouse"); step(40);
   assert.ok(rig.camera.fov<wide,"hold right mouse to aim");
+  const beforeAim=aimed;
+  segments=0;
+  absorb=true;
   pointer(canvas,"down",635,333,1,0,"mouse",3); step(15);
   pointer(canvas,"up",635,333,1,0,"mouse",2);
   pointer(canvas,"up",635,333,1,2,"mouse"); step(40);
   assert.ok(w.ammo<full && !w.triggerHeld,"release trigger");
+  assert.ok(aimed>beforeAim,"shots use the land's aim surface");
+  assert.equal(segments,full-w.ammo,"a land can stop each round on its first contact");
+  absorb=false;
   tap("f"); step(); assert.ok(w.bashTime>0);
   step(60); tap("Tab"); step(); assert.ok(!doc.pointerLockElement);
   tap("x"); step(40);
@@ -740,8 +887,16 @@ console.log("Power and mask signatures and their effect batches passed");
 
 // Contract: Studio refitting and native aura particles on a reproducible stock body.
 {
-  const sdk=createOogaSDK(THREE,host());
-  const guest=readFileSync(new URL("../../untracked/breakwater/guest.json",import.meta.url));
+  // This authored test design belongs only to the contract. Real visitors
+  // without publications use the island sculpt, including Tidewalker.
+  const BL=native.win.BL, fixture={handle:"WardrobeFixture",joined:1,lastCommit:1,
+    look:{pixieDust:true,build:"slim",hair:"#20375c",skin:"#dc8e5e",fur:"#119591",height:1.15}};
+  fixture.source=createHash("sha256").update(JSON.stringify(fixture)).digest("hex");
+  BL.characters.add(fixture);
+  const model=BL.models.caveman(BL.characters.traitsFor(fixture.handle));
+  const guest=Buffer.from(JSON.stringify(BL.characterBaked.bake(model.template,null,fixture,{})));
+  const create=runInThisContext("(()=>{"+assemble(fixture)+"\nreturn createOogaSDK;})()");
+  const sdk=create(THREE,host());
   const rig=sdk.open(guest,options());
   rig.step(dt);
   const torso=rig.cave.parts.torso.geometry;
@@ -929,8 +1084,17 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
     assert.ok(visit.paused && !visit.walking);
     assert.ok(!visit.actions.use());
     assert.equal(visit.walk([{x:1,z:1}]),false);
+    assert.equal(visit.room,null);
+    const firstPose=await send({op:"room",status:"joined",self:"a",slot:1,players:[{id:"a",handle:"Visitor"},{id:"b",handle:"Tidewalker"}]});
+    assert.equal(firstPose.op,"pose");
+    assert.ok(validLandPose(firstPose.data));
+    assert.equal(visit.room.slot,1);
     port.postMessage({op:"resize",width:390,height:844});
     assert.deepEqual(await send({op:"look",packet}),{op:"applied",sequence:2});
+    assert.equal(visit.room.self,"a");
+    assert.equal(visit.room.players[1].handle,"Tidewalker");
+    assert.ok(Object.isFrozen(visit.room.players[0]));
+    port.postMessage({op:"room",status:"offline",self:null,players:[]});
     assert.deepEqual(size,[390,844]);
     assert.deepEqual([root.style.width,root.style.height],["390px","844px"]);
     assert.equal(camera.aspect,390/844);
@@ -1168,6 +1332,7 @@ console.log("Land routes, chamber audio handoff, late sounds, timeout and saved 
   assert.equal(frame.credentialless,true);
   assert.equal(frame.referrerPolicy,"no-referrer");
   assert.equal(frame.sandbox,"allow-scripts allow-pointer-lock");
+  assert.match(frame.allow,/^autoplay; camera 'none'; microphone 'none'/);
   connect();
   assert.equal(watched,0);
   assert.deepEqual(sent,[{op:"look",entry:{view:{view:"orbit"},width:800,height:600,
@@ -1193,6 +1358,9 @@ console.log("Consent cancellation, guest privacy and revision change before tran
     {...bodies,older:"previous"},{...bodies,newer:"upgrade"},{...bodies,script:"local"}])
     assert.throws(()=>validateLand({...manifest,bodies:invalid}),/body range/);
   assert.equal(validateLand({...manifest,three:version}).three,version);
+  assert.equal(validateLand({...manifest,multiplayer:true}).multiplayer,true);
+  assert.throws(()=>validateLand({...manifest,multiplayer:"yes"}),/Invalid land.json/);
+  assert.throws(()=>validateLand({...manifest,rooms:true}),/Invalid land.json/);
   assert.equal(validateLand({...manifest,three:version,slug:"the-coast"}).slug,"the-coast");
   for (const slug of ["../","a/b","a--b","","A","x".repeat(49),null,["a"]])
     assert.throws(()=>validateLand({...manifest,slug}),/Invalid land.json/);

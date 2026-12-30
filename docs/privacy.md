@@ -4,6 +4,14 @@
 
 ## Independent land pilot on the personal fork
 
+The optional [OBL Lands importer](../experiments/land-host/README.md#onboard-a-builder-with-obl-lands)
+checks a builder's GitHub owner ID and selected public repository. The operator
+keeps the game package and a local review record containing the repository name,
+App, installation, account and repository IDs, release and asset IDs, prerelease
+flag, tag, commit, land ID and checksum until the operator removes the review
+directory. No player data is needed. The installation token lives in memory
+during import. Only the operator holds the App key.
+
 Account travel is off by default. Choosing **Visit as my Ooga** lets the named game read
 the public character, handle, active equipment, pet, movements, camera view and a player
 identifier specific to the land and its repository. The identifier is stable across visits
@@ -19,6 +27,16 @@ D1 holds at most one pending code hash and challenge per session hash and land, 
 destination, public handle, appearance revision and expiry. It expires after 30 seconds.
 Exchange, replacement and session deletion remove the old grant. Daily cleanup while enabled
 deletes expired rows. This table keeps no completed visit history.
+
+Only a visitor choosing **Join the shared room** and **Visit as my Ooga** on an enabled
+release joins its roster. The chamber and game receive each participant's public handle,
+a random seat ID that changes on reconnect, public character and active appearance,
+position, facing, pose, equipment and weapon animation state, jetpack fuel and controlled
+pet pose. Other players do not receive account IDs, credentials, the land-specific subject
+or the camera view. The Worker keeps a session hash, player ID, handle, character digest,
+seat and heartbeat on the active socket for authorization and expiry. The room holds
+the latest pose and look per connection in memory for late arrivals. There is no stored
+room history or voice. The local preview uses fixture identities only.
 
 ## Island services
 

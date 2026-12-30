@@ -1,5 +1,5 @@
 // Build the client from the fork's own engine in its native script order, with no director,
-// network, auth, account, world feed, saves or other players. The host supplies the terrain.
+// network, auth, account, world feed or saves. The host supplies the terrain.
 import { readFileSync } from "node:fs";
 import { writeCharacters } from "../../scripts/characters.mjs";
 import { archives } from "./versions.mjs";
@@ -9,7 +9,7 @@ const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 export const versionSource = read("character-versions.mjs").replaceAll("export ","");
 export const modules = [
   "math", "scene", "lifehash", "icon-renderer", "models", "reptile-pets", "character-fits", "hero-body", "body-frame-v2", "sign-glyphs", "hub-models",
-  "contributor-identities", "characters", "character-baked", "character-loads",
+  "ooga-sculpt", "ooga-rig", "contributor-identities", "characters", "character-baked", "character-loads",
   "equipment-hats", "equipment-hats.gen", "character-equipment", "equipment-hat-data.gen",
   "equipment-wardrobe", "equipment-wardrobe.gen", "character-wardrobe", "equipment-wardrobe-data.gen",
   "character-movements", "character-live", "weapon-targets", "interact",
@@ -75,6 +75,28 @@ function particles() {
     "return {camera,spawnParticle,burst,update:stepParticles,clearParticles,confetti:CONFETTI}; }"
   ].join("\n");
 }
+// The hub's static pile layout and camera detail selection. Leave delivery
+// slots, donations, inventory and the crew's responses in the hub.
+function pileLayout() {
+  const pile=source("pile");
+  return [
+    "const pileLayout=(()=>{",
+    "  const {models}=BL, {mat4,lerp}=BL.math, {createNode}=BL.scene;",
+    section(pile,"  const BANANA_SCALE = ","    addChild(root, core, shell);"),
+    section(pile,"    let footprint = ","    const delivery = "),
+    section(pile,"    const restSlot = ","    const chooseLanding = "),
+    section(pile,"    const updateDetail = ","    const update = "),
+    "    reflow(world.level);",
+    "    return {core,shell,footprint,updateDetail,shellGeometry,distantShellGeometry};",
+    "  };",
+    "  return level=>{",
+    '    if (!Number.isSafeInteger(level) || level<1 || level>MAX_BANANAS) throw new RangeError("Invalid banana pile level");',
+    '    const camera={position:new THREE.Vector3()};',
+    '    return {...create({world:{level},renderer:{kind:"webgl2"},camera}),eye:camera.position};',
+    "  };",
+    "})();"
+  ].join("\n");
+}
 // Reuse the publication limits and name checks for a local Studio book.
 function outfits() {
   const source = read("../../worker/src/repository-outfits.js");
@@ -97,8 +119,16 @@ export function assemble(guest) {
     "if (!"+JSON.stringify(Object.keys(archives).map(v=>v.split(".")[1]))+".includes(THREE?.REVISION)) "+
       'throw new Error("Unsupported Three.js revision. Use '+Object.keys(archives).join(" or ")+' with one shared instance.");',
     read("host.js"), ...modules.map(name => source(name).replaceAll("globalThis.BL","window.BL")),
-    builders(guest), particles(), ...settings, equipmentSource(),
+    // The land has its own nameplates. Skip measuring the island's HUD font.
+    "(function(getComputedStyle){",source("remote-players"),"})();",
+    builders(guest), particles(), pileLayout(), ...settings, equipmentSource(),
+    // Reuse the hub's Mempool pose, draught and entry spray. Lands supply
+    // their own bed and water surface in place of the Rainforest's bowl.
+    read("swimming.js").replace("/* MEMPOOL */",()=>[
+      section(hub,"  const WATER_SPRAY = ","  const FIRE_VIEW = "),
+      section(hub,"  const OOGA_DRAUGHT = ","  const waterSupportAt = ")
+    ].join("\n")),
     section(source("character-live"),"  const revision = (own, data, digest) => {","  // The registry back"),
-    read("appearance.js"), outfits(), read("land-actions.js"), read("player.js"), read("three.js"), "return sdk;","}"
+    read("appearance.js"), outfits(), read("land-actions.js"), read("remote.js"), read("player.js"), read("three.js"), "return sdk;","}"
   ].join("\n");
 }

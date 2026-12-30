@@ -16,6 +16,13 @@ pins the exact frame URLs. The game may receive the public look after consent ov
 the SDK channel. Its content policy blocks external connections. The standard island
 adds no host. Any public hosting domain would need separate review and approval.
 
+The optional operator-side [release import](../experiments/land-host/lands-app.mjs)
+uses `api.github.com` to check the App and repository installation, request a
+read-only token for one repository, and read its releases, tags and selected
+asset. It follows a GitHub asset redirect only to `https://release-assets.githubusercontent.com`
+without forwarding the authorization header. This runs outside the game and
+sends no player information.
+
 ## Bedroom laptop exception for local development
 
 The [approved pilot](https://github.com/OogaBoogaX/oogaboogaland/issues/1796#issuecomment-8012154711)

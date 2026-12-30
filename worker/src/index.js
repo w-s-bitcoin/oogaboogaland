@@ -49,6 +49,7 @@ import { handleArt } from "./art-assets.js";
 import { inspectEdge } from "./inspect-report.js";
 
 export { Room } from "./room.js";
+export { LandRoom } from "./land-room.js";
 export { GameHost } from "./game-host.js";
 export { Inspector } from "./inspector.js";
 export { WorldWatch } from "./world-watch.js";

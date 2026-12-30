@@ -1,5 +1,5 @@
-// Loopback stand-in for the OBL host and its admission service. There is one
-// fixture identity, fixed by the builder. No login, cookies or live OBL calls.
+// Loopback stand-in for the OBL host. Each fixture has its own admission
+// service, fixed by the builder. No login, cookies or live OBL calls.
 import {createHash,randomBytes} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {createServer} from "node:http";
@@ -10,28 +10,30 @@ const nonce=()=>randomBytes(32).toString("base64url");
 const token=value=>typeof value==="string" && /^[\w-]{43}$/.test(value);
 
 export function localAdmissions(releases,body,now=Date.now) {
-  const revision=hash(JSON.stringify(body)), handle=body.character.handle;
+  const revision=body.character.generated ? null : hash(JSON.stringify(body)), handle=body.character.handle;
   const codes=new Map(), catalog=new Map();
   for (const release of releases) {
     const {id,file,origin}=release;
-    catalog.set(id,{file,origin,path:"/x/"+(release.slug || id),subject:nonce()});
+    catalog.set(id,{file,origin,path:"/x/"+(release.slug || id),subject:nonce(),rooms:release.rooms===true});
   }
   return function admit(op,request) {
     if (!request || typeof request!=="object") return null;
     const {id,file,path,challenge,verifier,code}=request;
     const land=catalog.get(id), time=now();
     if (!land || !land.origin || land.origin!==request.origin || land.file!==file || land.path!==path) return null;
-    if (op==="request") {
+    const room=op==="room-request" || op==="room";
+    if (room && !land.rooms) return null;
+    if (op==="request" || op==="room-request") {
       if (!token(challenge) || request.revision!==revision) return null;
       for (const [key,value] of codes) if (value.until<=time) codes.delete(key);
       if (codes.size>=32) return null;
       const key=nonce();
-      codes.set(key,{land,challenge,until:time+30000});
+      codes.set(key,{land,room,challenge,until:time+30000});
       return {code:key};
     }
-    if (op!=="exchange" || !token(code) || !token(verifier)) return null;
+    if ((op!=="exchange" && op!=="room") || !token(code) || !token(verifier)) return null;
     const grant=codes.get(code);
-    if (!grant || grant.land!==land || grant.until<=time ||
+    if (!grant || grant.land!==land || grant.room!==room || grant.until<=time ||
         grant.challenge!==hash(verifier,"base64url")) return null;
     // No await between validation and consumption. Only a public description
     // of this local arrival leaves the host, never a reusable credential.
@@ -40,9 +42,7 @@ export function localAdmissions(releases,body,now=Date.now) {
   };
 }
 
-export function serveTravel(play,releases,body,origin) {
-  const admit=localAdmissions(releases,body);
-  const {host:address,port}=new URL(origin);
+export function travelFiles(play,releases) {
   const files=new Map();
   const page=readFileSync(resolve(play,"bifrost.html"));
   for (const path of ["/","/index.html","/bifrost.html"]) files.set(path,page);
@@ -51,6 +51,13 @@ export function serveTravel(play,releases,body,origin) {
     files.set("/x/"+slug,entry);
     if (slug) files.set("/x/"+slug+"/",entry);
   }
+  return files;
+}
+
+export function serveTravel(play,releases,body,origin) {
+  const admit=localAdmissions(releases,body);
+  const {host:address,port}=new URL(origin);
+  const files=travelFiles(play,releases);
   const server=createServer(async (req,res)=>{
     const reply=(status,type="text/plain",payload="")=>{
       res.writeHead(status,{"Content-Type":type+"; charset=utf-8","Cache-Control":"no-store",

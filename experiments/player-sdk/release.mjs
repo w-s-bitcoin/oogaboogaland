@@ -18,12 +18,13 @@ const slug=value=>typeof value==="string" && value.length<=48 && /^[a-z0-9]+(?:-
 const text=(s,max)=>typeof s==="string" && s && s===s.trim() && s.length<=max && !/[\u0000-\u001f\u007f]/.test(s);
 export function validateLand(row) {
   const versioned=row && Object.hasOwn(row,"three"), named=row && Object.hasOwn(row,"slug");
-  const bodies=row && Object.hasOwn(row,"bodies");
-  if (!row || Object.keys(row).length!==5+Number(versioned)+Number(named)+Number(bodies) || row.protocol!==1 ||
+  const bodies=row && Object.hasOwn(row,"bodies"), multiplayer=row && Object.hasOwn(row,"multiplayer");
+  if (!row || Object.keys(row).length!==5+Number(versioned)+Number(named)+Number(bodies)+Number(multiplayer) ||
+      (multiplayer && typeof row.multiplayer!=="boolean") || row.protocol!==1 ||
       !slug(row.id) || row.id.startsWith("world-") || (named && !slug(row.slug)) ||
       !text(row.name,64) || !text(row.description,240) ||
       !text(row.repository,140) || !/^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9._-]*$/i.test(row.repository))
-    throw new Error("Invalid land.json. Expected protocol 1, id, name, description and repository, with optional slug, three and bodies.");
+    throw new Error("Invalid land.json. Expected protocol 1, id, name, description and repository, with optional slug, three, bodies and multiplayer.");
   if (versioned) checkVersion(row.three);
   if (bodies) characterVersions.declare(row.bodies);
   return row;
@@ -38,8 +39,13 @@ export function readLand(dir) {
     if (!stat.isFile() || !stat.size || stat.size>max) throw new Error("Invalid land file: "+file);
     return readFileSync(file,encoding);
   }
+  return parseLand(read,existsSync(resolve(dir,"assets.json")));
+}
+
+// Local folders and GitHub release assets share one validation boundary.
+export function parseLand(read,withAssets) {
   const manifest=validateLand(JSON.parse(read("land.json",4096))), assets=[];
-  if (existsSync(resolve(dir,"assets.json"))) {
+  if (withAssets) {
     const list=JSON.parse(read("assets.json",32*1024));
     if (!list || typeof list!=="object" || Array.isArray(list)) throw new Error("Invalid assets.json");
     let left=128*1024*1024;

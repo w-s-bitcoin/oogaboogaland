@@ -1,6 +1,6 @@
 # Connect a Three.js land to ₿IFRÖST
 
-This unofficial, single-player pilot runs on the [personal fork](https://github.com/w-s-bitcoin/oogaboogaland/tree/codex/three-land). [Breakwater](https://github.com/w-s-bitcoin/breakwater) is a separate example repository. You can test your own land without changing OBL source or publishing anything.
+This unofficial pilot runs on the [personal fork](https://github.com/w-s-bitcoin/oogaboogaland/tree/codex/three-land). [Breakwater](https://github.com/w-s-bitcoin/breakwater) is a separate example repository. You can test your own land without changing OBL source or publishing anything.
 
 ## Start with an existing game
 
@@ -91,6 +91,8 @@ function tick(dt) {
 }
 ```
 
+**For swimmable water**, give `groundAt` the solid bed, ramp or deck height. Add `waterAt(x,z)` returning the water surface in metres or `-Infinity` outside the water. Leave enough submerged ramp for a swimmer to reach a dry step. Check walls against the solid bed in `walkable`. The SDK supports the Ooga at swimming depth and uses the Mempool Rainforest pose and spray. It keeps the camera above the surface. Use `visit.player.state.swimming` for a wake and optional `onSplash(x,z,strength)` for entry ripples. Lands without `waterAt` use their existing ground directly.
+
 **If the SDK should run the loop**, remove `world.startLoop(tick)`, `world.stopLoop()` and `tick`. Add this option instead. Movement and camera have already stepped when it runs.
 
 ```js
@@ -128,6 +130,14 @@ action: {
 - Omit `dash` for an effect with ordinary movement. With it, the visitor starts in the direction they face. Speed is in metres per second. Optional acceleration and turn rates control how quickly the visitor reaches that speed and turns toward movement input. Both default to zero for instant speed and a fixed heading. The pilot and crew handle movement and collision. A dash requires grounded, unaimed movement.
 - Return an empty prompt to disable interaction. For a hold, start on `run(v)` and add `release(v, cancelled)` to finish on release or abandon it on cancellation. Keep the effect local until a real release. The SDK checks range again at activation, blocks interactions during the ability and suspends actions during dialogue or pet control. Escape, loss of focus and departure cancel active input.
 - The default controls include both buttons. For your own HUD, pass a button element as `button` on either option and optionally a child element as `action.text` to preserve an icon. A land without a binding leaves that slot unused.
+
+### Weapon interactions
+
+Pass the following optional callbacks to `attachOogaGame` or `sdk.open`. Breakwater uses all three for its bell.
+
+- `onStrike(charge)` runs once for a committed melee strike after movement. Test reach here. A held attack fires on release, with charge from 0 to 1. Cancellation and rifle bashes produce no strike.
+- `aimSurface(end, x, y, z)` can shorten the camera ray to a visible surface. Modify the endpoint in place. Aiming alone should never activate a target.
+- `absorbProjectile(x, y, z, end)` checks a moving round from the previous position through the new endpoint. On contact, move the endpoint to the impact, trigger the effect and return true to stop the round. Return false on a miss. The engine reuses both callbacks' endpoint objects.
 
 ### 5. Attach optional props
 
@@ -178,17 +188,52 @@ In the [account pilot](../land-host/README.md#test-account-travel), the chamber 
 
 The Worker scopes `subject` to the land ID and operator repository. The public handle can still identify a returning player across lands. Use `v.arrival` for the local experience only. Never accept it as proof of ownership, a purchase or room membership on a server. The chamber keeps the session, one-time code and verifier. A change of signed-in account observed by the chamber ends the personal visit.
 
+## Shared rooms
+
+Add `"multiplayer": true` to `land.json` and ask the host to enable rooms for the release. [Try two local players](../land-host/README.md#two-player-room-preview). Each visitor opts in from the chamber. Solo and guest visits keep `visit.room` null.
+
+Pass the same callback to `attachOogaGame` or `connectOogaLand`. The former also exposes the latest snapshot as `visit.room`.
+
+```js
+function roomChanged({status, self, players}) {
+  const panel = document.getElementById("players");
+  panel.textContent = status === "joined"
+    ? players.map(p => p.handle + (p.id === self ? " (you)" : "")).join(", ")
+    : status;
+}
+```
+
+Each change replaces the entire read-only list. The local player is included. IDs last for one connection. Discard stale players when the status changes to `reconnecting`, `offline`, `full` or `replaced`. The chamber handles retries and closes the socket on return. A second tab with the same identity takes over its seat.
+
+Keep stepping the visitor and drawing its existing Three.js group. The SDK adds the other Oogas, nameplates, equipment and pets automatically, even without a roster panel. It uses OBL's generated sculpt for an owner without a custom publication. `visit.player.remote(id)` returns the current presentation body or `null` while loading, for yourself or after departure. Look it up again after a change. Never use the drawing as proof of a hit, ownership or permission.
+
+Use the first joined snapshot's zero-based `slot` to select a safe spawn, as Breakwater does on the pier. Avoid moving the player again on roster changes and reconnects. Keep your own rules for terrain and interactions. Only the chamber opens sockets. The room shares poses and public appearances, with no game events, damage, inventory writes or voice.
+
 ## Sound and navigation during a visit
 
-The host fades out the chamber's Web Audio when the visit starts. It restores the current OBL mix on return, cancellation or failure. The visitor's saved preferences stay intact. The land owns its own audio. Start it from a player gesture and release it in `dispose`. The pilot does not forward OBL's sound settings or voice.
+The host fades out the chamber's Web Audio when the visit starts. It restores the current OBL mix on return, cancellation or failure. The visitor's saved preferences stay intact. After consent the host delegates audio playback to the selected frame. The land can prepare its own audio at startup. If the browser suspends it, resume on normal pointer, touch or keyboard input and release it in `dispose`. The pilot does not forward OBL's sound settings or voice.
 
 Share [the directory](http://127.0.0.1:8160/x/) or a land's `/x/<slug>` path on the preview server. The host keeps release files off the chamber origin. The build writes a static entry for each installed land. A direct link or reload starts a fresh visit through the chamber with the local visitor. No character data or game progress travels in the link.
 
 Choosing **Visit** adds a browser history entry. Back returns to the directory or chamber you came from. Forward starts a new visit. Use **← ₿IFRÖST** or `v.leave()` to return from a direct link. The [host router](land-routes.js) resolves only installed entries from the Map. The game stays in its sandbox. The generated frame file cannot start a visit by itself. An ordinary independent site still opens its own URL in the same tab.
 
+## Publish a pilot package
+
+Local development works without a GitHub App. For the Breakwater pilot, the repository owner selects the public land repository when installing **OBL Lands**. This separate App reads repository contents and metadata. The pilot is limited to the App owner's account. Other builders can test with local folders now.
+
+1. Build your connected directory from a clean source commit in your own environment. Set `land.json`'s `repository` to the exact GitHub owner and repository name. Check that the directory contains only your game files and licensed assets. Keep player profiles, private keys, test data and standalone fitting rooms out.
+2. From the SDK checkout, set `SOURCE_COMMIT` to the full commit SHA in the **land repository**. Run the packager with a fresh output directory.
+
+```sh
+node experiments/player-sdk/package.mjs ../breakwater-build/ooga/connected "$SOURCE_COMMIT" ../breakwater-release
+```
+
+3. With your own GitHub account, create a release tagged at that same commit. Use a simple tag such as `v0.1.0-pilot.1`. Attach `obl-land.json.gz` and include any required attribution. For a public test choose **Set as a pre-release**. Publish only when ready to share the package publicly. A [draft](https://docs.github.com/en/rest/releases/releases#list-releases) is invisible to this read-only App.
+4. Send the operator the repository, tag and printed SHA-256 for [review](../land-host/README.md#review-a-release). The operator checks your release and tests it in the isolated preview. Publishing a tag leaves the running game unchanged. Use a fresh tag for each update.
+
 ## Review and release
 
 - The [installer](release.mjs) checks metadata and syntax, then builds a content-addressed local page. Its fixed launcher decodes the game only in an opaque sandbox. The policy pins script and style hashes and blocks external connections, child frames, forms and workers. Avoid dynamic imports, remote assets and inline event handlers. Package assets as data or use the [Breakwater build](https://github.com/w-s-bitcoin/breakwater/blob/rock/build.mjs) as the reviewed asset pipeline.
 - The [host](land-host.js) accepts one channel from the active frame. The visitor receives a public character bake, its digest, the active look, camera preferences, viewport and a local weapon selection hint. No sign-in token, account record, private outfit collection, voice or inventory write access crosses. The returned camera is validated. The chamber releases the subscription, port and frame on departure.
-- Review the exact release, source, resources, data use, controls and exit before installing it. Hashes identify bytes. They cannot establish authorship or prevent a game consuming excessive CPU or GPU. This local pilot has no public upload service. Production needs release approval and revocation, server-side membership and resource limits.
-- A shared OBL [Map listing](../../docs/cave-connections.md) requires maintainer approval and release review. It currently gives a site an ordinary link. Sharing an Ooga with a hosted land needs a separate decision. Multiplayer, voice, authoritative equipment and builder billing still need backend work.
+- Review the exact release, source, resources, data use, controls and exit before installing it. Hashes identify bytes. They cannot establish authorship or prevent a game consuming excessive CPU or GPU. This local pilot has no public upload service. Production needs release approval and revocation and resource limits.
+- A shared OBL [Map listing](../../docs/cave-connections.md) requires maintainer approval and release review. It currently gives a site an ordinary link. Sharing an Ooga with a hosted land needs a separate decision. Shared gameplay, voice, authoritative equipment and builder billing still need backend work.

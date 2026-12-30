@@ -1,5 +1,5 @@
 // OBL side. A route may select a reviewed slug. Only the host supplies the frame and visitor.
-function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountOnly=false) {
+function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountOnly=false, directory="/x/") {
   const replaced=new Set(omitted);
   const installed=releases.filter(release=>{
     if (accountOnly && (!release.origin || release.origin===location.origin)) return false;
@@ -11,7 +11,7 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
   const dialog=document.getElementById("land-visit"), back=document.getElementById("land-back");
   const status=document.getElementById("land-loading");
   const note=document.getElementById("land-appearance"), shelf={};
-  const routes=landRoutes(BL,installed,start,leave);
+  const routes=landRoutes(BL,installed,start,leave,directory);
   let active=null;
   function explain(visit) {
     const {kind,version,reason}=visit.choice;
@@ -34,6 +34,7 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
     clearTimeout(visit.notice);
     back.title=note.textContent="";
     note.hidden=true;
+    visit.disconnectRoom?.();
     visit.stop?.();
     visit.port?.close();
     visit.dismiss?.();
@@ -90,7 +91,8 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
     frame.title=release.name;
     frame.sandbox="allow-scripts allow-pointer-lock";
     frame.referrerPolicy="no-referrer";
-    frame.allow="camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'; fullscreen 'none'";
+    // Delegate playback to the selected frame only after the visitor approves entry.
+    frame.allow=(ask ? "autoplay; " : "")+"camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'; fullscreen 'none'";
     if (release.origin) frame.credentialless=true;
     frame.src=(release.origin || "")+"/"+release.file;
     const entry=v.entry={view:v.view};
@@ -123,13 +125,16 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
       if (active!==v) return;
       if (m?.op==="failed") { fail(); return; }
       if (m?.op==="return") { close(m.view); return; }
+      if (m?.op==="pose") { v.sendPose?.(m.data); return; }
       if (m?.op!=="applied" || !v.latest || m.sequence!==v.latest) return;
       explain(v);
+      v.refreshLook?.();
       if (v.ready) return;
       clearTimeout(v.timer);
       v.ready=true;
       status.hidden=true;
       v.frame.focus();
+      if (!v.leaving && v.connectRoom) v.disconnectRoom=v.connectRoom();
     };
     const arrival=v.entry.arrival;
     if (arrival?.mode==="guest") {
@@ -146,6 +151,8 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
     v.stop=watchOoga(BL,v.handle,(packet,choice)=>{
       if (arrival && !v.latest && (packet.digest ?? null)!==arrival.revision) { fail(); return; }
       v.latest=packet.sequence;
+      v.publicLook=packet.appearance;
+      if (packet.bytes!==undefined) v.publicDigest=packet.digest ?? null;
       v.choice=choice;
       port.postMessage({op:"look",packet,entry:packet.sequence===1 ? v.entry : null});
     },()=>{

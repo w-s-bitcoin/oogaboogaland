@@ -1,6 +1,6 @@
 // A land supplies its world, canvas and draw loop. The SDK owns the visit protocol.
 // A fresh sandbox receives one visitor and is destroyed on return.
-function connectOogaLand({open, resize, start, changed, dispose}, host=window) {
+function connectOogaLand({open, resize, start, changed, roomChanged, dispose}, host=window) {
   if (host.parent===host || host.origin!=="null") throw new Error("Open this land through ₿IFRÖST");
   const {port1:port,port2}=new MessageChannel();
   let rig, revision=0, pending=null, applying=false, closed=false, firstFrame;
@@ -29,11 +29,18 @@ function connectOogaLand({open, resize, start, changed, dispose}, host=window) {
     root.style.height=m.height+"px";
     resize(m.width,m.height);
   }
+  const sendPose=data=>port.postMessage({op:"pose",data});
   port.onmessage=async({data:m})=>{
     if (closed) return;
     try {
       if (m?.op==="leave") { leave(); return; }
       if (m?.op==="resize") { size(m); return; }
+      if (m?.op==="room" || m?.op==="peer" || m?.op==="pose") {
+        if (m.op==="room" && rig && roomChanged) roomChanged(Object.freeze({status:m.status,self:m.self,slot:m.slot,
+          players:Object.freeze(m.players.map(player=>Object.freeze(player)))}));
+        rig?.receiveRoom?.(m,sendPose);
+        return;
+      }
       if (m?.op!=="look") return;
       const packet=m.packet;
       if (!Number.isSafeInteger(packet.sequence) || packet.sequence<=revision) return;

@@ -5,9 +5,11 @@ import { localSites, serveLands } from "../player-sdk/land-server.mjs";
 import { loadThree } from "../player-sdk/runtime.mjs";
 import { defaultThree } from "../player-sdk/versions.mjs";
 import { buildDirectory } from "./directory.mjs";
+import { reviewedLand } from "./review.mjs";
 import { MANIFEST_BYTES, parseManifest } from "../../worker/src/ooga-manifest.js";
 import { OUTFITS_PATH, OUTFITS_BYTES, parseOutfits } from "../../worker/src/repository-outfits.js";
 import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +18,8 @@ const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, "../.
 const out = resolve(root, "untracked/breakwater");
 mkdirSync(out, { recursive: true });
 const accounts=process.argv.includes("--accounts"), travel=process.argv.includes("--travel");
+const rooms=process.argv.slice(2).filter(p=>p.startsWith("--rooms=")).map(p=>p.slice(8));
+if (rooms.length && !accounts && !travel) throw new Error("Use --rooms=<land-id> with --travel or --accounts");
 const port=Number(process.argv.find(p=>p.startsWith("--port="))?.slice(7) ?? (accounts ? 8164 : 8160));
 const sites=accounts && (process.env.OBL_CHAMBER_ORIGIN || process.env.OBL_LANDS_ORIGIN)
   ? {chamber:process.env.OBL_CHAMBER_ORIGIN,lands:process.env.OBL_LANDS_ORIGIN}
@@ -28,19 +32,12 @@ const hash = (data, algorithm = "sha256", encoding = "base64") => createHash(alg
 
 globalThis.window = globalThis;
 for (const mod of ["math", "scene", "models", "hero-body", "contributor-identities", "characters", "character-baked", "character-movements"]) await import("../../src/js/" + mod + ".js");
-const guest = {handle: "Tidewalker", joined: 1, lastCommit: 1, look: { pixieDust: true, build: "slim", hair: "#20375c", skin: "#dc8e5e", fur: "#119591", height: 1.15 }};
-guest.source = hash(JSON.stringify(guest),"sha256","hex");
-BL.characters.add(guest);
-const rig = BL.models.caveman(BL.characters.traitsFor(guest.handle));
-const data = BL.characterBaked.bake(rig.template, null, guest, {});
 
 const baked = BL.characterBaked;
 if (statSync(path).size > baked.LIMITS.bytes) throw new Error("Character exceeds 2 MiB");
 const player = readFileSync(path);
-for (const character of [data, JSON.parse(player)]) {
-  const reason = baked.validate(character);
-  if (reason) throw new Error(reason);
-}
+const reason = baked.validate(JSON.parse(player));
+if (reason) throw new Error(reason);
 
 // Use only the public, manifest-selected files for this visitor. No account state or repository code.
 const profile = process.argv.slice(2).find(p=>p.startsWith("--profile="))?.slice(10);
@@ -63,24 +60,33 @@ if (profile) {
     if (!BL.characterMovements.valid(looks.movements)) throw new Error("Invalid personal movements");
   }
 }
-writeFileSync(resolve(out,"guest.json"),JSON.stringify(data));
 
-const sdk=writeSDK(out,guest);
+const sdk=writeSDK(out);
 writeFileSync(resolve(out,"ooga-three-1.js"),sdk);
 const runtime=loadThree(out).script+"\n;\n"+sdk;
 // Keep the local travel authority and its catalog separate from static previews.
-const target=sites ? resolve(out,"isolated",accounts ? "accounts" : "travel") : out;
+const approved=process.argv.slice(2).filter(arg=>arg.startsWith("--reviewed="));
+if (approved.length && !sites) throw new Error("Reviewed releases require --travel or --accounts");
+const base=approved.length ? resolve(out,"reviewed") : out;
+const target=sites ? resolve(base,"isolated",accounts ? "accounts" : rooms.length ? "rooms" : "travel") : base;
 const play=resolve(target,"play"), games=sites ? resolve(target,"games") : play;
 mkdirSync(play, { recursive: true });
 mkdirSync(games, { recursive: true });
 const extra=process.argv.slice(2).filter(p=>p.startsWith("--land="));
 if (accounts || travel || process.argv.includes("--bifrost") || extra.length) {
-  if (!extra.length) throw new Error("Supply --land=path/to/ooga/connected for each reviewed land");
+  if (!extra.length && !approved.length) throw new Error("Supply --land=path/to/ooga/connected or --reviewed=<review ID>");
+  const packages=[...extra.map(p=>readLand(p.slice(7))),...approved.map(p=>reviewedLand(p.slice(11),{accounts}))];
   const runtimes=new Map([[defaultThree,runtime]]);
-  const releases=installLands(games,extra.map(p=>readLand(p.slice(7))),version=>{
+  const releases=installLands(games,packages,version=>{
     if (!runtimes.has(version)) runtimes.set(version,loadThree(out,version).script+"\n;\n"+sdk);
     return runtimes.get(version);
   },sites);
+  for (const [i,{review}] of packages.entries()) {
+    if (!review) continue;
+    releases[i].commit=review.commit;
+    releases[i].sourcePath="/tree/"+review.commit;
+    releases[i].reviewId=review.id;
+  }
   // Record operator-reviewed source revisions. Local builds can remain unpinned.
   for (const arg of process.argv.slice(2).filter(s=>s.startsWith("--source="))) {
     const match=/^--source=([a-z0-9-]+)@([a-f0-9]{40})$/.exec(arg);
@@ -88,6 +94,12 @@ if (accounts || travel || process.argv.includes("--bifrost") || extra.length) {
     if (!row || row.commit) throw new Error("Expected --source=<installed-id>@<full commit SHA>");
     row.commit=match[2];
     row.sourcePath="/tree/"+row.commit;
+  }
+  // A package requests multiplayer. The operator must also select the release.
+  for (const id of rooms) {
+    const release=releases.find(r=>r.id===id);
+    if (!release?.multiplayer) throw new Error("Missing multiplayer declaration for "+id);
+    release.rooms=true;
   }
   buildDirectory(target,accounts ? null : player,looks,releases,travel || accounts);
   const hosting={sites,releases:releases.map(({id,file,origin})=>({id,file,origin}))};
@@ -103,7 +115,7 @@ if (accounts || travel || process.argv.includes("--bifrost") || extra.length) {
       if (baked.validate(body)) throw new Error("Invalid island bake: "+file);
       bundled[body.character.handle]=hash(JSON.stringify(body),"sha256","hex");
     }
-    const catalog={chamber:sites.chamber,releases:releases.map(({id,slug,file,repository,origin,commit})=>({id,slug,file,repository,origin,commit})),bundled};
+    const catalog={chamber:sites.chamber,releases:releases.map(({id,slug,file,repository,origin,commit,reviewId,rooms})=>({id,slug,file,repository,origin,commit,reviewId,rooms})),bundled};
     writeFileSync(resolve(target,"catalog.json"),JSON.stringify(catalog,null,2)+"\n");
     writeFileSync(resolve(play,"_headers"),"/*\n  Content-Security-Policy: frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n");
   }
@@ -111,11 +123,21 @@ if (accounts || travel || process.argv.includes("--bifrost") || extra.length) {
   if (travel) {
     const {serveTravel}=await import("./travel-server.mjs");
     const server=serveLands(games,hosting);
-    serveTravel(play,releases,JSON.parse(player),sites.chamber).once("close",()=>server.close());
+    if (rooms.length) {
+      const second={character:{handle:"Tidewalker",generated:true,joined:1,lastCommit:1}};
+      if (JSON.parse(player).character.handle.toLowerCase()===second.character.handle.toLowerCase()) throw new Error("Use distinct players");
+      buildDirectory(target,Buffer.from(JSON.stringify(second)),{second:true,
+        pets:{format:1,active:"bearded-dragon",sizes:{"bearded-dragon":85}}},releases,true);
+      const local=spawn("deno",["run","--no-prompt","--no-config","--allow-net=127.0.0.1:"+port,
+        "--allow-read="+play,resolve(here,"room-preview.mjs"),play],{stdio:["pipe","inherit","inherit"]});
+      local.stdin.end(JSON.stringify({origin:sites.chamber,releases,players:[JSON.parse(player),second]}));
+      local.on("error",()=>{ console.error("Local rooms need Deno 2 on PATH"); process.exitCode=1; server.close(); });
+      local.on("exit",code=>{ process.exitCode=code || 0; server.close(); });
+    } else serveTravel(play,releases,JSON.parse(player),sites.chamber).once("close",()=>server.close());
   }
   console.log(resolve(play,"index.html"));
 } else {
   // A standalone fitting room is a separate, explicitly local build input.
   writeFileSync(resolve(out,"offline-visitor.json"),JSON.stringify({player:player.toString("base64"),looks}));
-  console.log("Prepared the SDK and offline guest in",out);
+  console.log("Prepared the SDK and local fixtures in",out);
 }

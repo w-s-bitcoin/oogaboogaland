@@ -15,7 +15,7 @@ function generated(identity) {
   if (!valid(identity?.handle) || !valid(identity.github)) throw new Error("Invalid default Ooga");
   return {handle:identity.handle,github:identity.github,generated:true,joined:1,lastCommit:1};
 }
-function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, equipment = false, jetpack = false, spare = false, appearance = {}, expectedDigest, defaultOoga, reloadPolicy, rules = {pets:true,weapons:"visitor"}, hint = () => {}, onStrike = () => {} }) {
+function open(bytes, { canvas, width, height, groundAt, waterAt, onSplash, walkable, spawn, jump, equipment = false, jetpack = false, spare = false, appearance = {}, expectedDigest, defaultOoga, reloadPolicy, rules = {pets:true,weapons:"visitor"}, hint = () => {}, onStrike = () => {}, aimSurface, absorbProjectile }) {
   const data = bytes===null ? undefined : decode(bytes);
   if (roster.length) throw new Error("Create a fresh player instance for a different visitor");
   // The registry applies an archived fit only to its exact pre-profile bake.
@@ -26,8 +26,9 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
   const entry=data ? entryFor(data,digest) : generated(defaultOoga), name=entry.handle;
   BL.characters.add(entry);
   // The offline host replaces the room's two side feeds. The crew still samples the native clips.
-  BL.characterLive.movements = baked => baked===BL.characters.get(name).baked ? look.movements : undefined;
-  BL.characterLive.pet = baked => baked===BL.characters.get(name).baked ? look.pet : undefined;
+  const remoteLooks=new WeakMap();
+  BL.characterLive.movements = baked => baked===BL.characters.get(name).baked ? look.movements : remoteLooks.get(baked)?.movements;
+  BL.characterLive.pet = baked => baked===BL.characters.get(name).baked ? look.pet : remoteLooks.get(baked)?.pet;
   roster.push({ name });
   const root = BL.scene.createNode(), camera = BL.scene.createCamera({fov:48,near:0.5,far:900});
   const up = {x:0,y:1,z:0};
@@ -37,7 +38,7 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
     return BL.math.mat4.rayFromView(out,view,this.size.width,this.size.height,c.fov,c.position,px,py,c.orthoMix,c.orthoHeight);
   }};
   const noop = () => {};
-  let policy = null, lastSwing = 0, paused = false, actions=null, hasAbility=false;
+  let policy = null, pendingStrike = -1, keySwing = false, paused = false, actions=null, hasAbility=false;
   function petShortcut(e) {
     if (!paused && policy && cave.petAway && !BL.controls.uiKey(e) && BL.controls.matches(e,"pet")) {
       e.preventDefault();
@@ -59,6 +60,9 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
     return jetStatus;
   }
   const hooks = {}, input = BL.interact.create({canvas, renderer, camera, hooks});
+  const fx={...particles(root,camera), say:noop, hush:noop, damageNumber:noop, zzzAt:noop};
+  const water=waterAt && swimming(groundAt,waterAt,onSplash,fx);
+  const floor=water ? water.support : groundAt, cameraFloor=water ? water.surface : groundAt;
   const start = { yaw:0, pitch:FOLLOW.view.pitch, dist:FOLLOW.view.dist, target:{x:spawn.x,y:FOLLOW.y,z:spawn.z} };
   const pilot = BL.pilot.create({
     carry:true, renderer, canvas, camera, hud, jetpackStatus, presets:{start}, landing:"start", pitch:[PITCH_MIN,PITCH_MAX],
@@ -67,19 +71,22 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
     // The hub's outdoor clip planes. The land supplies the floor beneath the camera.
     clampCamera(p,mix,clearance) {
       camera.near = mix>0.5 ? 0.1 : 0.5;
-      p.y = Math.max(p.y, groundAt(p.x,p.z) + (clearance ?? 0.5));
+      p.y = Math.max(p.y, cameraFloor(p.x,p.z) + (clearance ?? 0.5));
     },
-    close:{ ...CLOSE_VIEW, groundAt, maxStep:BL.pilot.WALK.step }, coarse:host.matchMedia("(pointer: coarse)").matches
+    close:{ ...CLOSE_VIEW, groundAt:floor, maxStep:BL.pilot.WALK.step }, coarse:host.matchMedia("(pointer: coarse)").matches
   });
   Object.assign(hooks,pilot.hooks);
   const shared = { root, input, hud, game:{}, world:{level:0}, playerName:name, weaponsEnabled:true,
-    viewYaw:0, groundAt, walkable, jetpackAllowed:()=>policy?.jetpack!==false, reloadPolicy:reloadPolicy || {near:()=>false, available:()=>false},
-    fx:{...particles(root,camera), say:noop, damageNumber:noop, zzzAt:noop} };
+    // Crew reports committed primary swings on release. A negative charge is a rifle bash.
+    onSwing(_,charge) { if (charge>=0) pendingStrike=charge; },
+    aimSurface, absorbProjectile,
+    viewYaw:0, groundAt:floor, walkable, jetpackAllowed:()=>policy?.jetpack!==false, reloadPolicy:reloadPolicy || {near:()=>false, available:()=>false},
+    fx };
   const crew = shared.crew = BL.crew.create(shared);
   pilot.bind(shared);
   const cave = crew.cavemen.get(name);
   if (!pilot.arrive(cave)) pilot.navigate({
-    position:{x:spawn.x,y:groundAt(spawn.x,spawn.z),z:spawn.z}, yaw:0, pitch:FOLLOW.view.pitch, dist:FOLLOW.view.dist
+    position:{x:spawn.x,y:floor(spawn.x,spawn.z,Infinity,Infinity,cave),z:spawn.z}, yaw:0, pitch:FOLLOW.view.pitch, dist:FOLLOW.view.dist
   });
   crew.configureWeapon(cave,1);
   if (jetpack) crew.setJetpackOwnership(cave,true,BL.hubModels.jetpack(),BL.hubModels.jetFlame());
@@ -204,16 +211,21 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
     return pilot.weaponAction(pressed ? "weapon-attack-down" : "weapon-attack-up");
   }
   function cancel() {
+    if (keySwing) endKeySwing(true);
     hud.finishWeapon?.(true);
     pilot.weaponAction("weapon-attack-cancel");
     crew.releaseSwing(cave,true);
-    lastSwing = weapon.meleeTime;
+    pendingStrike = -1;
+  }
+  function endKeySwing(cancelled) {
+    keySwing=false;
+    pilot.weaponAction(cancelled ? "weapon-primary-cancel" : "weapon-primary-up");
   }
   function shortcut(e) {
     if (paused || e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || BL.controls.uiKey(e)) return false;
     const matches = BL.controls.matches;
     if (e.repeat && !matches(e,"attack") && !matches(e,"swapWeapon") && !matches(e,"weapon")) return false;
-    if (matches(e,"escape")) { actions?.api.cancel(); pilot.escape(); }
+    if (matches(e,"escape")) { if (keySwing) endKeySwing(true); actions?.api.cancel(); pilot.escape(); }
     else if (matches(e,"resetView")) pilot.resetCamera();
     else if (matches(e,"view")) pilot.modeAction("mode-toggle");
     else if (matches(e,"weapon")) pilot.weaponMode(Number(e.key));
@@ -222,11 +234,16 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
     else if (matches(e,"jetpack")) toggleJetpack();
     else if (matches(e,"twirl") && policy.abilities) crew.twirl();
     else if (matches(e,"swapWeapon")) pilot.weaponAction("weapon-toggle");
-    else if (matches(e,"attack")) pilot.weaponAction("weapon-fire");
+    else if (matches(e,"attack")) {
+      if (!weapon.primaryEquipped) pilot.weaponAction("weapon-fire");
+      else if (!e.repeat && !weapon.meleeHeld) keySwing=pilot.weaponAction("weapon-primary-down") && weapon.meleeHeld;
+    }
     else return false;
     return true;
   }
   window.addEventListener("keydown",e=>{ if (shortcut(e)) e.preventDefault(); });
+  window.addEventListener("keyup",e=>{ if (keySwing && BL.controls.matches(e,"attack")) endKeySwing(false); });
+  window.addEventListener("blur",()=>{ if (keySwing) endKeySwing(true); });
   BL.gamepad.setContext("foot");
   // The hub's actor slot is free in a land. Reapply on controller family changes.
   function bindBumper() {
@@ -247,7 +264,13 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
   let time=0, lastBody=data;
   const pose = new THREE.Group();
   const display = drawPlayer(root,pose,cave);
-  const state = { speed:0, time:0, fitted:true };
+  let room;
+  function receiveRoom(message,send) {
+    if (!room && message.op==="room" && message.status==="joined")
+      room=roomPlayers({root,pose,cave,camera,crew,fx,display,remoteLooks,water,send});
+    room?.receive(message,policy);
+  }
+  const state = { speed:0, time:0, fitted:true, swimming:false };
   function fitAppearance() {
     state.fitted = dressVisitor(cave,look);
     petVisibility();
@@ -271,18 +294,23 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
     const x = cave.root.position.x, z = cave.root.position.z;
     crew.update(dt,time);
     if (lastBody !== cave.traits.baked) fitAppearance();
+    if (water) state.swimming=water.pose(cave,time);
     shared.fx.update(dt);
     pilot.update(dt);
     BL.pilot.settle(camera);
+    room?.step(dt,time,policy);
     display.sync();
     state.speed = dt ? Math.hypot(cave.root.position.x-x,cave.root.position.z-z)/dt : 0;
     state.time = time;
     // A land reacting to an impact needs the position reached on this step.
     afterMove?.(dt);
     actions?.tick(dt);
-    // Detect the native swing, including instant keyboard strikes and charged releases.
-    if (weapon.primaryOwned && weapon.meleeTime>lastSwing) onStrike(weapon.meleeCharge);
-    lastSwing = weapon.meleeTime;
+    // Resolve range after movement. The animation timer also starts during wind-up.
+    if (pendingStrike>=0) {
+      const charge=pendingStrike;
+      pendingStrike=-1;
+      if (weapon.primaryOwned) onStrike(charge);
+    }
   }
   function pause(on) {
     if (on) {
@@ -318,6 +346,7 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
     BL.gamepad.hold(true);
     forgetPad();
     pilot.dispose();
+    room?.dispose();
     crew.dispose();
     input.dispose();
     listeners.abort();
@@ -325,6 +354,7 @@ function open(bytes, { canvas, width, height, groundAt, walkable, spawn, jump, e
     display.dispose();
   }
   const player={ pose, camera, pilot, crew, cave, state, bindActions, get actions(){return actions?.api;},
+    receiveRoom, remote:id=>room?.body(id) || null,
     attach:display.attach, handle:name, get version() { return cave.traits.baked?.body || reader.BODY; },
     get isDefault() { return !cave.traits.baked; },
     get companion() { return !cave.pet || cave.petAway ? "none" : cave.pet.python ? "python-ground-v1" : (look.pet || look.equipment.wardrobe?.pet)?.species || "pet"; },

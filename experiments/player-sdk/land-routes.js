@@ -1,7 +1,7 @@
 // The address names an installed release. The chamber owns the document,
 // history state, Map and pilot throughout the visit.
-function landRoutes(BL,installed,start,leave) {
-  const directory="/x/", path=row=>directory+(row.slug || row.id);
+function landRoutes(BL,installed,start,leave,directory="/x/") {
+  const path=row=>directory+(row.slug || row.id);
   const byPath=new Map(installed.map(row=>[path(row),row]));
   const full=document.getElementById("minimap-full");
   const state={scene:"bifrost",place:null};

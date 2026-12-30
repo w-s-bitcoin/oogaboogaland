@@ -10,18 +10,27 @@ function askLandVisit(BL,visit,open,cancel) {
   const signIn=accountOnly && !account && BL.net.state.backend && BL.net.state.resolved;
   const stillHere=()=>pilot.player.traits.name===handle && BL.net?.state.me?.id===account &&
     (!accountOnly || (account && BL.net.ownCharacter()?.handle===handle)) &&
-    row && BL.characters.get(handle)===row && (accountOnly || row.baked) && !row.filtered && !row.withdrawn &&
+    row && BL.characters.get(handle)===row && (accountOnly || row.baked || row.generated) && !row.filtered && !row.withdrawn &&
     !BL.characters.visibility?.blocked(handle);
   function base64(bytes) {
     return btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
   }
-  async function post(op,data) {
+  async function post(op,data,signal=controller.signal) {
     const response=await fetch((accountOnly ? "/api/land-travel/" : "/_travel/")+op,{
       method:"POST",credentials:accountOnly ? "same-origin" : "omit",redirect:"error",
       headers:{"Content-Type":"application/json"},body:JSON.stringify({...destination,...data}),signal});
     if (!response.ok) throw new Error("Visit declined");
     return response.json();
   }
+  async function grant(op,revision,signal) {
+    const verifier=base64(crypto.getRandomValues(new Uint8Array(32)));
+    const challenge=base64(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))));
+    const {code}=await post(op,{revision,challenge},signal);
+    return {code,verifier};
+  }
+  const shared=el("land-shared");
+  el("land-sharing").hidden=signIn || !release.rooms || !stillHere();
+  shared.checked=false;
   el("land-title").textContent="Visit "+name+"?";
   el("land-operator").textContent="By "+repository.split("/")[0]+(accountOnly ? " · Hosted on " : " · Local preview on ")+new URL(release.origin).host;
   mine.textContent=signIn ? "Sign in with GitHub" : "Visit as my Ooga";
@@ -41,21 +50,28 @@ function askLandVisit(BL,visit,open,cancel) {
       location.assign("/auth/login?next="+encodeURIComponent(destination.path));
       return;
     }
-    mine.disabled=guest.disabled=true;
+    mine.disabled=guest.disabled=shared.disabled=true;
     note.textContent="Checking your visit…";
     const timer=setTimeout(cancel,12000);
     signal.addEventListener("abort",()=>clearTimeout(timer),{once:true});
     try {
       if (!stillHere()) throw new Error("Visitor changed");
       const revision=row.baked ? BL.lifehash.hash(JSON.stringify(row.baked)) : null;
-      const verifier=base64(crypto.getRandomValues(new Uint8Array(32)));
-      const challenge=base64(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))));
-      const {code}=await post("request",{revision,challenge});
+      const {code,verifier}=await grant("request",revision,signal);
       if (!stillHere() || signal.aborted) throw new Error("Visit cancelled");
       const arrival=await post("exchange",{code,verifier});
       if (signal.aborted) return;
       if (!stillHere() || arrival.mode!==(accountOnly ? "account" : "local") || arrival.id!==id || arrival.handle!==handle ||
           arrival.revision!==revision || !arrival.subject) throw new Error("Visit declined");
+      if (release.rooms && shared.checked) {
+        visit.connectRoom=()=>joinLandRoom(BL,visit,signal=>{
+          const current=BL.characters.get(handle);
+          if (!current || current.filtered || current.withdrawn || BL.characters.visibility?.blocked(handle) ||
+              accountOnly && (account!==BL.net.state.me?.id || BL.net.ownCharacter()?.handle!==handle))
+            throw new Error("Visitor changed");
+          return grant("room-request",current.baked ? BL.lifehash.hash(JSON.stringify(current.baked)) : null,signal);
+        });
+      }
       open(arrival);
     } catch {
       if (signal.aborted) return;
@@ -65,5 +81,5 @@ function askLandVisit(BL,visit,open,cancel) {
     } finally { clearTimeout(timer); }
   },{signal});
   box.showModal();
-  return ()=>{ controller.abort(); box.close(); };
+  return ()=>{ controller.abort(); shared.disabled=false; box.close(); };
 }

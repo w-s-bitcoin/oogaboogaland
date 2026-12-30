@@ -21,10 +21,26 @@ the visible publication including any approved rollback, and account restriction
 calls. An owner without a publication can use the pinned island bake or a generated Ooga.
 Replacing the pending grant or redeeming it is a single D1 write scoped to the session and land.
 
-The [arrival](../experiments/player-sdk/BUILDERS.md#account-travel) describes a single-player
-visit. It grants no API, room or voice access. A logout observed by this page ends the visit.
-Another device revoking a session prevents further authorization, but delivery of revocations
-to an already open game requires a future live channel.
+The [arrival](../experiments/player-sdk/BUILDERS.md#account-travel) grants no API, room or
+voice access. A logout observed by this page ends the visit. With an approved multiplayer
+release and explicit visitor consent, the chamber requests a separate grant at
+`/api/land-travel/room-request` after the game is ready. Only a same-origin WebSocket upgrade
+at `/api/land-travel/room/<id>` may redeem it. Travel and room grants have distinct purposes.
+The Worker checks the session, catalog and appearance again, consumes the grant and forwards
+the authenticated seat identity and approved body digest to [LandRoom](../worker/src/land-room.js)
+over its private binding.
+
+One room serves one installed release. The chamber receives an initial roster and replacements
+on membership changes. A reconnect needs fresh authorization. Return closes the socket.
+The room removes idle connections and periodically checks the session, ban and character block.
+Revocation ends membership. Closing a standalone visit or removing a release already loaded
+in another browser still requires separate coordination.
+
+The chamber resolves public bodies by digest and forwards the active look separately from
+bounded poses. A new body needs a new grant. A socket cannot choose the sender, supply
+a character file or change the roster. Equipment and poses describe only what to draw.
+The SDK uses the island's remote presentation pool and forgets departed actors. This pilot
+still shares the Worker and session database. See the [hosting plan](../experiments/land-host/ISOLATION.md).
 
 ## Personal bedroom access
 

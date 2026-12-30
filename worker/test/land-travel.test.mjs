@@ -7,6 +7,9 @@ import { memoryD1 } from "./cloudflare-host.mjs";
 import { routeFixture } from "./routes.mjs";
 import { randomToken } from "../src/crypto.js";
 import { appearances } from "../src/appearance-revisions.js";
+import { LandRoster, LandRoom } from "../src/land-room.js";
+import { validLandPose } from "../src/land-wire.js";
+import { VISUAL_LOWS, VISUAL_LIMITS } from "../src/protocol.js";
 
 const origin = "https://site.test";
 const coast = { id: "coast", origin: "https://coast.lands.test", file: "land-coast-" + "a".repeat(64) + ".html", path: "/x/coast" };
@@ -74,6 +77,44 @@ test("contract: an authenticated visit belongs to one session, one visible chara
   assert.deepEqual(arrival, { mode: "account", id: coast.id, handle: me.character.handle, revision: null, subject: arrival.subject });
   const elsewhere = await (await visit(await issue(null, port), cookie, port)).json();
   assert.notEqual(elsewhere.subject, arrival.subject);
+  // Contract: a fresh room grant is scoped to the approved release and login.
+  const roomRequest = () => post("room-request", { ...coast, challenge, revision: null });
+  const connect = (code, who = cookie) => request("/api/land-travel/room/coast", { headers: {
+    origin, cookie: who, upgrade: "websocket", "sec-websocket-protocol": "obl.land.v1, code."+code+", proof."+verifier
+  } });
+  assert.equal((await roomRequest()).status, 403);
+  let forwarded;
+  env.LAND_ROOMS = { getByName: key => ({ fetch: (url, init) => {
+    forwarded = { key, headers: new Headers(init.headers) };
+    return new Response("joined");
+  } }) };
+  assert.equal((await roomRequest()).status, 403);
+  env.LAND_TRAVEL_CATALOG = { ...catalog, releases: [{ ...coast, repository:"owner/coast", rooms: true }] };
+  assert.equal((await connect(await issue())).status, 403);
+  const ticket = (await (await roomRequest()).json()).code;
+  assert.equal((await visit(ticket)).status, 403);
+  assert.equal((await connect(ticket,other)).status, 403);
+  assert.equal((await connect(ticket)).status, 200);
+  assert.equal((await connect(ticket)).status, 403);
+  assert.match(forwarded.key, /^[0-9a-f]{64}$/);
+  assert.equal(forwarded.headers.get("x-land-handle"), me.character.handle);
+  assert.equal(forwarded.headers.has("cookie"), false);
+  assert.equal(forwarded.headers.has("sec-websocket-protocol"), false);
+  // A failed room must not block account lookup or a visit to another release.
+  const rooms = env.LAND_ROOMS;
+  env.LAND_ROOMS = { getByName: () => ({ fetch: async () => { throw new Error("room offline"); } }) };
+  const failed = (await (await roomRequest()).json()).code;
+  assert.equal((await connect(failed)).status, 503);
+  assert.equal((await request("/api/me",{headers:{cookie}})).status, 200);
+  env.LAND_TRAVEL_CATALOG.releases.push(catalog.releases[1]);
+  assert.equal((await visit(await issue(null,port),cookie,port)).status, 200);
+  env.LAND_ROOMS = rooms;
+  assert.equal((await connect(failed)).status, 403);
+  const oldRelease = (await (await roomRequest()).json()).code;
+  env.LAND_TRAVEL_CATALOG.releases[0].file = "updated.html";
+  assert.equal((await connect(oldRelease)).status, 403);
+  env.LAND_TRAVEL_CATALOG = catalog;
+  delete env.LAND_ROOMS;
   const expired = await issue();
   DB.raw.exec("UPDATE land_travel_grants SET expires_at = unixepoch()");
   assert.equal((await visit(expired)).status, 403);
@@ -113,4 +154,69 @@ test("contract: an authenticated visit belongs to one session, one visible chara
   assert.equal((await request("/auth/logout", { method: "POST", headers: { origin, cookie } })).status, 204);
   assert.equal((await visit(last)).status, 401);
   assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM land_travel_grants").get().n, 0);
+});
+
+test("rule: land rooms enforce capacity, one seat per account, privacy and idle expiry", () => {
+  const socket = () => ({ send(data) { this.last = data; }, close(code) { this.closed = code; } });
+  const room = new LandRoster(), a = socket(), b = socket(), fresh = socket();
+  const first = { owner: 101, session: "private", handle: "Visitor" };
+  room.join(a, first, 0);
+  room.join(b, { owner: 102, handle: "Tidewalker" }, 0);
+  assert.deepEqual(JSON.parse(a.last).players, JSON.parse(b.last).players);
+  assert.deepEqual(Object.keys(JSON.parse(a.last).players[0]), ["id","handle"]);
+  assert.notEqual(JSON.parse(a.last).self, JSON.parse(b.last).self);
+  room.join(fresh,first,100);
+  room.leave(a);
+  assert.equal(a.closed,4001);
+  assert.equal(room.seats.size,2);
+  for (let owner=103;owner<109;owner++) room.join(socket(),{owner,handle:"Player"+owner},500);
+  const extra=socket();
+  room.join(extra,{owner:109,handle:"Last"},500);
+  assert.equal(extra.closed,4002);
+  room.message(b,"ping",50000);
+  assert.equal(b.last,"pong");
+  room.sweep(91000);
+  assert.equal(room.seats.size,1);
+  assert.equal(JSON.parse(b.last).players.length,1);
+  room.message(b,"roster",95000);
+  assert.equal(room.seats.size,0);
+  assert.equal(b.closed,4003);
+});
+
+test("contract: only approved bodies and bounded poses follow a seat, including late arrivals", () => {
+  const socket = () => ({ inbox: [], send(data) { this.inbox.push(JSON.parse(data)); }, close(code) { this.closed = code; } });
+  const room = new LandRoster(), a = socket(), b = socket();
+  const digest = "b".repeat(64);
+  const seat = room.join(a, { owner: 19, handle: "Apple", digest }, 0);
+  const appearance = { equipment: {}, away: false, pets: null, movements: null, outfit: null };
+  const data = [1,2,3,0,1,2,3,100,...VISUAL_LIMITS,4,5,6,0,1];
+  assert.ok(validLandPose([0,0,0,0,0,0,0,0,...VISUAL_LOWS]));
+  assert.ok(validLandPose(data));
+  assert.ok(!validLandPose([...data,0]));
+  assert.ok(!validLandPose([Infinity,...data.slice(1)]));
+  assert.ok(!validLandPose(data.with(11,16384)));
+  room.message(a, JSON.stringify(appearance), 1);
+  room.message(a, JSON.stringify(data), 2);
+  const second = room.join(b, { owner: 20, handle: "Tidewalker" }, 5);
+  assert.notEqual(second.slot, seat.slot);
+  assert.deepEqual(b.inbox.slice(1), [
+    { type: "profile", id: seat.id, digest, appearance }, { type: "pose", id: seat.id, data }
+  ]);
+  assert.ok(a.inbox.every(m => m.type === "roster"));
+  for (let i=0;i<100;i++) room.message(a, JSON.stringify(data), 100);
+  assert.ok(b.inbox.length <= 7);
+  room.message(a, JSON.stringify({ ...appearance, id: second.id }), 2000);
+  assert.equal(a.closed,4003);
+  assert.deepEqual(b.inbox.at(-1).players.map(p => p.id), [second.id]);
+});
+
+test("rule: a room wakes with live seats and drops revoked sessions", async () => {
+  const ws = { readyState: 1, deserializeAttachment: () => ({ owner: 1, session: "expired", seen: Date.now() }),
+    close(code) { this.closed = code; } };
+  const ctx = { getWebSockets: () => [ws], storage: { setAlarm() {} } };
+  const room = new LandRoom(ctx, { DB: { prepare: () => ({ bind() {} }), batch: async () => [{ results: [] }] } });
+  assert.equal(room.room.seats.size,1);
+  await room.alarm();
+  assert.equal(ws.closed,4004);
+  assert.equal(room.room.seats.size,0);
 });

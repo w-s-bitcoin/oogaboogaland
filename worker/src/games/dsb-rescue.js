@@ -120,6 +120,27 @@ function create(start, env, world) {
 
 export const rescue = {
   id:"dsb-rescue", venues:["dsb"], version:1, accounts:true, durable:true,
+  // Check private rows separately. restore() checks the layout and public simulation.
+  checkTransfer(data, accounts) {
+    const owned = new Set();
+    const dog = d => exact(d, ["id", "name", "breed"]) && typeof d.id === "string" &&
+      /^(adopted|stray):/.test(d.id) && d.id.length <= 80 &&
+      validAction({ t: "adopt", breed: d.breed, name: d.name, sequence: 1, stray: null });
+    if (!exact(data, ["layout", "sim"])) throw Error("Invalid rescue world");
+    for (const [, row] of accounts) {
+      const fields = ["dog", "sequence", "command", "result", "scooped", "migrated", "name", "at"];
+      if (row.lastDrop !== undefined) fields.push("lastDrop");
+      if (!exact(row, fields) || !integer(row.sequence) || !integer(row.scooped) || typeof row.migrated !== "boolean" ||
+          !integer(row.lastDrop ?? 0) || row.dog !== null && (!dog(row.dog) || owned.has(row.dog.id)))
+        throw Error("Invalid rescue owner");
+      if (row.dog) owned.add(row.dog.id);
+      if (!row.command && row.result === null) continue;
+      const cmd = JSON.parse(row.command), r = row.result;
+      if (!validAction(cmd) || cmd.sequence !== row.sequence || !exact(r, ["ok", "reason", "dog"]) ||
+          typeof r.ok !== "boolean" || typeof r.reason !== "string" || r.dog !== null && !dog(r.dog))
+        throw Error("Invalid rescue command");
+    }
+  },
   // The edge authenticated this hash. Check it against the primary again when the socket actually arrives.
   admit: async (env, id, hash) => env.DSB_ADMISSION ? env.DSB_ADMISSION.admit(id, hash) : !!(hash && await env.DB.prepare(
     "SELECT 1 FROM sessions s JOIN players p ON p.id = s.player_id WHERE s.token_hash = ?1 AND p.id = ?2 AND p.rescue_deleting = 0 AND s.expires_at > ?3"

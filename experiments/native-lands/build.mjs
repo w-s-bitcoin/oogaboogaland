@@ -87,7 +87,9 @@ export function build(land, stage = "local", expected, previous, dest = output) 
     "export const kindOf = name => name === venue ? game : null;", ""
   ].join("\n"));
   write(host, "service.js", [
-    'export { GameHost as NativeGame } from "./game-host.js";',
+    'import { GameHost } from "./game-host.js";',
+    'import { transferable } from ' + link("experiments/native-lands/state.js") + ';',
+    'export class NativeGame extends transferable(GameHost, "land") {}',
     "export default { fetch(request, env) { return env.ASSETS.fetch(request); } };", ""
   ].join("\n"));
   const valhodl = land === "valhodl";

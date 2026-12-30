@@ -61,6 +61,11 @@ A kind, in `games.js`:
 
 ## The host
 
+The optional [native land pilot](../experiments/native-lands/STATE.md) can pause a Keep or DSB rescue
+host for a transfer. It checks the stored transfer phase before loading a world or restarting timers.
+A paused destination cannot accept players until the source has retired. The ordinary Worker has no
+transfer entry point.
+
 `worker/src/game-host.js`, class `GameHost`:
 
 - **Sockets.** Hibernatable sockets keep `{ id, login, display, name }` in their attachment, so a woken object knows

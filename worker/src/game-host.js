@@ -81,6 +81,8 @@ export class GameHost extends DurableObject {
     this.debugIds = new Set(debug);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     ctx.blockConcurrencyWhile(async () => {
+      // A parked native world must not be hydrated or swept before the handoff finishes.
+      if (this.parkedOnWake && await this.parkedOnWake()) return;
       for (const ws of ctx.getWebSockets()) {
         const a = ws.deserializeAttachment();
         if (!a || !Number.isSafeInteger(a.id) || !this.bind(a.name)) continue;

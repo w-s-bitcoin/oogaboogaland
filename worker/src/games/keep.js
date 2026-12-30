@@ -222,12 +222,15 @@ const create = (at, env) => {
   const records = env?.VALHODL_RECORDS || (db && {
     board: () => readBoard(db), record: r => recordMatch(db, r), progress: id => savedProgress(db, id)
   });
-  let swBoard = null, boardAsked = false;
+  let swBoard = null, boardAsked = false, settling = 0;
   const loadBoard = () => { boardAsked = true; if (records) records.board().then((b) => { swBoard = b; }, () => { boardAsked = false; }); };
   // A match's result goes on the leaderboard once, and the board is read again.
   const settle = () => {
     const r = sw.takeResult();
-    if (r && r.winner && records) records.record(r).then(loadBoard, () => {});
+    if (r && r.winner && records) {
+      settling++;
+      records.record(r).then(loadBoard, () => {}).finally(() => { settling--; });
+    }
   };
   // Each player's progress as their account has it saved (D1 `keep_progress`), which their ship's upgrades and the helm's
   // abilities in a match are held to: `use(p)` at once with what was last read, if it is `enough` for what they ask or
@@ -424,6 +427,8 @@ const create = (at, env) => {
       return gone;
     },
     running: (now = Date.now()) => here.size > 0 && (unsaved || live(now)),
+    // A live lobby or match is never part of the restart record.
+    transferBusy: () => here.size || settling || sw.phase !== SW.PHASE.idle,
     /** The land as everyone gets it. */
     state,
     /** The land as one page gets it: the same, without the land's enemies until it has named them (`posted`), and the caves'
@@ -457,6 +462,20 @@ const create = (at, env) => {
 
 export const keep = {
   id: "keep", code: 2, version: 1, venues: ["keep"], tickMs: 100, stateEvery: 2,
+  // Ordinary wake tolerates bad individual rows. A transfer must reject a
+  // partial world, including duplicate keys that a Map would silently replace.
+  checkTransfer(data, accounts) {
+    const { ships, sea } = JSON.parse(data), seen = new Set();
+    if (accounts.length || !Array.isArray(ships) || ships.length > SHIPS_MAX ||
+        sea !== null && !SEA.create({ seed: 1, seq: 1 }).load(sea)) throw Error("Invalid Keep world");
+    for (const s of ships) {
+      const m = shipOf(s), id = s.owner + ":" + s.k;
+      if (!m || m.off || !Number.isSafeInteger(s.owner) || s.owner < 1 || !Number.isSafeInteger(s.at) ||
+          typeof s.name !== "string" || s.left !== undefined && !Number.isSafeInteger(s.left) ||
+          seen.has(id)) throw Error("Invalid Keep ship");
+      seen.add(id);
+    }
+  },
   // A record outlasts its players this long, for the ships left lying about.
   keepMs: TTL,
   limits: { sockets: 40, chars: 320 },

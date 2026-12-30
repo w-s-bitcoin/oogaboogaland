@@ -48,6 +48,6 @@ For offline contracts use `node --test experiments/native-lands/release.test.mjs
 
 ## Game state is a separate cutover
 
-Adding bindings leaves existing game routing in place. A new Durable Object namespace starts empty even with the same game name. Before switching, stop new admissions, drain active play, back up the old state, transfer it with a reviewed migration and verify the restored ships, rescue ownership, progress and deletion behavior. That live migration is still pending. The local fixtures exercise fresh stores and restarts only.
+Adding bindings leaves existing game routing in place. A new Durable Object namespace starts empty even with the same game name. [Rehearse the handoff](STATE.md) with populated local stores, interrupted transfers, a fresh restore and a reverse move. The private transfer commands operate on a single named game at a time. The local rehearsal uses synthetic players. Live migration and changes to staging or production routing are still pending.
 
 Only after that rehearsal should an operator set the matching receipt value for `VALHODL_CUTOVER` or `DSB_CUTOVER`. Routing then fails closed on a missing target. Never switch back to a stale store after new writes. Reconcile state before reversing a cutover. Database access stays in OBL through the narrow records and admission methods in [bindings.js](bindings.js).

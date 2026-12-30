@@ -15,7 +15,7 @@ const plans = {
   valhodl: { group: "keep-scene", game: "keep", kind: "keep", name: "keep:keep:v1",
     shared: ["src/js/keep-progress.js"], server: ["worker/src/games/keep.js"] },
   dsb: { group: "dsb", game: "dsb-rescue", kind: "rescue", name: "dsb-rescue:dsb:v1",
-    shared: ["src/js/studio-catalogue.js", "src/js/studio-stage.js"],
+    shared: ["src/js/studio-catalogue.js", "src/js/studio-stage.js", "src/js/rescue-shared.js"],
     server: ["worker/src/games/dsb-rescue.js", "worker/src/rescue-world.js", "worker/src/rescue-routes.js"] }
 };
 export const read = path => readFileSync(join(root, path), "utf8");
@@ -33,12 +33,14 @@ export function spec(land) {
       !plan.shared.every(path => paths.includes(path))) throw Error("Native load order changed");
   return { ...plan, land, paths: paths.concat(plan.server) };
 }
-export const sourceFiles = plan => Object.fromEntries(plan.paths.map(path => [path, read(path)]));
+export const sourceFiles = (plan, checkout = root) =>
+  Object.fromEntries(plan.paths.map(path => [path, readFileSync(join(checkout, path), "utf8")]));
 export const sourceId = (plan, files) => digest(JSON.stringify(plan.paths.map(path => [path, digest(files[path])])));
 export const pinPath = land => "experiments/native-lands/pins/" + land + ".json";
-export function confirmedOwner(land) {
-  const owner = JSON.parse(read("experiments/native-lands/owners.json"))[land];
-  if (!owner?.login || owner.repository?.split("/")[0] !== owner.login || !owner.ownerId || !owner.repositoryId)
+export function confirmedOwner(land, checkout = root) {
+  const owner = JSON.parse(readFileSync(join(checkout, "experiments/native-lands/owners.json"), "utf8"))[land];
+  if (!owner?.login || owner.repository?.split("/")[0] !== owner.login ||
+      ![owner.ownerId, owner.repositoryId].every(id => Number.isSafeInteger(id) && id > 0))
     throw Error("Confirm the owner and numeric repository IDs first");
   return owner;
 }
@@ -49,11 +51,13 @@ export function seed(land, dir) {
   for (const [path, text] of Object.entries(files)) write(dir, path, text);
   write(dir, "native.json", { land, paths: plan.paths });
   write(dir, "package.mjs", read("experiments/native-lands/package.mjs"));
+  write(dir, ".github/workflows/native-release.yml", read("experiments/native-lands/owner-release.yml"));
   for (const path of ["LICENSE", "CREDITS.md"]) write(dir, path, read(path));
   write(dir, "README.md", "# " + (land === "dsb" ? "DSB Land" : "Valhodl") + "\n\n" +
     "Unofficial source export from OogaBoogaX/oogaboogaland. Keep the original paths and credits. " +
     "The scene runs inside OBL. Use an OBL development checkout for local testing.\n\n" +
-    "From the clean tagged commit run `node package.mjs <40-character-commit>`. Attach " +
+    "Push a stable vMAJOR.MINOR.PATCH tag to package and publish a release using the included workflow. " +
+    "For manual packaging, from the clean tagged commit run `node package.mjs <40-character-commit>`. Attach " +
     "`obl-native.json.gz` to that tag's GitHub release. OBL checks the files against the tag, " +
     "reviews the full changes and handles deployment. Coordinate new files or shared protocol changes first.\n");
   return dir;
@@ -64,10 +68,10 @@ export function seed(land, dir) {
 function blobId(text) {
   return createHash("sha1").update("blob " + Buffer.byteLength(text) + "\0").update(text).digest("hex");
 }
-export async function candidate(land, options, request = fetch) {
+export async function candidate(land, options, request = fetch, checkout = root) {
   const plan = spec(land);
   let files;
-  if (!options.tag || !options.repositoryId) throw Error("Expected an onboarded repository and release tag");
+  if ((!options.tag && !options.latest) || !options.repositoryId) throw Error("Expected an onboarded repository and release tag");
   const { receipt } = await inspectRelease(options, request, asset, async (bytes, commit, treeOf) => {
     const data = JSON.parse(gunzipSync(bytes, { maxOutputLength: 32 * 1024 * 1024 }));
     if (data?.api !== 1 || data.land !== land || data.commit !== commit || !data.files ||
@@ -84,10 +88,10 @@ export async function candidate(land, options, request = fetch) {
     }
     return { id: land, repository: options.repository };
   });
-  const before = sourceFiles(plan);
+  const before = sourceFiles(plan, checkout);
   const changes = plan.paths.filter(path => before[path] !== files[path]);
   const pin = { ...receipt, api: 1, source: sourceId(plan, files) };
-  const coordinated = changes.filter(path => plan.shared.includes(path));
+  const coordinated = changes.filter(path => plan.shared.includes(path) || path === "worker/src/rescue-routes.js");
   return { files, pin, changes, coordinated, base: sourceId(plan, before) };
 }
 

@@ -35,7 +35,7 @@ export async function inspectLand(options,request=fetch) {
 
 // Only operator code supplies the format and verifier. Native updates have a distinct
 // asset name and must also match the blobs at the tagged commit.
-export async function inspectRelease({appId,slug,jwt,repository,ownerId,tag,repositoryId},request,filename,verify) {
+export async function inspectRelease({appId,slug,jwt,repository,ownerId,tag,repositoryId,latest},request,filename,verify) {
   check(positive(ownerId) && positive(appId) && typeof repository==="string" &&
     /^[a-z\d][a-z\d-]{0,38}\/[a-z\d][a-z\d._-]{0,99}$/i.test(repository),"Expected owner/repo and numeric IDs");
   check(!tag || (positive(repositoryId) && /^[a-z\d][a-z\d._-]{0,99}$/i.test(tag)),
@@ -76,13 +76,18 @@ export async function inspectRelease({appId,slug,jwt,repository,ownerId,tag,repo
     repo.owner?.id===ownerId && repo.full_name===repository && repo.private===false &&
     !repo.disabled && !repo.archived,"Expected one active public repository belonging to the builder");
   const builder={appId,installationId:install.id,ownerId,repositoryId:repo.id,repository};
-  if (!tag) {
+  if (!tag && !latest) {
     const latest=await get(base+"/releases?per_page=10");
     return {builder,releases:latest.filter(row=>!row.draft && row.published_at).map(row=>row.tag_name)};
   }
 
   check(repositoryId===repo.id,"Repository changed since onboarding");
-  const release=await get(base+"/releases/tags/"+tag);
+  const release=await get(base+(latest ? "/releases/latest" : "/releases/tags/"+tag));
+  if (latest) {
+    check(!tag && release.prerelease===false && typeof release.tag_name==="string" &&
+      /^[a-z\d][a-z\d._-]{0,99}$/i.test(release.tag_name),"Expected a stable release tag");
+    tag=release.tag_name;
+  }
   check(positive(release.id) && !release.draft && release.published_at && release.tag_name===tag,"Expected a published release");
   const assets=release.assets.filter(a=>a.name===filename);
   const asset=assets[0];

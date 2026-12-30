@@ -7,9 +7,9 @@ import { runInNewContext } from "node:vm";
 import { gunzipSync } from "node:zlib";
 import "../../worker/test/cloudflare-host.mjs";
 import { routeFixture } from "../../worker/test/routes.mjs";
-import { asset, packageSource } from "./package.mjs";
+import { packageSource } from "./package.mjs";
+import { github } from "./github-fixture.mjs";
 import { candidate, pinPath, prepare, read, root, seed, spec, write } from "./source.mjs";
-import { digest } from "../player-sdk/package.mjs";
 import { bundle, retain } from "./build.mjs";
 import { local } from "./local.mjs";
 import { nativeAsset } from "./gateway.js";
@@ -27,33 +27,6 @@ const json = path => JSON.parse(readFileSync(path, "utf8"));
 const credentials = { appId: 9, slug: "obl-lands", jwt: "fixture", repository: "owner/native",
   ownerId: 73, tag: "v1", repositoryId: 41 };
 const commit = "a".repeat(40);
-
-function github(data) {
-  const permissions = { contents: "read", metadata: "read" };
-  const owner = { type: "User", id: 73, login: "owner" };
-  const base = "/repos/owner/native";
-  const tree = Object.entries(JSON.parse(gunzipSync(data)).files).map(([path, text]) => ({
-    path, mode: "100644", type: "blob", sha: createHash("sha1").update("blob " + Buffer.byteLength(text) + "\0" + text).digest("hex")
-  }));
-  const routes = {
-    "/app": { id: 9, slug: "obl-lands", permissions },
-    [base + "/installation"]: { id: 25, app_id: 9, account: owner, repository_selection: "selected", permissions },
-    "/app/installations/25/access_tokens": { token: "fixture-token", permissions },
-    "/installation/repositories": { total_count: 1, repositories: [{ id: 41, full_name: "owner/native", owner, private: false }] },
-    [base + "/releases/tags/v1"]: { id: 52, tag_name: "v1", published_at: "2026-12-01", prerelease: true,
-      assets: [{ id: 14, name: asset, state: "uploaded", size: data.length, digest: "sha256:" + digest(data) }] },
-    [base + "/git/ref/tags/v1"]: { object: { type: "commit", sha: commit } },
-    [base + "/git/trees/" + commit + "?recursive=1"]: { tree, truncated: false }
-  };
-  return { tree, request: async (url, init) => {
-    assert.equal(new URL(url).origin, "https://api.github.com");
-    const path = url.slice("https://api.github.com".length);
-    assert.equal(init.method, path.endsWith("access_tokens") ? "POST" : "GET");
-    if (path === base + "/releases/assets/14") return new Response(data);
-    assert.ok(routes[path], "Unexpected request " + path);
-    return Response.json(routes[path]);
-  } };
-}
 
 for (const land of ["valhodl", "dsb"]) {
   test("contract: " + land + " owner tag to review, immutable scene pair and single-land rollback", async t => {

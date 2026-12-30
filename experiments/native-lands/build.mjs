@@ -50,9 +50,9 @@ export function bindings(land, stage) {
   };
 }
 
-function checkPin(land, source, expected) {
-  const owner = confirmedOwner(land);
-  const pin = JSON.parse(read(pinPath(land)));
+export function checkPin(land, source, expected, checkout = root) {
+  const owner = confirmedOwner(land, checkout);
+  const pin = JSON.parse(readFileSync(join(checkout, pinPath(land)), "utf8"));
   if (pin.api !== 1 || pin.land !== land || pin.source !== source || source !== expected ||
       !["repository", "ownerId", "repositoryId"].every(k => owner[k] && owner[k] === pin[k]) ||
       !/^[a-f0-9]{40}$/.test(pin.commit) || !/^[a-f0-9]{64}$/.test(pin.sha256))
@@ -60,10 +60,10 @@ function checkPin(land, source, expected) {
   return pin;
 }
 
-export function build(land, stage = "local", expected, previous, dest = output) {
-  const plan = spec(land), files = sourceFiles(plan), source = sourceId(plan, files);
+export function build(land, stage = "local", expected, previous, dest = output, checkout = root) {
+  const plan = spec(land), files = sourceFiles(plan, checkout), source = sourceId(plan, files);
   const binding = bindings(land, stage);
-  const pin = stage === "local" ? null : checkPin(land, source, expected);
+  const pin = stage === "local" && !expected ? null : checkPin(land, source, expected, checkout);
   const release = bundle(plan, files), { manifest } = release;
   const dir = join(dest, stage, land, manifest.version);
   if (existsSync(dir)) throw Error("Release already exists. Use a fresh build directory.");
@@ -74,8 +74,8 @@ export function build(land, stage = "local", expected, previous, dest = output) 
   // Keep GameHost's hibernation and persistence implementation intact. Give its
   // registry just this game's rules. The other imports resolve to the OBL checkout.
   const host = join(dir, "worker/src");
-  const link = path => JSON.stringify(relative(host, join(root, path)).replaceAll("\\", "/"));
-  write(host, "game-host.js", read("worker/src/game-host.js"));
+  const link = path => JSON.stringify(relative(host, join(checkout, path)).replaceAll("\\", "/"));
+  write(host, "game-host.js", readFileSync(join(checkout, "worker/src/game-host.js"), "utf8"));
   for (const module of ["protocol", "hunt-matches", "poker-hosting"]) {
     write(host, module + ".js", "export * from " + link("worker/src/" + module + ".js") + ";\n");
   }

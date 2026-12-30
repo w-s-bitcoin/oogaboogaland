@@ -4,9 +4,22 @@
 <dialog id="land-visit" aria-label="Independent land">
   <!-- CROSSING -->
   <div id="land-appearance" role="status" hidden></div>
+  <section id="land-voice" aria-label="Nearby voice" hidden>
+    <strong id="land-nearby-title" hidden>Nearby in Breakwater</strong>
+    <div id="land-voice-state" role="status" hidden></div>
+    <div id="land-voice-test" hidden></div>
+    <button type="button" class="menu-button" id="land-listen">Join voice</button>
+    <button type="button" class="menu-button" id="land-mic" hidden>Turn mic on</button>
+    <button type="button" class="menu-button" id="land-hang-up" hidden>Leave voice</button>
+  </section>
   <section id="land-duels" aria-label="Duels" hidden>
     <div id="land-duel-status" role="status" aria-atomic="true"></div>
     <div id="land-duel-actions"></div>
   </section>
   <button id="land-back" type="button" aria-label="Return to ₿IFRÖST">← ₿IFRÖST</button>
+  <button id="land-nearby" type="button" class="rail-button" aria-label="Nearby voice" title="Nearby voice" aria-expanded="false" aria-controls="land-voice" hidden>
+    <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M3 16v-4a9 9 0 0 1 18 0v4M3 13h3a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM21 13h-3a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2z"/>
+    </svg>
+  </button>
 </dialog>

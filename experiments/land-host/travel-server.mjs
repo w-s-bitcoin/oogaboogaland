@@ -44,6 +44,7 @@ export function localAdmissions(releases,body,now=Date.now) {
 
 export function travelFiles(play,releases) {
   const files=new Map();
+  if (releases.some(r=>r.voice)) files.set("/land-voice.js",readFileSync(resolve(play,"land-voice.js")));
   const page=readFileSync(resolve(play,"bifrost.html"));
   for (const path of ["/","/index.html","/bifrost.html"]) files.set(path,page);
   for (const slug of ["",...releases.map(r=>r.slug || r.id)]) {

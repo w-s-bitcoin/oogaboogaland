@@ -22,8 +22,10 @@ export function roomScope(issuer, release) {
       roomURL !== socket.origin + "/room/" + id || !/^land-[a-z0-9-]+-[a-f0-9]{64}\.html$/.test(file) ||
       !file.startsWith("land-" + id + "-") || (duels != null && !validLandArena(duels)))
     throw new Error("Invalid self-hosted room");
-  return JSON.stringify(["obl.land.room.1", issuer, roomURL, id, repository, file, origin,
-    "/x/" + (slug || id), duels ? [duels.name, duels.x, duels.z, duels.floor] : null]);
+  const scope = ["obl.land.room.1", issuer, roomURL, id, repository, file, origin,
+    "/x/" + (slug || id), duels ? [duels.name, duels.x, duels.z, duels.floor] : null];
+  if (release.voice === true) scope.push("voice-v1");
+  return JSON.stringify(scope);
 }
 
 // Only the issuer imports a private JWK. The game never handles these frames.

@@ -151,6 +151,10 @@ An operator can enable [friendly duels](BUILDERS.md#optional-duels) for a review
 
 The optional [verified handoff](BUILDERS.md#welcome-verified-obl-players) lets an independently operated room admit OBL players. See [adopting SDK changes](BUILDERS.md#adopt-future-sdk-changes) when updating a working land.
 
+## Nearby voice
+
+The [voice pilot](BUILDERS.md#proximity-voice) uses the same authenticated seats and positions for OBL-hosted and independently operated rooms. Players join and control their microphones in the chamber. The game frame receives no media or voice controls.
+
 ## Live updates in a hosted room
 
 The local entry point is `await player.revise(bytes, sequence, expectedDigest)`. Local file selection supplies a sequence and computes the canonical digest. A room integration must supply the expected digest from the trusted publication service. The adapter rejects mismatched owners, handles, digests, invalid bakes and stale deliveries. OBL's `characterLive.hosted` stages the replacement and the crew applies it on its next update. The player keeps moving. A changed set of parts can rebuild the body on the same root. Pending work expires when the visitor leaves.
@@ -162,7 +166,7 @@ For a hosted land, the next step would be to reuse [OBL's publication flow](../.
 3. Apply the destination's permissions to every revision. A new pet can appear immediately where allowed. Elsewhere keep the latest choice for the next compatible visit. Retain the local mallet until departure.
 4. Enforce equipment, damage, inventory writes and ability limits in the room service. Scope land items to that room. Keep OBL credentials, private wardrobe data and global inventory authority out of builder code. Charge hosting usage to the builder, including the room traffic, with no player entry fee.
 
-The [account pilot](BUILDERS.md#account-travel) uses the OBL Worker session to authorize the starting look. The host supplies its current equipment and forwards appearance changes it observes. The [shared room](BUILDERS.md#shared-rooms) delivers the roster, public appearance and compact motion samples up to 15 times per second. The SDK projects the island's remote bodies, equipped items and pet animation into the visitor's scene. Server enforcement of gameplay, voice and billing are future work.
+The [account pilot](BUILDERS.md#account-travel) uses the OBL Worker session to authorize the starting look. The host supplies its current equipment and forwards appearance changes it observes. The [shared room](BUILDERS.md#shared-rooms) delivers the roster, public appearance and compact motion samples up to 15 times per second. The SDK projects the island's remote bodies, equipped items and pet animation into the visitor's scene. Production capacity controls and billing are future work.
 
 ## Asset credits
 

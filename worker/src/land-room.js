@@ -1,6 +1,6 @@
 // One room per installed land release. Only the verified seat can name a
 // sender or a body. The optional duel engine judges attacks against recent poses.
-import { validLandAction, validLandPose } from "./land-wire.js";
+import { landInEarshot, landVoiceBytes, landVoiceRange, validLandAction, validLandPose } from "./land-wire.js";
 import { LandDuels } from "./land-duels.js";
 const LIMIT = 8, IDLE = 90000;
 export const PROTOCOL = "obl.land.v1";
@@ -14,9 +14,10 @@ export function roomProof(header) {
 // Both the loopback host and a hibernating Cloudflare room use this same
 // membership protocol. A new socket for an account replaces just its old seat.
 export class LandRoster {
-  constructor(arena = null) {
+  constructor(arena = null, voice = false) {
     this.seats = new Map();
     this.latest = new WeakMap();
+    this.voice = voice === true;
     this.flags = 0;
     this.duels = arena ? new LandDuels(this, arena) : null;
   }
@@ -38,6 +39,7 @@ export class LandRoster {
     while (taken.has(slot)) slot++;
     const seat = { ...who, slot, id: crypto.randomUUID(), seen: now, flags: this.flags };
     if (this.duels) seat.arena = this.duels.arena;
+    if (this.voice) seat.chat = null;
     this.seats.set(ws, seat);
     this.publish();
     // Late arrivals can see even a backgrounded tab. Never retain a history.
@@ -54,7 +56,8 @@ export class LandRoster {
   }
   publish() {
     if (!this.seats.size) { this.flags = 0; return; }
-    const players = Array.from(this.seats.values(), ({ id, handle }) => ({ id, handle }));
+    const players = Array.from(this.seats.values(), ({ id, handle, slot, chat }) =>
+      this.voice ? { id, handle, slot, listening: !!chat } : { id, handle });
     for (const [ws, seat] of this.seats) {
       // A hibernating room can resume from any remaining connection.
       if (seat.flags !== this.flags) {
@@ -82,13 +85,46 @@ export class LandRoster {
     ws.send("pong");
     return seat;
   }
+  // Only the chamber speaks this part of the protocol. Seat IDs expire on
+  // replacement. A stale allowlist never grants a new occupant audio.
+  voiceControl(ws, seat, last, value, now) {
+    if (!this.voice || last.controlNext > now + 2000) return false;
+    last.controlNext = Math.max(now, last.controlNext || 0) + 100;
+    const before = !!seat.chat;
+    if (value.voice === "leave" && Object.keys(value).length === 1) seat.chat = null;
+    else {
+      const { voice, radius, peers } = value;
+      if ((voice !== "listen" && voice !== "talk") || Object.keys(value).length !== 3 ||
+          !Number.isFinite(radius) || radius < 1 || radius > landVoiceRange ||
+          !Array.isArray(peers) || peers.length >= LIMIT ||
+          !peers.every(id => typeof id === "string" && /^[0-9a-f-]{36}$/.test(id))) return false;
+      seat.chat = { talk: voice === "talk", radius, peers };
+    }
+    ws.serializeAttachment?.(seat);
+    if (before !== !!seat.chat) this.publish();
+    return true;
+  }
+  audio(ws, seat, last, data, now) {
+    if (!this.voice || data.byteLength !== landVoiceBytes || !seat.chat?.talk) return false;
+    if (last.audioNext > now + 80) return true;
+    last.audioNext = Math.max(now, last.audioNext || 0) + 40;
+    new Uint8Array(data)[0] = seat.slot;
+    for (const [other, peer] of this.seats) {
+      if (other === ws || !peer.chat || other.bufferedAmount > 8192 || now - peer.seen >= IDLE ||
+          !seat.chat.peers.includes(peer.id) || !peer.chat.peers.includes(seat.id)) continue;
+      if (landInEarshot(last, this.latest.get(other), now, peer.chat.radius)) this.send(other, data);
+    }
+    return true;
+  }
   relay(ws, seat, data, now) {
+    let last = this.latest.get(ws);
+    if (!last) this.latest.set(ws, last = {});
+    if (data instanceof ArrayBuffer) return this.audio(ws, seat, last, data, now);
     if (typeof data !== "string" || data.length > 8192) return false;
     let value;
     try { value = JSON.parse(data); } catch { return false; }
     if (value?.duel !== undefined) return !!this.duels && this.duels.request(ws, value, now);
-    let last = this.latest.get(ws);
-    if (!last) this.latest.set(ws, last = {});
+    if (value?.voice !== undefined) return this.voiceControl(ws, seat, last, value, now);
     const { id } = seat;
     let type, packet;
     if (validLandAction(value)) {
@@ -114,6 +150,7 @@ export class LandRoster {
       if (last.next > now + 100) return true;
       last.next = Math.max(now, last.next || 0) + 50;
       this.duels?.pose(ws, value, now);
+      if (this.voice) { last.feet = value; last.at = now; }
       type = "pose";
       packet = { type, id, data: value };
     } else {
@@ -162,6 +199,7 @@ export class LandRoom {
       const seat = ws.deserializeAttachment();
       if (seat && ws.readyState === 1) {
         if (seat.arena && !this.room.duels) this.room.duels = new LandDuels(this.room, seat.arena);
+        if (Object.hasOwn(seat, "chat")) this.room.voice = true;
         this.room.seats.set(ws, seat);
         this.room.flags |= seat.flags;
       }
@@ -173,8 +211,9 @@ export class LandRoom {
     if (request.headers.get("upgrade") !== "websocket" || !Number.isSafeInteger(owner) || owner < 1 || !session || !handle)
       return new Response(null, { status: 403 });
     const arena = request.headers.get("x-land-arena");
-    if (!this.room.seats.size) this.room = new LandRoster(arena && JSON.parse(arena));
-    if ((this.room.duels ? JSON.stringify(this.room.duels.arena) : null) !== arena)
+    const voice = request.headers.get("x-land-voice") === "1";
+    if (!this.room.seats.size) this.room = new LandRoster(arena && JSON.parse(arena), voice);
+    if (this.room.voice !== voice || (this.room.duels ? JSON.stringify(this.room.duels.arena) : null) !== arena)
       return new Response(null, { status: 403 });
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);

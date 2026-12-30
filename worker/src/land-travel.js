@@ -99,6 +99,7 @@ export const handleLandTravel = async (request, env, url) => {
     }
     const target = [land.repository, land.origin, land.file, path];
     if (room) target.push("room-v1");
+    if (room && land.voice === true) target.push("voice-v1");
     if (room && land.duels) {
       if (!validLandArena(land.duels)) return denied();
       target.push(land.duels);
@@ -130,6 +131,7 @@ export const handleLandTravel = async (request, env, url) => {
       return await env.LAND_ROOMS.getByName(key).fetch("https://land-room.internal/join", {
         headers: { upgrade: "websocket", "x-land-owner": String(player.id),
           ...(land.duels ? { "x-land-arena": JSON.stringify(land.duels) } : {}),
+          ...(land.voice === true ? { "x-land-voice": "1" } : {}),
           "x-land-handle": handle, "x-land-digest": look.digest || "", "x-land-session": session.token_hash }
       });
     }

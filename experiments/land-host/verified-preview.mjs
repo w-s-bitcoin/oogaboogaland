@@ -62,7 +62,8 @@ export async function serveVerifiedPreview(play,{origin,releases,players},assets
     if (req.headers.host!==host) return reply(403);
     const path=req.url.split("?")[0];
     if (req.method==="GET" && files.has(path))
-      return reply(200,files.get(path),path.startsWith("/_travel/body/") ? "application/json" : "text/html");
+      return reply(200,files.get(path),path==="/land-voice.js" ? "text/javascript" :
+        path.startsWith("/_travel/body/") ? "application/json" : "text/html");
     const match=/^(\/second)?\/_travel\/(request|exchange|room-identity)$/.exec(req.url);
     if (!match || req.method!=="POST" || req.headers.origin!==origin ||
         req.headers["content-type"]!=="application/json") return reply(403);

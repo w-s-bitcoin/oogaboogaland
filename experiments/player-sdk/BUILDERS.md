@@ -209,6 +209,14 @@ Keep stepping the visitor and drawing its existing Three.js group. The SDK adds 
 
 Use the first joined snapshot's zero-based `slot` to select a safe spawn, as Breakwater does on the pier. Avoid moving the player again on roster changes and reconnects. Only the chamber opens sockets.
 
+## Proximity voice
+
+Request nearby voice with `"multiplayer": true, "proximityVoice": true` in `land.json`. The operator reviews and enables the release with `--rooms=breakwater --voice=breakwater`. Replace both IDs for your own land. A verified self-hosted server takes the setting from the signed release scope. If you manage sign-in yourself, pass `voice:true` to `createLandRoom` only for an approved release. Serve the generated `/land-voice.js` on the chamber origin with a JavaScript content type. Keep the game frame's microphone permission disabled.
+
+The chamber supplies **Join voice**, **Turn mic on**, **Mute mic** and **Leave voice**. Joining starts in listen-only mode. The SDK uses the existing Ooga positions in metres. No new callback or audio code belongs in your game. A participant hears other voice participants closer than 12 metres in 3D, subject to any shorter OBL hearing preference. This uses reported positions, so it does not guarantee privacy or account for walls. Treat audio as accessible to the approved server operator.
+
+The [local preview](../land-host/README.md#test-nearby-voice) uses a small-room relay over the authenticated room socket. Each active speaker sends up to 25 frames per second of 16 kHz mono audio, about 16 kB/s before transport overhead for each receiving connection. Budget for fan-out. The pilot drops stale and backlogged frames. Production use needs measured capacity limits, moderation and network testing. A larger service can replace this relay behind the chamber without changing land code.
+
 ## Optional duels
 
 Keep the normal visitor weapons and add these fields to `land.json` for a flat, open arena. Coordinates are in metres. The floor is the walking height for the Ooga's feet. Keep walls, cover and moving props outside the rectangle. Breakwater uses the clear section of the pier.
@@ -285,6 +293,10 @@ The adapter sends a random challenge for each connection. The chamber returns an
 
 The pilot packages the SDK into the installed game file. Pin the checkout commit used by the installer and the server adapter. `protocol: 1` identifies the integration contract. The `three` field selects the renderer version. Neither selects an SDK release.
 
+For example, the [SDK assembly](assemble.mjs) includes OBL's pilot and crew. A compatible primary swing animation change reaches every land using that shared motion when its operator rebuilds and deploys the installed file. OBL can reuse the owner's reviewed source package for hosted games. A builder serving their own files chooses when to rebuild. A running tab keeps its existing code. Publishing a change to OBL alone leaves earlier installations untouched.
+
+Use `onStrike` for effects such as Breakwater's bell. The SDK reports a committed swing and the land decides what it touches. A custom attack with its own animation or timer retains that logic. If charge, reach, cooldown or damage changes, review [the duel server](../../worker/src/land-duels.js) too. It validates attacks separately. A new combo step or hit type can also require a compatible change to the [wire format](../../worker/src/land-wire.js).
+
 1. Keep a working build and its matching room configuration. Existing installed files keep their bundled runtime.
 2. Try the new SDK commit in a preview. Compatible fixes to the camera, controls or animation can ship through a rebuild without changing your game source. Optional features can add callbacks or manifest declarations. Continue to support visitors who decline a feature.
 3. For a new network feature, upgrade the room to understand it before enabling the client. Keep previous messages working or use a new protocol and a separate room. Test the previous and candidate builds, guest play, two players and reconnect.
@@ -324,7 +336,11 @@ Use these for cooperative scenery. A participant may request any slot. The servi
 
 ## Sound and navigation during a visit
 
-The host fades out the chamber's Web Audio when the visit starts. It restores the current OBL mix on return, cancellation or failure. The visitor's saved preferences stay intact. After consent the host delegates audio playback to the selected frame. The land can prepare its own audio at startup. If the browser suspends it, resume on normal pointer, touch or keyboard input and release it in `dispose`. The pilot does not forward OBL's sound settings or voice.
+The host fades out the chamber's Web Audio when the visit starts. It restores the current OBL mix on return, cancellation or failure. The visitor's saved preferences stay intact. After consent the host delegates audio playback to the selected frame. The land can prepare its own audio at startup. If the browser suspends it, resume on normal pointer, touch or keyboard input and release it in `dispose`.
+
+For an approved OBL-hosted visit the operator can enable [the OBL menu and voice links](../land-host/README.md#keep-the-obl-menu-and-voice-links) with `--shell=breakwater`. The host keeps its menus, panels, notifications and linked voice in the parent page. Nearby voice requires a separate join. Do not implement a second OBL menu or request microphone access.
+
+With `connectOogaLand`, implement the optional `shellChanged({volume,width})` callback for a custom HUD or sound. It may run before `open` and again when the rail or mixer changes. Cache the game volume (0 through 1, including mute) and apply it to the output gain. Use the available width in CSS pixels to the left of the OBL buttons for your title. Keep standalone defaults when the host sends no callback. Breakwater applies this to the bell and collapses its title to a logo on narrow screens. Voice data stays in the host.
 
 Share [the directory](http://127.0.0.1:8160/x/) or a land's `/x/<slug>` path on the preview server. The host keeps release files off the chamber origin. The build writes a static entry for each installed land. A direct link or reload starts a fresh visit through the chamber with the local visitor. No character data or game progress travels in the link.
 
@@ -349,4 +365,4 @@ node experiments/player-sdk/package.mjs ../breakwater-build/ooga/connected "$SOU
 - The [installer](release.mjs) checks metadata and syntax, then builds a content-addressed local page. Its fixed launcher decodes the game only in an opaque sandbox. The policy pins script and style hashes and blocks external connections, child frames, forms and workers. Avoid dynamic imports, remote assets and inline event handlers. Package assets as data or use the [Breakwater build](https://github.com/w-s-bitcoin/breakwater/blob/rock/build.mjs) as the reviewed asset pipeline.
 - The [host](land-host.js) accepts one channel from the active frame. The visitor receives a public character bake, its digest, the active look, camera preferences, viewport and a local weapon selection hint. No sign-in token, account record, private outfit collection, voice or inventory write access crosses. The returned camera is validated. The chamber releases the subscription, port and frame on departure.
 - Review the exact release, source, resources, data use, controls and exit before installing it. Hashes identify bytes. They cannot establish authorship or prevent a game consuming excessive CPU or GPU. This local pilot has no public upload service. Production needs release approval and revocation and resource limits.
-- A shared OBL [Map listing](../../docs/cave-connections.md) requires maintainer approval and release review. It currently gives a site an ordinary link. Sharing an Ooga with a hosted land needs a separate decision. Shared gameplay, voice, authoritative equipment and builder billing still need backend work.
+- A shared OBL [Map listing](../../docs/cave-connections.md) requires maintainer approval and release review. It currently gives a site an ordinary link. The fork's rooms, voice and duels require separate operational review before live use. Authoritative equipment and builder billing still need backend work.

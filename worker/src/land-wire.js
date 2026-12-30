@@ -3,6 +3,13 @@
 const landVisualLow = [-157,-157,-314,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-50,-100,0,-157,0];
 const landVisualHigh = [157,157,314,16383,240,1200,560,440,320,1240,100,750,1300,280,2000,31,31,2628,50,100,1,157,100];
 const landByte = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
+// Voice v1. A server-assigned slot and 40 ms of 16 kHz companded mono.
+export const landVoiceBytes = 641, landVoiceRange = 12;
+export function landInEarshot(a, b, now, radius) {
+  if (!a?.feet || !b?.feet || now - a.at > 3000 || now - b.at > 3000) return false;
+  const x = a.feet[0] - b.feet[0], y = a.feet[1] - b.feet[1], z = a.feet[2] - b.feet[2];
+  return x*x + y*y + z*z < radius*radius;
+}
 // A reviewed, flat rectangle with clear lines of sight. No builder callbacks.
 export function validLandArena(a) {
   const within = n => Number.isFinite(n) && Math.abs(n) <= 10000;

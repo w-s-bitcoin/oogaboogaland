@@ -39,7 +39,15 @@ do not receive account IDs, credentials, the land-specific subject
 or the camera view. The Worker keeps a session hash, player ID, handle, character digest,
 seat and heartbeat on the active socket for authorization and expiry. The room holds
 the latest pose and look per connection in memory for late arrivals. There is no stored
-room history or voice. The local preview uses fixture identities only.
+room history. The local preview uses fixture identities only.
+
+On a voice-enabled release, **Join voice** shares listening status with other
+chambers. The room also receives the chosen hearing range, allowed seat IDs
+and mic state. Only **Turn mic on** requests a microphone. Audio travels through
+the room operator to nearby listeners. The reference relay stores no audio.
+It keeps voice settings on the live socket, discards them when it closes and
+requires new consent on reconnect. The game frame never receives audio.
+Mute releases the microphone and keeps listening. Leaving stops both.
 
 When the prompt names an independent room server, opting into that room connects
 directly to the operator. It sees the connection address, public multiplayer data,

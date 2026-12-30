@@ -23,6 +23,12 @@ const rooms=process.argv.slice(2).filter(p=>p.startsWith("--rooms=")).map(p=>p.s
 const external=process.argv.slice(2).filter(p=>p.startsWith("--self-host=")).map(p=>p.slice(12));
 if (external.length && !rooms.length) throw new Error("Approve --rooms=<land-id> before self-hosting");
 const duels=process.argv.slice(2).filter(p=>p.startsWith("--duels=")).map(p=>p.slice(8));
+const voice=process.argv.slice(2).filter(p=>p.startsWith("--voice=")).map(p=>p.slice(8));
+const shells=process.argv.slice(2).filter(p=>p.startsWith("--shell=")).map(p=>p.slice(8));
+if (shells.length && !travel && !accounts) throw Error("The OBL shell needs an isolated visit");
+const voiceTest=process.argv.includes("--voice-test");
+if (voice.some(id=>!rooms.includes(id))) throw new Error("Approve --rooms=<land-id> before enabling voice");
+if (voiceTest && (!travel || accounts || !voice.length)) throw new Error("Test tones require local --travel and --voice=<land-id>");
 if (duels.some(id=>!rooms.includes(id))) throw new Error("Approve --rooms=<land-id> before enabling duels");
 if (rooms.length && !accounts && !travel) throw new Error("Use --rooms=<land-id> with --travel or --accounts");
 const port=Number(process.argv.find(p=>p.startsWith("--port="))?.slice(7) ?? (accounts ? 8164 : 8160));
@@ -73,7 +79,7 @@ const runtime=loadThree(out).script+"\n;\n"+sdk;
 const approved=process.argv.slice(2).filter(arg=>arg.startsWith("--reviewed="));
 if (approved.length && !sites) throw new Error("Reviewed releases require --travel or --accounts");
 const base=approved.length ? resolve(out,"reviewed") : out;
-const target=sites ? resolve(base,"isolated",accounts ? "accounts" : external.length ? "verified" : rooms.length ? "rooms" : "travel") : base;
+const target=sites ? resolve(base,"isolated",accounts ? "accounts" : shells.length ? (voiceTest ? "shell-test" : "shell") : external.length ? "verified" : rooms.length ? "rooms" : "travel") : base;
 const play=resolve(target,"play"), games=sites ? resolve(target,"games") : play;
 mkdirSync(play, { recursive: true });
 mkdirSync(games, { recursive: true });
@@ -105,6 +111,10 @@ if (accounts || travel || process.argv.includes("--bifrost") || extra.length) {
     const release=releases.find(r=>r.id===id);
     if (!release?.multiplayer) throw new Error("Missing multiplayer declaration for "+id);
     release.rooms=true;
+    if (voice.includes(id)) {
+      if (!release.proximityVoice) throw new Error("Missing proximityVoice declaration for "+id);
+      release.voice=true;
+    }
     if (duels.includes(id)) {
       if (!release.duelArena) throw new Error("Missing reviewed duel arena for "+id);
       release.duels=release.duelArena;
@@ -122,7 +132,14 @@ if (accounts || travel || process.argv.includes("--bifrost") || extra.length) {
   }
   if (travel && external.length && rooms.some(id=>!releases.find(r=>r.id===id).roomURL))
     throw new Error("Use separate local previews for verified and chamber-hosted rooms");
-  buildDirectory(target,accounts ? null : player,looks,releases,travel || accounts);
+  // A builder cannot opt into the persistent OBL page or its voice policy.
+  for (const id of shells) {
+    const release=releases.find(row=>row.id===id);
+    if (!release?.origin || release.origin===sites.chamber || release.roomURL)
+      throw Error("The shell pilot requires an isolated land with OBL-hosted rooms");
+    release.shell=true;
+  }
+  buildDirectory(target,accounts ? null : player,looks,releases,travel || accounts,voiceTest,sites?.chamber);
   const hosting={sites,releases:releases.map(({id,file,origin})=>({id,file,origin}))};
   if (sites) writeFileSync(resolve(games,"releases.json"),JSON.stringify(hosting,null,2)+"\n");
   if (accounts) {
@@ -136,7 +153,7 @@ if (accounts || travel || process.argv.includes("--bifrost") || extra.length) {
       if (baked.validate(body)) throw new Error("Invalid island bake: "+file);
       bundled[body.character.handle]=hash(JSON.stringify(body),"sha256","hex");
     }
-    const catalog={chamber:sites.chamber,releases:releases.map(({id,slug,file,repository,origin,commit,reviewId,rooms,duels,roomURL})=>({id,slug,file,repository,origin,commit,reviewId,rooms,duels,roomURL})),bundled};
+    const catalog={chamber:sites.chamber,releases:releases.map(({id,slug,file,repository,origin,commit,reviewId,rooms,duels,voice,roomURL})=>({id,slug,file,repository,origin,commit,reviewId,rooms,duels,voice,roomURL})),bundled};
     writeFileSync(resolve(target,"catalog.json"),JSON.stringify(catalog,null,2)+"\n");
     writeFileSync(resolve(play,"_headers"),"/*\n  Content-Security-Policy: frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n");
   }
@@ -148,7 +165,7 @@ if (accounts || travel || process.argv.includes("--bifrost") || extra.length) {
       const second={character:{handle:"Tidewalker",generated:true,joined:1,lastCommit:1}};
       if (JSON.parse(player).character.handle.toLowerCase()===second.character.handle.toLowerCase()) throw new Error("Use distinct players");
       buildDirectory(target,Buffer.from(JSON.stringify(second)),{second:true,
-        pets:{format:1,active:"bearded-dragon",sizes:{"bearded-dragon":85}}},releases,true);
+        pets:{format:1,active:"bearded-dragon",sizes:{"bearded-dragon":85}}},releases,true,voiceTest,sites.chamber);
       const preview={origin:sites.chamber,releases,players:[JSON.parse(player),second]};
       if (external.length) {
         const {serveVerifiedPreview}=await import("./verified-preview.mjs");

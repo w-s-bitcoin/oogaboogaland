@@ -1,6 +1,6 @@
 // A land supplies its world, canvas and draw loop. The SDK owns the visit protocol.
 // A fresh sandbox receives one visitor and is destroyed on return.
-function connectOogaLand({open, resize, start, changed, roomChanged, roomPulse, duelChanged, dispose}, host=window) {
+function connectOogaLand({open, resize, start, changed, roomChanged, roomPulse, duelChanged, shellChanged, dispose}, host=window) {
   if (host.parent===host || host.origin!=="null") throw new Error("Open this land through ₿IFRÖST");
   const {port1:port,port2}=new MessageChannel();
   let rig, revision=0, pending=null, applying=false, closed=false, firstFrame;
@@ -56,6 +56,11 @@ function connectOogaLand({open, resize, start, changed, roomChanged, roomPulse, 
     if (closed) return;
     try {
       if (m?.op==="leave") { leave(); return; }
+      if (m?.op==="shell") {
+        if (Number.isFinite(m.volume) && m.volume>=0 && m.volume<=1 && Number.isSafeInteger(m.width) && m.width>=0)
+          shellChanged?.({volume:m.volume,width:m.width});
+        return;
+      }
       if (m?.op==="resize") { size(m); return; }
       if (m?.op==="duel" && rig && room?.status==="joined") {
         match(m.state);

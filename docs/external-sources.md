@@ -19,7 +19,9 @@ adds no host. Any public hosting domain would need separate review and approval.
 The [verified room preview](../experiments/land-host/README.md#verified-self-hosted-preview)
 also pins an independent WebSocket on a separate loopback port. After multiplayer
 consent the chamber sends a short-lived identity proof and room data directly to
-that operator. The game frame still has no network access.
+that operator. Optional nearby voice uses that same room socket after separate
+consent. The operator can receive microphone audio while the mic is on. The
+game frame still has no network or microphone access.
 
 The optional operator-side [release import](../experiments/land-host/lands-app.mjs)
 uses `api.github.com` to check the App and repository installation, request a

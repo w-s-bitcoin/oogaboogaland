@@ -29,7 +29,13 @@ async function download(response,size) {
   return data;
 }
 
-export async function inspectLand({appId,slug,jwt,repository,ownerId,tag,repositoryId},request=fetch) {
+export async function inspectLand(options,request=fetch) {
+  return inspectRelease(options, request, assetFile, async (data, commit) => unpackLand(data, commit).manifest);
+}
+
+// Only operator code supplies the format and verifier. Native updates have a distinct
+// asset name and must also match the blobs at the tagged commit.
+export async function inspectRelease({appId,slug,jwt,repository,ownerId,tag,repositoryId},request,filename,verify) {
   check(positive(ownerId) && positive(appId) && typeof repository==="string" &&
     /^[a-z\d][a-z\d-]{0,38}\/[a-z\d][a-z\d._-]{0,99}$/i.test(repository),"Expected owner/repo and numeric IDs");
   check(!tag || (positive(repositoryId) && /^[a-z\d][a-z\d._-]{0,99}$/i.test(tag)),
@@ -78,10 +84,10 @@ export async function inspectLand({appId,slug,jwt,repository,ownerId,tag,reposit
   check(repositoryId===repo.id,"Repository changed since onboarding");
   const release=await get(base+"/releases/tags/"+tag);
   check(positive(release.id) && !release.draft && release.published_at && release.tag_name===tag,"Expected a published release");
-  const assets=release.assets.filter(a=>a.name===assetFile);
+  const assets=release.assets.filter(a=>a.name===filename);
   const asset=assets[0];
   check(assets.length===1 && positive(asset.id) && asset.state==="uploaded" && positive(asset.size) &&
-    asset.size<=maxDownload && /^sha256:[a-f0-9]{64}$/.test(asset.digest),"Expected one checksummed "+assetFile);
+    asset.size<=maxDownload && /^sha256:[a-f0-9]{64}$/.test(asset.digest),"Expected one checksummed "+filename);
   const ref=await get(base+"/git/ref/tags/"+tag);
   let target=ref.object;
   if (target?.type==="tag" && commitId(target.sha)) target=(await get(base+"/git/tags/"+target.sha)).object;
@@ -89,20 +95,25 @@ export async function inspectLand({appId,slug,jwt,repository,ownerId,tag,reposit
   const data=await download(await get(base+"/releases/assets/"+asset.id,true),asset.size);
   const sha256=digest(data);
   check("sha256:"+sha256===asset.digest,"GitHub release asset digest mismatch");
-  const {manifest}=unpackLand(data,target.sha);
+  const manifest=await verify(data,target.sha,()=>get(base+"/git/trees/"+target.sha+"?recursive=1"));
   check(manifest.repository===repository,"Package repository does not match the installation");
   return {data,receipt:{...builder,tag,commit:target.sha,releaseId:release.id,assetId:asset.id,
     prerelease:release.prerelease,land:manifest.id,sha256}};
 }
 
-async function main() {
-  const [repository,owner,tag,repo]=process.argv.slice(2);
+export async function appCredentials() {
   const appId=Number(process.env.OBL_LANDS_APP_ID), file=process.env.OBL_LANDS_KEY_FILE;
   const slug=process.env.OBL_LANDS_APP_SLUG || "obl-lands";
   check(positive(appId) && file,"Configure OBL_LANDS_APP_ID and OBL_LANDS_KEY_FILE");
   const info=lstatSync(file);
   check(info.isFile() && !(info.mode & 0o077) && info.uid===process.getuid(),"Use an owner-only App key file");
   const jwt=await signAppJwt(appId,readFileSync(file,"utf8"));
+  return {appId,slug,jwt};
+}
+
+async function main() {
+  const [repository,owner,tag,repo]=process.argv.slice(2);
+  const {appId,slug,jwt}=await appCredentials();
   const result=await inspectLand({repository,ownerId:Number(owner),appId,slug,jwt,tag,repositoryId:Number(repo)});
   if (!tag) return console.log(JSON.stringify(result,null,2));
   const review=stageReview(result);

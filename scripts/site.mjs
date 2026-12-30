@@ -31,7 +31,7 @@ import vm from "node:vm";
 import { externalizeAudio, externalizeClipBundle, externalizePokerFoley, stageQuartet, stageJazz } from "./distribution-audio.mjs";
 import { stageIcons } from "./distribution-icons.mjs";
 import { MAP_ENTRY, stageMap } from "./distribution-map.mjs";
-import { PICTURE_MODULES, externalizeBakedCharacters, externalizeModules, externalizePage, externalizePictures } from "./distribution-modules.mjs";
+import { PICTURE_MODULES, externalizeBakedCharacters, externalizeModules, externalizePage, externalizePictures, sceneClientId } from "./distribution-modules.mjs";
 import { writeTerrainStart, writeTerrainWorker } from "./distribution-terrain.mjs";
 import { writeMicFilter } from "./distribution-mic.mjs";
 import { bakeKeepGeometry, writeKeepGeometry } from "./distribution-keep.mjs";
@@ -87,7 +87,19 @@ shell = stageIcons(shell, out);
 if (process.argv.includes("--worker-page")) {
   const tag = '<html lang="en">';
   if (!shell.includes(tag)) throw new Error("oogaboogaland.html: expected <html lang=\"en\">");
-  shell = shell.replace(tag, `<html lang="en" data-worker-page="1">`);
+  const native = process.argv.find(arg => arg.startsWith("--native-lands="))?.slice("--native-lands=".length);
+  if (native && !/^(valhodl|dsb|valhodl,dsb)$/.test(native)) throw Error("Unknown native land selection");
+  let attributes = "";
+  if (native) {
+    attributes = ` data-native-lands="${native}"`;
+    for (const land of native.split(",")) {
+      const group = land === "valhodl" ? "keep-scene" : "dsb";
+      const paths = [...deferredStyles.get(group), ...deferred.get(group)];
+      const id = sceneClientId(paths, path => readFileSync(join(root, "src", path), "utf8"));
+      attributes += ` data-native-${land}="${id}"`;
+    }
+  }
+  shell = shell.replace(tag, `<html lang="en" data-worker-page="1"${attributes}>`);
 }
 // Default site and preview builds share assets across routes just like the Worker.
 // Keep explicit combinations available for tools that exercise individual transforms.

@@ -110,6 +110,12 @@ test("contract: an authenticated visit belongs to one session, one visible chara
   const duelTicket = (await grant.json()).code;
   assert.equal((await connect(duelTicket)).status, 200);
   assert.deepEqual(JSON.parse(forwarded.headers.get("x-land-arena")),arena);
+  assert.equal(forwarded.headers.has("x-land-voice"),false);
+  const silent = (await (await roomRequest()).json()).code;
+  env.LAND_TRAVEL_CATALOG.releases[0].voice = true;
+  assert.equal((await connect(silent)).status,403);
+  assert.equal((await connect((await (await roomRequest()).json()).code)).status,200);
+  assert.equal(forwarded.headers.get("x-land-voice"),"1");
   // A failed room must not block account lookup or a visit to another release.
   const rooms = env.LAND_ROOMS;
   env.LAND_ROOMS = { getByName: () => ({ fetch: async () => { throw new Error("room offline"); } }) };
@@ -150,7 +156,7 @@ test("contract: an authenticated visit belongs to one session, one visible chara
   assert.equal(who.revision,null);
   assert.equal(await verify(packet,randomToken()),null);
   for (const change of [{repository:"another/coast"},{file:coast.file.replace("a".repeat(64),"b".repeat(64))},
-    {roomURL:"wss://rooms.other.test/room/coast"},{duels:arena}]) {
+    {roomURL:"wss://rooms.other.test/room/coast"},{duels:arena},{voice:true}]) {
     const otherVerifier = await landVerifier(publicKey,origin,{...external,...change});
     assert.equal(await otherVerifier(packet,challenge),null);
   }
@@ -286,6 +292,71 @@ test("contract: only present peers hear pulses, switches survive until the last 
   const next = socket();
   room.join(next,{owner:4,handle:"New"},400);
   assert.equal(next.inbox[0].flags,0);
+});
+
+test("rule: proximity audio needs mutual consent, live seats and fresh poses in range", () => {
+  const socket = () => ({
+    heard:[], send(data) { if (data instanceof ArrayBuffer) this.heard.push(new Uint8Array(data)[0]); },
+    close(code) { this.closed=code; },
+    serializeAttachment(seat) { this.saved=structuredClone(seat); },
+    deserializeAttachment() { return this.saved; }, readyState:1
+  });
+  let room=new LandRoster(null,true);
+  const a=socket(), b=socket(), c=socket();
+  const apple=room.join(a,{owner:1,handle:"Apple"},0);
+  const tide=room.join(b,{owner:2,handle:"Tidewalker"},0);
+  room.join(c,{owner:3,handle:"Third"},0);
+  const set=(ws,voice,peers,radius=12)=>room.message(ws,JSON.stringify({voice,peers,radius}),0);
+  const pose=(ws,y,t)=>room.message(ws,JSON.stringify([0,y,0,0,0,0,0,100,...VISUAL_LOWS]),t);
+  const speak=t=>room.message(a,new Uint8Array(641).fill(7).buffer,t);
+  set(a,"talk",[tide.id]);
+  speak(0);
+  pose(a,0,10); pose(b,1,10); pose(c,1,10);
+  speak(50);
+  set(b,"listen",[]);
+  speak(100);
+  assert.deepEqual(b.heard,[]);
+  set(b,"listen",[apple.id],4);
+  speak(150);
+  assert.deepEqual(b.heard,[apple.slot]);
+  pose(b,4,200);
+  speak(200);
+  assert.equal(b.heard.length,1);
+  pose(b,3,250);
+  speak(250);
+  b.bufferedAmount=10000;
+  speak(300);
+  b.bufferedAmount=0;
+  pose(b,2,3200);
+  speak(3200);
+  assert.equal(b.heard.length,2);
+  assert.equal(c.heard.length,0);
+  assert.equal(a.heard.length,0);
+  // No retained audio or positions across hibernation. Once positions
+  // resume, bursts are bounded and a departed listener hears nothing.
+  room=new LandRoom({getWebSockets:()=>[a,b]},{}).room;
+  speak(3300);
+  assert.equal(b.heard.length,2);
+  pose(a,0,3400); pose(b,1,3400);
+  for (let i=0;i<100;i++) speak(3500);
+  assert.equal(b.heard.length,5);
+  room.message(b,'{"voice":"leave"}',3600);
+  speak(3700);
+  const fresh=socket();
+  room.join(fresh,{owner:2,handle:"Tidewalker"},3800);
+  set(fresh,"listen",[apple.id]);
+  pose(fresh,1,3800);
+  speak(3900);
+  assert.equal(fresh.heard.length,0);
+  assert.equal(b.heard.length,5);
+  set(a,"listen",[]);
+  speak(4000);
+  assert.equal(a.closed,4003);
+  room=new LandRoster();
+  const disabled=socket();
+  room.join(disabled,{owner:4,handle:"Guest"},0);
+  set(disabled,"listen",[]);
+  assert.equal(disabled.closed,4003);
 });
 
 test("contract: verified sockets require a fresh proof on admission and renewal", async t => {

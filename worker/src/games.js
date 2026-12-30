@@ -17,6 +17,17 @@ import { rescue } from "./games/dsb-rescue.js";
 export const GAME_KINDS = new Map([[island.id, island], [keep.id, keep], [poker.id, poker], [blackjack.id, blackjack], [rescue.id, rescue], [slots.id, slots]]);
 GAME_KINDS.set(ghostHunt.id, ghostHunt); // HALLOWEEN
 
+// A binding alone cannot cut a venue over to empty storage. The operator must
+// confirm its exact name after state transfer. A missing target stays offline,
+// including for account erasure, so two copies can never take writes on failover.
+export function gameNamespace(env, name) {
+  if (name.startsWith("keep:") && env.VALHODL_CUTOVER)
+    return env.VALHODL_CUTOVER === name ? env.VALHODL_GAMES : null;
+  if (name.startsWith("dsb-rescue:") && env.DSB_CUTOVER)
+    return env.DSB_CUTOVER === name ? env.DSB_GAMES : null;
+  return env.GAMES;
+}
+
 /** The object name for `kind` at `venue`, or "" when the Worker hosts no such game. */
 export const gameName = (kind, venue, env) => {
   const k = GAME_KINDS.get(kind);

@@ -74,9 +74,49 @@
       .then((response) => { if (response.status === 404 || response.status === 410) gone(); }, () => { /* No answer says nothing. */ })))
       .finally(() => { checking = false; });
   };
+  // One release per page visit. Fetch only on demand and keep the chosen pair together
+  // across partial downloads, even if the operator rolls the land back mid-load.
+  const native = new Map(), pins = new Map();
+  if (typeof document !== "undefined" && BL.deferredScripts) {
+    const enabled = document.documentElement?.dataset?.nativeLands?.split(",");
+    if (enabled?.includes("valhodl")) native.set("keep-scene", "valhodl");
+    if (enabled?.includes("dsb")) native.set("dsb", "dsb");
+  }
+  const selectRelease = async (group) => {
+    const land = native.get(group), base = "/api/native-lands/" + land + "/";
+    try {
+      const response = await fetch(base + "current.json", { credentials: "omit", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
+      if (response.status !== 200) throw Error(`The ${land} release is unavailable`);
+      const pin = await response.json(), integrity = /^sha256-[a-zA-Z0-9+/]{43}=$/;
+      if (pin?.api !== 1 || pin.land !== land || !/^[a-f0-9]{64}$/.test(pin.version) ||
+          !integrity.test(pin.script) || !integrity.test(pin.style)) throw Error(`Incompatible ${land} release`);
+      // An unchanged native client keeps the page's original cache keys,
+      // on-demand media and baked Keep. Only a new client needs the new pair.
+      const page = document.documentElement.dataset;
+      const client = land === "valhodl" ? page.nativeValhodl : page.nativeDsb;
+      if (client && client === pin.client && BL.deferredScripts[group] && BL.deferredStyles?.[group]) {
+        pins.set(group, null);
+      } else {
+        const root = base + pin.version + "/";
+        BL.deferredScripts[group] = root + "scene.js";
+        (BL.deferredStyles ||= {})[group] = root + "scene.css";
+        if (group === "keep-scene") BL.keepGeometry = null;
+        pins.set(group, pin);
+      }
+    } finally {
+      loading.delete(group);
+    }
+    return load(group);
+  };
   const load = (group) => {
     if (present(group)) return null;
     if (loading.has(group)) return loading.get(group);
+    if (native.has(group) && !pins.has(group)) {
+      const pending = selectRelease(group);
+      loading.set(group, pending);
+      return pending;
+    }
+    const pin = pins.get(group);
     const needScript = !PRESENT[group]();
     const cssFile = BL.deferredStyles && BL.deferredStyles[group];
     const needStyle = !!(cssFile && !loadedStyles.has(group));
@@ -116,6 +156,7 @@
     let preload = null;
     if (prerequisite && needScript) {
       preload = document.createElement("link");
+      if (pin) preload.integrity = pin.script;
       preload.rel = "preload"; preload.as = "script"; preload.href = src;
       document.head.appendChild(preload);
     }
@@ -138,6 +179,7 @@
       };
       const timer = setTimeout(() => finish(new Error(`The ${group} stylesheet took too long`), false), TIMEOUT_MS);
       link.rel = "stylesheet";
+      if (pin) link.integrity = pin.style;
       link.onload = () => finish(null);
       link.onerror = () => {
         clearTimeout(timer);
@@ -151,6 +193,7 @@
       if (!needScript) return loadStyle(cssFile, true);
       const scriptPromise = new Promise((resolve, reject) => {
         const script = document.createElement("script");
+        if (pin) script.integrity = pin.script;
         const finish = (error, fetched = true) => {
           if (error) error.timeout = !fetched;
           clearTimeout(timer);

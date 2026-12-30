@@ -30,16 +30,22 @@ function askLandVisit(BL,visit,open,cancel) {
     return {code,verifier};
   }
   const shared=el("land-shared");
+  el("land-links").hidden=!release.shell;
+  const linkTest=el("land-check-link");
+  linkTest.hidden=!release.shell || typeof demoVoiceLink!=="function";
+  if (!linkTest.hidden) demoVoiceLink(linkTest,signal);
   el("land-duel-notice").textContent=(release.roomURL ? " The independent server at "+new URL(release.roomURL).host+
     " receives your public Ooga, a land-specific ID and your connection address." : "")+
-    (release.duels ? " Duels at "+release.duels.name+" require both players to agree." : "");
+    (release.duels ? " Duels at "+release.duels.name+" require both players to agree." : "")+
+    (release.voice ? " Nearby voice is optional. If you turn your mic on, the "+
+      (release.roomURL ? "independent" : "OBL")+" room server receives your audio and relays it to nearby participants." : "");
   el("land-sharing").hidden=signIn || !release.rooms || !stillHere();
   shared.checked=false;
   el("land-title").textContent="Visit "+name+"?";
   el("land-operator").textContent="By "+repository.split("/")[0]+(accountOnly ? " · Hosted on " : " · Local preview on ")+new URL(release.origin).host;
   mine.textContent=signIn ? "Sign in with GitHub" : "Visit as my Ooga";
   note.textContent=signIn ? "Sign in to bring your Ooga, or play as a guest for free." :
-    stillHere() ? "Your Ooga · "+handle+" · No account or voice access" :
+    stillHere() ? "Your Ooga · "+handle+" · The game cannot access your account or mic" :
     "Your Ooga is unavailable. You can still play as a guest.";
   mine.disabled=!signIn && !stillHere();
   guest.disabled=false;

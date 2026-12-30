@@ -35,7 +35,7 @@ the trusted chamber opens the approved operator socket after consent. It sends t
 fresh challenge, audience, destination and current public body digest to the same-origin
 `/api/land-travel/room-identity` endpoint. The Worker checks the session, moderation,
 appearance and catalog. It signs a short-lived claim for this issuer, room URL, operator,
-land, installed file, frame origin, route and duel policy. The operator pins OBL's
+land, installed file, frame origin, route, voice and duel policies. The operator pins OBL's
 public key to verify the issuer. The operator consumes the challenge on that
 socket before verification and requires a new proof on reconnect. The SDK keeps the
 game frame out of the exchange. The OBL-hosted upgrade is disabled for this release.
@@ -59,6 +59,12 @@ The chamber and room accept [bounded interactions](../experiments/player-sdk/BUI
 from a joined seat. Pulses are delivered to current peers. The room merges switches
 into its roster snapshots and keeps their bits on the live socket attachments through hibernation.
 An empty room forgets the switches. Pulses and switches cannot authorize hits or affect OBL inventory.
+
+For [nearby voice](../experiments/player-sdk/BUILDERS.md#proximity-voice) the room grant
+and room key also pin operator approval. Only the chamber can request microphone
+access. Both seats must opt into voice and include one another on their peer lists.
+The reference room checks current positions and the listener's range on each packet.
+Waking a hibernating room requires fresh positions. Reconnecting requires fresh consent.
 
 For [optional duels](../experiments/player-sdk/BUILDERS.md#optional-duels) the operator
 pins the arena in the room grant and room key. Both players opt in through the chamber.

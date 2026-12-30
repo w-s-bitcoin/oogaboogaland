@@ -41,6 +41,7 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
     visit.dismiss?.();
     visit.frame?.remove();
     visit.releaseSound?.();
+    visit.shell?.dispose();
     if (visit.frame) dialog.close();
     visit.pilot.setActive(true);
     if (!adoptOogaView(visit.pilot,view)) adoptOogaView(visit.pilot,visit.view);
@@ -56,6 +57,8 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
     if (!active.ready || active.leaving) { close(); return; }
     // Never depend on cooperation from the game to release the visitor.
     active.leaving=true;
+    active.disconnectRoom?.();
+    active.disconnectRoom=null;
     active.timer=setTimeout(close,500);
     active.port.postMessage({op:"leave"});
   }
@@ -106,6 +109,11 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
       }
     } else entry.held=pilot.player.weapon.parked?.held;
     v.frame=frame;
+    // Ordinary visits disconnect. The hosted pilot keeps only OBL links in the
+    // parent. Its room voice always has a separate receive-only join.
+    const audio=BL.voice?.stats;
+    if (!release.shell && audio && (audio.enabled || audio.joining || audio.micWanted || audio.preflight || audio.preflightPending))
+      BL.voice.stop();
     v.releaseSound=BL.sound.holdOutput();
     v.timer=setTimeout(fail,30000);
     title.textContent=release.name;
@@ -114,7 +122,10 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
     status.hidden=false;
     try {
       dialog.append(frame);
-      dialog.showModal();
+      if (release.shell) {
+        v.shell=landShell(BL,v,leave);
+        dialog.show();
+      } else dialog.showModal();
     } catch { fail(); }
   }
   window.addEventListener("message",event=>{
@@ -122,6 +133,7 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
     if (!v?.frame || v.port || event.source!==v.frame.contentWindow || event.origin!=="null" ||
         event.data!=="ooga.land.1" || event.ports.length!==1) return;
     const port=v.port=event.ports[0];
+    v.shell?.mix();
     stage.textContent="Getting your Ooga ready…";
     v.entry.width=innerWidth;
     v.entry.height=innerHeight;
@@ -139,7 +151,7 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
       clearTimeout(v.timer);
       v.ready=true;
       status.hidden=true;
-      v.frame.focus();
+      if (!v.shell || v.shell.canFocus()) v.frame.focus();
       if (!v.leaving && v.connectRoom) v.disconnectRoom=v.connectRoom();
     };
     const arrival=v.entry.arrival;
@@ -176,6 +188,7 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
   window.addEventListener("pagehide",depart);
   BL.landHost=Object.freeze({
     accountOnly,
+    get shell() { return active?.shell; },
     get away() { return !!active; }, close:depart, playable:routes.playable,
     replaces:id=>replaced.has(id),
     entries:pilot=>installed.map(row=>({

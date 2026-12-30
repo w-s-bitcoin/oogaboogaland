@@ -20,7 +20,7 @@ const admissions = players.map(body => localAdmissions(releases, body));
 const rooms = new Map();
 for (const release of releases) {
   if (!release.rooms) continue;
-  rooms.set(release.id, { release, roster: createLandRoom({duelArena:release.duels}) });
+  rooms.set(release.id, { release, roster: createLandRoom({duelArena:release.duels,voice:release.voice}) });
   const path = "/x/"+(release.slug || release.id);
   console.log("Local player 1",origin+path,"\nLocal player 2",origin+"/second"+path);
 }
@@ -55,7 +55,7 @@ Deno.serve({hostname,port:Number(port)},async request=>{
   const url = new URL(request.url);
   if (request.headers.get("host")!==host || url.origin!==origin) return reply(403);
   if (request.method==="GET" && files.has(url.pathname)) return reply(200,files.get(url.pathname),
-    url.pathname.startsWith("/_travel/body/") ? "application/json" : "text/html");
+    url.pathname==="/land-voice.js" ? "text/javascript" : url.pathname.startsWith("/_travel/body/") ? "application/json" : "text/html");
   if (request.headers.get("origin")!==origin || url.search) return reply(403);
   const route = /^\/_travel\/(request|exchange|room-request|room\/([a-z0-9-]+))$/.exec(url.pathname);
   if (!route) return reply(404);

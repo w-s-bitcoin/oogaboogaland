@@ -8,6 +8,10 @@ function joinLandRoom(BL,visit,request) {
   let stopped=false, socket, timer, heartbeat, controller, attempts=0;
   const peers=new Map();
   let digest, joined=false, next=0, pulseNext=0, activated=0, seat=null;
+  const voice=visit.release.voice && landVoicePanel(BL,visit,peers,data=>{
+    if (!joined || socket.readyState!==WebSocket.OPEN || (typeof data!=="string" && socket.bufferedAmount>4096)) return;
+    socket.send(data);
+  });
   const duels=visit.release.duels && landDuelPanel(visit,peers,packet=>{
     if (joined && socket.readyState===WebSocket.OPEN && socket.bufferedAmount<8192)
       socket.send(JSON.stringify(packet));
@@ -53,6 +57,7 @@ function joinLandRoom(BL,visit,request) {
     const now=performance.now();
     if (now<next || !validLandPose(data)) return;
     next=now+48;
+    if (voice) voice.pose(data,now);
     socket.send(JSON.stringify(data));
   };
   visit.sendAction=(self,data)=>{
@@ -81,6 +86,7 @@ function joinLandRoom(BL,visit,request) {
     peers.delete(id);
   }
   function clear() {
+    if (voice) voice.reset();
     duels?.reset();
     joined=false;
     seat=null;
@@ -133,8 +139,13 @@ function joinLandRoom(BL,visit,request) {
           admitted=true;
         } catch { if (!signal.aborted) dropped(4004); }
       }
+      if (voice) socket.binaryType="arraybuffer";
       socket.onclose=e=>dropped(e.code);
       socket.onmessage=e=>{
+        if (joined && voice && e.data instanceof ArrayBuffer && e.data.byteLength===landVoiceBytes) {
+          voice.receive(e.data);
+          return;
+        }
         if (typeof e.data!=="string" || e.data.length>16384) { dropped(4004); return; }
         if (joined && e.data==="pong") { last=Date.now(); return; }
         let msg;
@@ -155,7 +166,10 @@ function joinLandRoom(BL,visit,request) {
           const peer=peers.get(msg.id);
           if (!peer) return;
           if (msg.type==="profile") profile(peer,msg);
-          else if (validLandPose(msg.data)) visit.port.postMessage({op:"pose",id:msg.id,data:msg.data});
+          else if (validLandPose(msg.data)) {
+            if (voice) { peer.feet=msg.data; peer.at=performance.now(); }
+            visit.port.postMessage({op:"pose",id:msg.id,data:msg.data});
+          }
           return;
         }
         if (msg?.type!=="roster" || !landByte(msg.flags,65535) || !landByte(msg.slot,7) ||
@@ -180,6 +194,7 @@ function joinLandRoom(BL,visit,request) {
         }
         joined=true;
         seat=msg.self;
+        if (voice) voice.roster(msg.players);
         activated|=msg.flags;
         next=0;
         send("joined",msg.self,msg.players.filter(p=>p.id===msg.self || peers.has(p.id)).map(({id,handle})=>({id,handle})),msg.slot,msg.flags);

@@ -18,6 +18,28 @@ To try [duels](../player-sdk/BUILDERS.md#optional-duels), review the open deck i
 
 The local preview doubles as a [self-hosted example](../player-sdk/BUILDERS.md#run-your-own-room-server). A builder can run the same game and rooms under their own identities.
 
+### Test nearby voice
+
+With a package that declares [proximity voice](../player-sdk/BUILDERS.md#proximity-voice), add `--voice=breakwater` to either room preview. For an automated check without microphone or speaker access, also add `--voice-test` to the local travel command. The fixture feeds a 500 Hz tone for player one and 750 Hz for Tidewalker through the normal capture stream. It measures the decoded mix before a silent output. Test mode is unavailable in account builds.
+
+Choose **Join voice** in each chamber. Both visitors start listening. Choose **Turn mic on** on each side and check for the other player's frequency. Move more than 12 metres apart, return to the pier, mute one visitor and leave voice. Check that each receiver falls silent at the appropriate step and a new visit starts with voice off. For a manual microphone check omit `--voice-test` and use headphones.
+
+### Keep the OBL menu and voice links
+
+The operator can opt an isolated, OBL-hosted release into the shared controls. Run the following after building Breakwater. Add `--voice-test` for two silent test sources on loopback.
+
+```sh
+node experiments/land-host/build.mjs --travel --rooms=breakwater --shell=breakwater --voice=breakwater --duels=breakwater --land=../breakwater-build/ooga/connected
+```
+
+1. Open the two local visitor links above. In test mode press **Start linked voice test** in each consent window. Join the shared room and visit as your Ooga. The corner indicator shows the other tab's frequency.
+2. Open **Menu** and choose **Contributing Oogas** or **Bananas and top donors**. The normal OBL panels remain in the parent page. Account-only panels still require sign-in. The back arrow returns to ₿IFRÖST.
+3. With a panel open, use the headphones button or **Menu → Nearby voice**. Join to listen. Enable each nearby test mic and check the received frequencies. Return one visitor to ₿IFRÖST. The open panel should remain in place. The nearby receiver should fall silent while the linked indicators continue. Tap a test indicator to disconnect it.
+
+The [shell](shell.js) leaves OBL's own voice connection running and changes the presence zone to `none` until return. That removes chamber proximity while the Room continues enforcing mutual links, mute and revocation. Nearby audio uses the separate land room, starts off and closes on departure. Turning on the OBL mic or entering Ooga Chat cancels nearby capture. Speaking nearby again requires a new click. The frame never gets either audio stream, microphone permission, link list or OBL credentials.
+
+In local test mode a [synthetic link](link-fixture.js) uses a same-origin browser channel to exercise audio continuity across navigation. The nearby test uses the actual local room relay. Verify signed-in linked speech and revocation on staging before rollout. Standard external visits and self-hosted room servers retain the modal visit and disconnect island voice. See [native lands](../native-lands/README.md) for the existing-URL version of this design.
+
 ## Verified self-hosted preview
 
 With a current connected package, Node 22 with built-in SQLite and Deno 2, run this from the SDK checkout.

@@ -9,6 +9,49 @@
 #land-back { position:absolute; z-index:2; top:max(22px,env(safe-area-inset-top)); right:max(24px,env(safe-area-inset-right));
   min-height:44px; padding:0 16px; border:1px solid var(--ui-face-edge); border-radius:var(--ui-r-pill); background:var(--ui-glass); font:650 14px var(--ui-font); color:var(--ui-text); cursor:pointer; }
 #land-back:is(:hover,:focus-visible) { border-color:var(--ui-gold); color:var(--ui-gold-bright); }
+/* The shared rail, panel windows and dialogs stay in their original document.
+   Only the land viewport covers the suspended scene and its equipment. */
+body[data-land-shell] #land-visit { z-index:10; }
+body[data-land-shell] #stage > .topbar { z-index:12; }
+body[data-land-shell] #rail { z-index:12; }
+body[data-land-shell] :is(.topbar > .presets,#destination-hud,#equipment-hud,#minimap,.joysticks,#mic-note) { display:none; }
+body[data-land-shell] #rail #land-back { position:relative; inset:auto; min-height:44px; padding:0; font:700 23px var(--ui-font); }
+body[data-land-shell] #rail #land-nearby[data-listening] { color:var(--ui-gold-bright); }
+body[data-land-shell] #rail #land-nearby[data-speaking] { color:#90ebad; border-color:currentColor; }
+body[data-land-shell] #land-voice:not([data-visible]) { display:none; }
+body[data-land-shell] #land-voice {
+  position:fixed; z-index:95;
+  top:calc(58px + var(--safe-top)); right:calc(var(--safe-right) + var(--ui-gap));
+  padding:var(--ui-gap); border-radius:var(--ui-r); max-width:min(340px,calc(100% - 18px));
+}
+#land-nearby-title:not([hidden]) { display:block; margin:6px 10px; }
+#land-linked-test {
+  position:fixed; bottom:calc(var(--safe-bottom) + 8px); left:calc(var(--safe-left) + 8px);
+  z-index:40; min-height:44px; padding:0 11px; border:1px solid var(--ui-edge); border-radius:var(--ui-r);
+  background:var(--ui-glass); color:var(--ui-gold-bright); font:600 12px var(--ui-font);
+}
+#land-consent #land-check-link:not([hidden]) { margin-top:10px; min-height:44px; }
+body[data-land-shell] #land-appearance { top:calc(116px + var(--safe-top)); right:50%; transform:translateX(50%); }
+body[data-land-shell] #land-duels { top:calc(64px + var(--safe-top)); }
+@media (max-width:965px) {
+  body[data-land-shell] #land-duels { top:calc(128px + var(--safe-top)); }
+  body[data-land-shell] #land-appearance { top:calc(190px + var(--safe-top)); }
+}
+#land-voice {
+  position:absolute; z-index:3; top:calc(max(22px,env(safe-area-inset-top)) + 52px);
+  right:max(24px,env(safe-area-inset-right)); text-align:center; max-width:calc(100% - 28px);
+  background:var(--ui-glass); border:1px solid var(--ui-face-edge); border-radius:18px;
+  font:600 14px/1.4 var(--ui-font); color:var(--ui-text);
+}
+#land-voice button { min-height:44px; padding:0 13px; font:inherit; border-radius:16px; }
+#land-voice button[hidden] { display:none; }
+#land-voice-state, #land-voice-test { padding:6px 12px 3px; font-size:13px; }
+#land-voice-test, #land-mic[aria-pressed="true"] { color:var(--ui-gold-bright); }
+@media (max-width:800px) {
+  #land-voice { top:calc(max(14px,env(safe-area-inset-top)) + 50px); right:max(14px,env(safe-area-inset-right)); }
+  #land-voice button { font-size:13px; padding:0 10px; }
+  #land-voice[data-open]:not([hidden]) ~ #land-duels { top:calc(max(14px,env(safe-area-inset-top)) + 168px); }
+}
 #land-duels {
   position:absolute; z-index:3; top:max(22px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%);
   max-width:min(340px,calc(100% - 32px)); max-height:60vh; overflow:auto;

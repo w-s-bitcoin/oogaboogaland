@@ -38,7 +38,7 @@ import { handleWorld, handleWorldLive } from "./world.js";
 import { routeUpgrade, accountRoom, splitIsland, openVenues, voiceVenue } from "./socket-home.js";
 import { handleTotems } from "./totems.js";
 import { handleRepoTotems } from "./repo-totems.js";
-import { GAME_KINDS, gameName } from "./games.js";
+import { GAME_KINDS, gameName, gameNamespace } from "./games.js";
 import { closedGame } from "./closed-game.js";
 import { handleGameSummaries } from "./game-summaries.js";
 import { handleProfiles } from "./profiles.js";
@@ -100,7 +100,9 @@ const handleGame = async (request, env, url, ctx) => {
   if (!name || !env.GAMES) return text("No such game", 404);
   const found = await serviceSession(request, env);
   if (found instanceof Response) return found;
-  const hint = env.GAME_LOCATION_HINT, object = () => env.GAMES.get(env.GAMES.idFromName(name), hint ? { locationHint: hint } : undefined);
+  const games = gameNamespace(env, name);
+  if (!games) return text("Game unavailable", 503);
+  const hint = env.GAME_LOCATION_HINT, object = () => games.get(games.idFromName(name), hint ? { locationHint: hint } : undefined);
   if (!found || kind === "blackjack" && url.search === "?rail=1") {
     if (!GAME_KINDS.get(kind).watchers) return text("Sign in first", 401);
     if (!(await allowed(env.GAME_WATCH_LIMITER, `ip:${clientIp(request)}`))) return text("Too many reconnects", 429);
@@ -119,6 +121,12 @@ const handleGame = async (request, env, url, ctx) => {
     return match.fetch(asPlayer(request, found, extra));
   }
   if (GAME_KINDS.get(kind).admit) extra["x-game-session"] = found.session.token_hash;
+  if (games !== env.GAMES) {
+    // The native service receives Core's authenticated player, never the browser's cookie or other headers.
+    const upgrade = new Request("https://native.internal/game", { headers: { upgrade: "websocket" } });
+    try { return await object().fetch(asPlayer(upgrade, found, extra)); }
+    catch { return text("Game unavailable", 503); }
+  }
   return object().fetch(asPlayer(request, found, extra));
 };
 

@@ -20,14 +20,15 @@ const text=(s,max)=>typeof s==="string" && s && s===s.trim() && s.length<=max &&
 export function validateLand(row) {
   const versioned=row && Object.hasOwn(row,"three"), named=row && Object.hasOwn(row,"slug");
   const bodies=row && Object.hasOwn(row,"bodies"), multiplayer=row && Object.hasOwn(row,"multiplayer");
-  const arena=row && Object.hasOwn(row,"duelArena");
-  if (!row || Object.keys(row).length!==5+Number(versioned)+Number(named)+Number(bodies)+Number(multiplayer)+Number(arena) ||
+  const arena=row && Object.hasOwn(row,"duelArena"), voice=row && Object.hasOwn(row,"proximityVoice");
+  if (!row || Object.keys(row).length!==5+Number(versioned)+Number(named)+Number(bodies)+Number(multiplayer)+Number(arena)+Number(voice) ||
+      (voice && (row.multiplayer!==true || row.proximityVoice!==true)) ||
       (arena && (row.multiplayer!==true || !validLandArena(row.duelArena))) ||
       (multiplayer && typeof row.multiplayer!=="boolean") || row.protocol!==1 ||
       !slug(row.id) || row.id.startsWith("world-") || (named && !slug(row.slug)) ||
       !text(row.name,64) || !text(row.description,240) ||
       !text(row.repository,140) || !/^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9._-]*$/i.test(row.repository))
-    throw new Error("Invalid land.json. Expected protocol 1, id, name, description and repository, with optional slug, three, bodies, multiplayer and duelArena.");
+    throw new Error("Invalid land.json. Expected protocol 1, id, name, description and repository, with optional slug, three, bodies, multiplayer, proximityVoice and duelArena.");
   if (versioned) checkVersion(row.three);
   if (bodies) characterVersions.declare(row.bodies);
   return row;

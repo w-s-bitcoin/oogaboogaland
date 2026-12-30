@@ -5,8 +5,8 @@ import {randomToken} from "../../worker/src/crypto.js";
 import {landVerifier} from "../../worker/src/land-identity.js";
 export {PROTOCOL};
 
-export function createLandRoom({duelArena=null}={}) {
-  const roster=new LandRoster(duelArena);
+export function createLandRoom({duelArena=null,voice=false}={}) {
+  const roster=new LandRoster(duelArena,voice);
   return {
     // Only pass the result of the operator's own authentication. Project
     // public fields explicitly so internal flags and session data stay out.
@@ -17,6 +17,7 @@ export function createLandRoom({duelArena=null}={}) {
         socket.close(4004,"Invalid visitor");
         return;
       }
+      if (roster.voice) socket.binaryType="arraybuffer";
       if (!roster.join(socket,{owner:subject,handle,digest:revision})) return;
       const message=event=>roster.message(socket,event.data);
       function leave() {
@@ -37,7 +38,7 @@ export function createLandRoom({duelArena=null}={}) {
 // proof for this socket can fill the seat. Sweep once a second, even at idle.
 export async function createVerifiedLandRoom({issuer,release,publicKey}) {
   const verify=await landVerifier(publicKey,issuer,release);
-  const roster=new LandRoster(release.duels), sockets=new Map();
+  const roster=new LandRoster(release.duels,release.voice), sockets=new Map();
   function forget(socket) {
     const connection=sockets.get(socket);
     if (!connection) return;
@@ -54,8 +55,9 @@ export async function createVerifiedLandRoom({issuer,release,publicKey}) {
     socket.send(JSON.stringify({type:"identify",challenge:state.nonce}));
   }
   async function receive(socket,state,data) {
-    if (typeof data!=="string" || data.length>8192 || Date.now()>=state.until) return drop(socket);
-    if (state.nonce && data.startsWith("{")) {
+    if (Date.now()>=state.until || (typeof data==="string" ? data.length>8192 :
+        !state.joined || !roster.voice || !(data instanceof ArrayBuffer))) return drop(socket);
+    if (state.nonce && typeof data==="string" && data.startsWith("{")) {
       const packet=JSON.parse(data);
       if (packet?.type==="identity") {
         // Consume before waiting for Web Crypto. No shared replay cache or
@@ -87,6 +89,7 @@ export async function createVerifiedLandRoom({issuer,release,publicKey}) {
   return {
     accept(socket) {
       if (sockets.size>=16) { socket.close(4002,"Room full"); return; }
+      if (roster.voice) socket.binaryType="arraybuffer";
       const state={abort:new AbortController(),until:Date.now()+12000,joined:false,verifying:false};
       const options={signal:state.abort.signal};
       sockets.set(socket,state);

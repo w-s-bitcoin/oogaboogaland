@@ -1264,17 +1264,24 @@ console.log("Game loop, guided walk, dialogue, mobile sizing, live look and retu
 // Regression: stopping the director did not silence the chamber's looping Web Audio.
 // Exercise the real host and mixer, recording gain targets without a speaker or browser.
 {
-  const page=host(), dialog={append:noop,showModal:noop,close:noop}, back={}, child={};
+  const page=host(), dialog={append:noop,showModal:noop,show:noop,close:noop}, back=element(), child={};
   const BL=page.BL={caveDirectory:{registry:{entries:[]}},characters:{get:()=>({baked:{}})},hud:{toast:noop}};
   const pilot={player:{traits:{name:"Visitor"},weapon:{}},viewState:()=>null,setActive:noop};
   const localStorage=new Map();
   let writes=0, timeout;
   localStorage.getItem=key=>localStorage.get(key);
   localStorage.setItem=(key,value)=>{ writes++; localStorage.set(key,value); };
-  const document={
-    getElementById:id=>id==="land-visit" ? dialog : id==="land-back" ? back : element(),
+  const rail=Object.assign(element(),{prepend:noop,getBoundingClientRect:()=>({left:574})});
+  const controls={"land-visit":dialog,"land-back":back,rail,"game-menu":{hidden:true},
+    "land-mic":{getAttribute:()=>"false"},
+    "land-voice":Object.assign(element(),{hidden:true,hasAttribute:()=>false})};
+  page.document.body.append=noop;
+  const document=Object.assign(page.document,{
+    getElementById:id=>controls[id] ||= element(),
     createElement:()=>({contentWindow:child,remove:noop})
-  };
+  });
+  const release={id:"coast",slug:"the-coast",name:"Coast",file:"coast.html"};
+  class Observer { observe() {} disconnect() {} }
   const read=path=>readFileSync(new URL(path,import.meta.url),"utf8");
   const location={pathname:"/bifrost.html"};
   const history={
@@ -1283,7 +1290,8 @@ console.log("Game loop, guided walk, dialogue, mobile sizing, live look and retu
     back(){ this.replaceState({scene:"bifrost",place:null},"",this.previous); page.dispatchEvent(new Event("popstate")); }
   };
   runInNewContext([read("../../src/js/sound.js"),read("../player-sdk/land-routes.js"),read("../player-sdk/land-host.js"),
-    "installOogaLands(window.BL,[{id:'coast',slug:'the-coast',name:'Coast',file:'coast.html'}]);"].join("\n"),{
+    read("shell.js"),"installOogaLands(window.BL,[release]);"].join("\n"),{
+    release,AbortController,MutationObserver:Observer,ResizeObserver:Observer,
     window:page,document,location,history,localStorage,innerWidth:800,innerHeight:600,
     setTimeout:fn=>{ timeout=fn; return 1; },clearTimeout:noop,
     oogaView,adoptOogaView,watchOoga:()=>noop
@@ -1322,6 +1330,29 @@ console.log("Game loop, guided walk, dialogue, mobile sizing, live look and retu
   assert.deepEqual([hum.value,BL.sound.muted,writes],[0,true,2]);
   BL.sound.setMuted(false);
   assert.equal(hum.value,.4);
+  // An ordinary visit stops voice. Only an approved shell may keep the
+  // linked conversation, and every exit restores the chamber's audience.
+  let stops=0;
+  BL.voice={stats:{enabled:true},stop(){stops++;}};
+  BL.net={state:{zone:"bifrost"},setZone(zone){this.state.zone=zone;}};
+  enter(); back.onclick();
+  assert.equal(stops,1);
+  release.shell=true;
+  const mixes=[];
+  port.postMessage=data=>mixes.push(structuredClone(data));
+  enter();
+  page.dispatchEvent(Object.assign(new Event("message"),{
+    source:child,origin:"null",data:"ooga.land.1",ports:[port]
+  }));
+  assert.deepEqual([stops,BL.net.state.zone,controls.scene.inert],[1,"none",true]);
+  assert.deepEqual(mixes,[{op:"shell",volume:.4,width:574}]);
+  BL.sound.setMuted(true);
+  assert.equal(mixes.at(-1).volume,0);
+  history.back();
+  BL.sound.setMuted(false);
+  assert.deepEqual([BL.net.state.zone,!!controls.scene.inert,mixes.length],["bifrost",false,2]);
+  enter(); timeout();
+  assert.deepEqual([stops,BL.net.state.zone,BL.landHost.away],[1,"bifrost",false]);
 }
 console.log("Land routes, chamber audio handoff, late sounds, timeout and saved mute passed");
 
@@ -1395,6 +1426,85 @@ console.log("Land routes, chamber audio handoff, late sounds, timeout and saved 
 }
 console.log("Consent cancellation, guest privacy and revision change before transfer passed");
 
+// Rule: joining is listen-only. A browser permission result may arrive
+// after cancel or departure and must never reopen capture.
+{
+  const noop=()=>{}, events=[], elements=new Map(), window=new EventTarget();
+  const getElementById=id=>{
+    if (!elements.has(id)) elements.set(id,{setAttribute:noop,toggleAttribute:noop});
+    return elements.get(id);
+  };
+  let request, closed=0, stopped=0, captures=0;
+  class AudioContext {
+    audioWorklet={addModule:noop};
+    resume() {}
+    createGain() { return {gain:{},connect:noop}; }
+    createMediaStreamSource() { captures++; return {connect:noop,disconnect:noop}; }
+    close() { closed++; return Promise.resolve(); }
+  }
+  class AudioWorkletNode {
+    port={close:noop,postMessage:noop};
+    connect() {}
+    disconnect() {}
+  }
+  const wire=readFileSync(new URL("../../worker/src/land-wire.js",import.meta.url),"utf8").replaceAll("export ","");
+  let changed, chatChanged;
+  const chatCall={room:null,subscribe(fn){chatChanged=fn;return ()=>{chatChanged=null;};}};
+  const voice={stats:{micWanted:true,muted:false,receiveLevel:1,playersLevel:1},
+    subscribe(fn){changed=fn;return ()=>{changed=null;};}};
+  const panel=runInNewContext(wire+"\n"+readFileSync(new URL("./voice-panel.js",import.meta.url),"utf8")+"\nlandVoicePanel",{
+    document:{getElementById},window,performance,landTestTone:0,
+    AudioContext,AudioWorkletNode,setInterval:noop,clearInterval:noop,
+    navigator:{mediaDevices:{getUserMedia(){request=Promise.withResolvers();return request.promise;}}}
+  })({characters:{},voice,chatCall},{shell:{},frame:{focus:noop}},new Map(),data=>events.push(JSON.parse(data).voice));
+  const mic=getElementById("land-mic");
+  panel.roster([{slot:0,listening:false}]);
+  await getElementById("land-listen").onclick();
+  assert.equal(request,undefined);
+  assert.deepEqual(events,["listen"]);
+  await mic.onclick();
+  assert.equal(request,undefined,"a live OBL mic blocks nearby capture");
+  voice.stats.muted=true;
+  changed();
+  const denied=mic.onclick();
+  request.reject(new Error("Denied"));
+  await denied;
+  assert.equal(mic.textContent,"Turn mic on");
+  const track={stop(){stopped++;}};
+  const stream={getTracks:()=>[track],getAudioTracks:()=>[track]};
+  const cancelled=mic.onclick();
+  await mic.onclick();
+  request.resolve(stream);
+  await cancelled;
+  assert.equal(stopped,1);
+  const pending=mic.onclick();
+  voice.stats.muted=false;
+  changed();
+  request.resolve(stream);
+  await pending;
+  assert.deepEqual([stopped,captures],[2,0]);
+  voice.stats.muted=true;
+  changed();
+  const talking=mic.onclick();
+  request.resolve(stream);
+  await talking;
+  assert.equal(mic.textContent,"Mute mic");
+  chatCall.room={};
+  chatChanged();
+  assert.equal(stopped,3);
+  chatCall.room=null;
+  chatChanged();
+  assert.equal(mic.textContent,"Turn mic on");
+  const late=mic.onclick();
+  panel.reset();
+  request.resolve(stream);
+  await late;
+  assert.deepEqual([stopped,closed,captures,mic.onclick,changed,chatChanged],[4,1,1,null,null,null]);
+  assert.deepEqual(events,["listen","talk","listen","leave"]);
+  assert.equal(getEventListeners(window,"pagehide").length,0);
+}
+console.log("Listen-only voice, mic denial, cancellation and late permission cleanup passed");
+
 // Contract: only one versioned local entry per ID can be installed, and a
 // listing cannot supply a path, URL or additional capability to the host.
 {
@@ -1408,6 +1518,10 @@ console.log("Consent cancellation, guest privacy and revision change before tran
     assert.throws(()=>validateLand({...manifest,bodies:invalid}),/body range/);
   assert.equal(validateLand({...manifest,three:version}).three,version);
   assert.equal(validateLand({...manifest,multiplayer:true}).multiplayer,true);
+  assert.equal(validateLand({...manifest,multiplayer:true,proximityVoice:true}).proximityVoice,true);
+  assert.throws(()=>validateLand({...manifest,proximityVoice:true}),/Invalid land.json/);
+  assert.throws(()=>validateLand({...manifest,multiplayer:true,proximityVoice:12}),/Invalid land.json/);
+  assert.throws(()=>validateLand({...manifest,multiplayer:true,voice:true}),/Invalid land.json/);
   const duelArena={name:"Pier",x:[-2,2],z:[1,8],floor:0};
   assert.equal(validateLand({...manifest,multiplayer:true,duelArena}).duelArena,duelArena);
   assert.throws(()=>validateLand({...manifest,duelArena}),/Invalid land.json/);
@@ -1415,6 +1529,7 @@ console.log("Consent cancellation, guest privacy and revision change before tran
     assert.throws(()=>validateLand({...manifest,multiplayer:true,duelArena:{...duelArena,...change}}),/Invalid land.json/);
   assert.throws(()=>validateLand({...manifest,multiplayer:"yes"}),/Invalid land.json/);
   assert.throws(()=>validateLand({...manifest,rooms:true}),/Invalid land.json/);
+  assert.throws(()=>validateLand({...manifest,shell:true}),/Invalid land.json/);
   assert.equal(validateLand({...manifest,three:version,slug:"the-coast"}).slug,"the-coast");
   for (const slug of ["../","a/b","a--b","","A","x".repeat(49),null,["a"]])
     assert.throws(()=>validateLand({...manifest,slug}),/Invalid land.json/);

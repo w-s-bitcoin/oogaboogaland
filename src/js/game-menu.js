@@ -108,6 +108,7 @@
     // `{ label, take }` or null: ₿IFRÖST, DSB Land, the Ember Den and Ooga Arcade, left only on foot).
     let way = null;
     const wayOut = (scene) => {
+      if (BL.landHost?.shell) return BL.landHost.shell.wayOut;
       const leave = scene && document.querySelector(`.topbar [data-scene="${scene}"] [data-action="leave"], .topbar [data-scene="${scene}"][data-action="leave"]`);
       const words = leave ? leave.textContent.trim() : "";
       const banner = leave ? { label: /^(leave|back|exit)\b/i.test(words) ? words : `Back to the ${words}`, take: () => leave.click() } : null;
@@ -120,7 +121,7 @@
     // `pair` stand side by side in one row, as a switch between them (the 3D and 2D views).
     let here = [];
     const listHere = (scene, name) => {
-      const own = BL.scenes[scene];
+      const own = BL.landHost?.shell || BL.scenes[scene];
       here = (own && own.menuItems && own.menuItems()) || [];
       hereList.hidden = !here.length;
       hereList.setAttribute("aria-label", name);
@@ -144,7 +145,7 @@
       const scene = document.body.dataset.activeScene || "", studio = scene === "studio";
       // A game without a scene label (Ooga Drop, Orbit, Mine, Block Frenzy) goes by its title card's name.
       const card = scene ? document.querySelector(`[data-intro="${scene}"][aria-label], #${CSS.escape(scene)}-intro[aria-label]`) : null;
-      const name = visibleText(`.scene-names > p[data-scene="${scene}"]`) || card?.getAttribute("aria-label") || "Ooga Booga Land";
+      const name = BL.landHost?.shell?.name || visibleText(`.scene-names > p[data-scene="${scene}"]`) || card?.getAttribute("aria-label") || "Ooga Booga Land";
       carve(place, name);
       listHere(scene, name);
       time.hidden = studio;

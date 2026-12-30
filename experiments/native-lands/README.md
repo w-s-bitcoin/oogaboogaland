@@ -1,0 +1,51 @@
+# OBL-hosted native lands
+
+This local pilot separates the source and release of two lands. OBL keeps the page, authentication, menus, panels, voice links, movement, saves and release permissions. There is no redirect through `/x/` on these routes.
+
+| Land | Source owner | Entry points | Independently built service |
+| --- | --- | --- | --- |
+| Valhodl | [Rules Without Rulers](https://github.com/rules-without-rulers) | `/valhodl`, `/valhodl-keep` | Keep scenes and simulation |
+| DSB Land | [Yellow](https://github.com/YellowBrokeIt) | `/dsb`, `/dsb-studio` and existing interiors | DSB scenes and the optional rescue game |
+
+The source [allowlist](source.mjs) comes from the native scene groups in OBL's script order and explicit game modules. Shared media, Studio authorization, radio timing and deployment configuration stay in OBL. The current site and Worker use the original paths unless the operator opts in. Ember Den remains separate work.
+
+## Preserve the current player experience
+
+Move ownership and hosting without redesigning either land. Start from the current OBL release. The first import rejects changes to native client files. Keep the routes, portals, return paths, loading screens, camera, controls, HUD, maps, menu actions, panels and voice behavior of each destination. Valhodl retains its quests, level and music controls. DSB keeps its venue actions, Studio permissions and playback. Leave Breakwater's visitor prompt, branding, headphones and back button out of both native lands.
+
+The site and land service each identify the same ordered client sources independently of server code. When they match, the browser keeps the site's existing script, stylesheet, lazy media and prebuilt Valhodl terrain. A later reviewed client revision can load its own integrity-checked pair. Test visual or interaction changes separately from the migration.
+
+Compare the same OBL checkout with and without `--native-lands=valhodl,dsb` on desktop and phone. Use the same player and settings. Check entry, the HUD, the open menu and the map in each exterior and interior. Check focused panels, return travel, linked voice and Studio roles with signed-in players on staging before cutover.
+
+## Try it locally
+
+Use Node 22 and the repository's existing Worker tooling. From the OBL checkout, choose a fresh preview directory. The generated configuration uses private services, local data and empty game storage. It needs no GitHub App, account or cloud credentials.
+
+```sh
+preview=untracked/native-lands/preview
+node experiments/native-lands/local.mjs "$preview"
+node scripts/site.mjs "$preview/site" --audio-assets --image-assets --worker-page --page-assets --headers worker/_headers --native-lands=valhodl,dsb
+worker/node_modules/.bin/wrangler dev --local --config "$preview/wrangler.json" --config "$preview"/local/valhodl/*/wrangler.json --config "$preview"/local/dsb/*/wrangler.json
+```
+
+For offline contracts use `node --test experiments/native-lands/release.test.mjs`. The fixtures cover candidate verification, retention and rollback, a failed service, the native loader, room routing, deletion and simulated storage restarts. For the two-player UI and audio example see [Breakwater](../land-host/README.md#keep-the-obl-menu-and-voice-links).
+
+## Onboard a source owner
+
+1. Run `node experiments/native-lands/source.mjs export valhodl` or substitute `dsb`. The new tree under `untracked/native-lands/builders/` is a source snapshot with credits, license, file list and packager. Preserve history and agree on any additional files and tests when creating the owner's repository. The export does not create or transfer a repository.
+2. The owner enables the read-only OBL Lands App for their public source repository. Confirm the owner and numeric IDs with the [onboarding command](../land-host/README.md#onboard-a-builder-with-obl-lands). Record the exact `login/repository`, numeric `ownerId` and `repositoryId` in [owners.json](owners.json) through OBL review. Missing values disable release intake and nonlocal builds.
+3. From a clean tagged checkout the owner runs `node package.mjs <full-commit-sha>` and attaches `obl-native.json.gz` to the published release. Only the declared regular source files belong in it. Coordinate new files and protocol changes with OBL first.
+
+## Review and release one land
+
+1. In a trusted OBL checkout with `OBL_LANDS_APP_ID` and `OBL_LANDS_KEY_FILE` configured, run `node experiments/native-lands/source.mjs prepare valhodl <tag>`. The importer checks the installation, owner, repository, asset digest, commit and individual tagged files. It writes a local review directory under `untracked/native-lands/review/` with the changed files and pin in `tree/`, a review summary and draft PR text. It never runs owner automation or posts a PR.
+2. Check that the base source hash still matches. Review the complete diff, pin, client and server behavior and compatibility with older clients. Bring the approved tree into a clean OBL branch through the normal review process. Changes to the shared catalogue, stage, progression or protocol require a coordinated Core release. The files execute as trusted OBL code. A separate Worker cannot sandbox JavaScript running on the OBL page.
+3. From the frozen approved OBL checkout run `node experiments/native-lands/build.mjs valhodl staging <approved-source-hash> [previous-build-directory]`. Use the approved ordered source hash from the pin. The build writes a private Worker configuration and `receipt.json`. Keep the checkout fixed until packaging finishes because the generated Worker imports shared modules from it. Retain the previous build to serve its verified CSS and JS to tabs mid-load.
+4. For initial installation, expose the scoped RPC entry points through [Core](core.js), then provision the private land Worker and add the receipt's asset and game bindings to Core. The site build selects the land with `--native-lands=valhodl` or `--native-lands=dsb`. Core serves only the manifest and immutable scene pairs through [the gateway](gateway.js). The browser checks integrity and keeps a single revision per visit. Verify direct links, return, link revocation, proximity, saves, a land outage and rollback on staging.
+5. Routine compatible releases can replace only the affected land Worker after approval. Build separately with `production` for the production bindings. Save the approved OBL commit, source pin, receipt and deployed Worker version. Roll back a compatible code change by restoring that service's previous approved build. There is no automatic deployment from GitHub.
+
+## Game state is a separate cutover
+
+Adding bindings leaves existing game routing in place. A new Durable Object namespace starts empty even with the same game name. Before switching, stop new admissions, drain active play, back up the old state, transfer it with a reviewed migration and verify the restored ships, rescue ownership, progress and deletion behavior. That live migration is still pending. The local fixtures exercise fresh stores and restarts only.
+
+Only after that rehearsal should an operator set the matching receipt value for `VALHODL_CUTOVER` or `DSB_CUTOVER`. Routing then fails closed on a missing target. Never switch back to a stale store after new writes. Reconcile state before reversing a cutover. Database access stays in OBL through the narrow records and admission methods in [bindings.js](bindings.js).

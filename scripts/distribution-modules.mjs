@@ -15,6 +15,24 @@ import "../src/js/character-baked.js";
 import { stageHuntTrack } from "./distribution-audio.mjs";
 
 const hash = (text, encoding) => createHash("sha256").update(text, "utf8").digest(encoding);
+
+// Compare the ordered scene inputs before the hosted page moves artwork and
+// audio to separate files. A server-only release leaves the client unchanged.
+export function sceneClientId(paths, read) {
+  return hash(JSON.stringify(paths.map(path => [path, hash(read(path), "hex")])), "hex");
+}
+
+// Both the site and independently released native scenes must own their eager builders
+// and ignore a late second copy of a group that finished loading after a timeout.
+export function sceneBundle(group, parts, pack) {
+  const scope = group.endsWith("-scene") ? group.slice(0, -6) : group;
+  parts.unshift(`(window.BL.models?.withScope || ((_scope, build) => build()))(${JSON.stringify(scope)}, (() => {`,
+    `if (window.BL.deferred && window.BL.deferred.present(${JSON.stringify(group)})) return;`);
+  // The parentheses mark the arrow as run at once, so V8 compiles it eagerly.
+  parts.push("}));");
+  return pack(`${parts.join("\n\n")}\n`, "js");
+}
+
 export function externalizeModules(html, out, deferred, block, terrainWorker = null, transform = (src, text) => text, inline = [], micFilter = null, keepGeometry = null, hiddenClock = null, pack = (text) => text, deferredStyles = null) {
   const script = html.match(/<script>([\s\S]*?)<\/script>/);
   if (!script) throw new Error("distribution: no inline script");
@@ -45,17 +63,7 @@ export function externalizeModules(html, out, deferred, block, terrainWorker = n
       named[group] = stageHuntTrack(group, parts, out);
       continue;
     }
-    // Script evaluation can finish while another scene is active. Eager builders belong to the requested group;
-    // later asynchronous build batches scope themselves explicitly. Standalone data-bundle tools have no models.
-    // A scene implementation is a separate fetch group, but its eager builders still belong to the scene's owner.
-    const scope = group.endsWith("-scene") ? group.slice(0, -6) : group;
-    // A copy that runs after its group is present (a late arrival after a timed-out load) returns before redefining
-    // anything: the live modules keep their state.
-    parts.unshift(`(window.BL.models?.withScope || ((_scope, build) => build()))(${JSON.stringify(scope)}, (() => {`,
-      `if (window.BL.deferred && window.BL.deferred.present(${JSON.stringify(group)})) return;`);
-    // the parentheses mark the arrow as run at once, so V8 compiles it eagerly instead of parsing it twice
-    parts.push("}));");
-    const bundle = pack(`${parts.join("\n\n")}\n`, "js"), name = `${group}-${hash(bundle, "hex").slice(0, 16)}.js`;
+    const bundle = sceneBundle(group, parts, pack), name = `${group}-${hash(bundle, "hex").slice(0, 16)}.js`;
     writeFileSync(join(out, "js", name), bundle);
     named[group] = `/js/${name}`;
   }

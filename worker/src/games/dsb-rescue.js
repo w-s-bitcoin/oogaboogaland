@@ -121,7 +121,7 @@ function create(start, env, world) {
 export const rescue = {
   id:"dsb-rescue", venues:["dsb"], version:1, accounts:true, durable:true,
   // The edge authenticated this hash. Check it against the primary again when the socket actually arrives.
-  admit: async (env, id, hash) => !!(hash && await env.DB.prepare(
+  admit: async (env, id, hash) => env.DSB_ADMISSION ? env.DSB_ADMISSION.admit(id, hash) : !!(hash && await env.DB.prepare(
     "SELECT 1 FROM sessions s JOIN players p ON p.id = s.player_id WHERE s.token_hash = ?1 AND p.id = ?2 AND p.rescue_deleting = 0 AND s.expires_at > ?3"
   ).bind(hash,id,Math.floor(Date.now()/1000)).first()),
   enabled: env => env.DSB_RESCUE === "1", keepMs:Infinity, accountKeepMs:Infinity, saveMs:60000,

@@ -1,0 +1,17 @@
+{
+  "channel": "breakwater-heavy",
+  "mode": "preview",
+  "port": 8206,
+  "lands": [
+    {
+      "id": "breakwater",
+      "repository": "w-s-bitcoin/breakwater",
+      "local": "../../untracked/breakwater/shell-build/ooga/connected",
+      "rooms": true,
+      "duels": true,
+      "voice": true,
+      "shell": true,
+      "primaryCombat": 2
+    }
+  ]
+}

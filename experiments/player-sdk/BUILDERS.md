@@ -302,7 +302,16 @@ Protocol 1 packages without an SDK range accept stable 1.x releases. To specify 
 }
 ```
 
-Use `primaryCombat` if the feel of a shared attack matters to the game. A custom sword in the local primary slot can still use shared swing timing. With the pin above, a camera fix using combat revision 1 can ship automatically. A release requiring revision 2 holds the existing build until the builder accepts the change or a compatible release is available. Omit the pin to follow the shared combat revision. A game controlling every part of an attack can disable visitor weapons and implement its own animation, timing and adjudication. The standard hosted duel arena requires visitor weapons.
+Set `primaryCombat` to keep a shared swing while updating other parts of the SDK. A custom sword using the primary slot still follows shared timing. The host can also pin a revision. If the two pins disagree or a revision is unavailable, the installer declines the upgrade. Omit both pins for the default revision 1.
+
+| Revision | Wind-up / strike / recovery | Duel cooldown | Normal / charged damage |
+| --- | --- | --- | --- |
+| 1 · classic | 80 / 30 / 112 ms | 220 ms | 10 / 20 |
+| 2 · heavy | 100 / 60 / 160 ms | 320 ms | 14 / 28 |
+
+The release selects the adapter for both visitors. For standalone builds use `ooga-three-1.mjs` for classic or `ooga-three-1-combat-2.mjs` for heavy. When managing your own sign-in, pass the matching `primaryCombat` to `createLandRoom`. Verified rooms use the reviewed release automatically. Deploy the matching room service first. The server measures charge and awards hits. Rifle shots and bashes are unchanged.
+
+A game that owns the entire attack can disable visitor weapons and implement its own animation, timing and adjudication. The standard hosted duel arena requires visitor weapons.
 
 For example, the [SDK assembly](assemble.mjs) includes OBL's pilot and crew. A compatible primary swing animation change reaches every land using that shared motion when its operator rebuilds and deploys the installed file. OBL can reuse the owner's reviewed source package for hosted games. A builder serving their own files chooses when to rebuild. A running tab keeps its existing code. Publishing a change to OBL alone leaves earlier installations untouched.
 

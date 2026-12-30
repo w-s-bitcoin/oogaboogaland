@@ -7,7 +7,7 @@ import { Script } from "node:vm";
 import { controls } from "./build.mjs";
 import { validLandArena } from "../../worker/src/land-wire.js";
 import { characterVersions } from "./character-versions.mjs";
-import { checkVersion, defaultThree, sdkRange, requireSDK, requireCombat } from "./versions.mjs";
+import { checkVersion, defaultThree, sdkRange, requireSDK, selectCombat } from "./versions.mjs";
 import { aimMarkup, aimStyles, equipmentMarkup } from "./assemble.mjs";
 import { landOrigin } from "./land-server.mjs";
 
@@ -88,13 +88,13 @@ const launch=`(() => {
   document.body.append(script);
 })();`;
 
-export function installLands(out,lands,runtime,sites=null) {
+export function installLands(out,lands,runtime,sites=null,operatorCombat) {
   if (!lands.length || lands.length>64) throw new Error("Install between 1 and 64 lands");
   const ids=new Set(), slugs=new Set();
   for (const {manifest} of lands) {
     const {id,slug=id}=validateLand(manifest);
     requireSDK(manifest.sdk);
-    requireCombat(manifest.primaryCombat);
+    selectCombat(manifest.primaryCombat,operatorCombat);
     if (ids.has(id)) throw new Error("Duplicate land: "+id);
     if (slugs.has(slug)) throw new Error("Duplicate land slug: "+slug);
     ids.add(id);
@@ -106,7 +106,8 @@ export function installLands(out,lands,runtime,sites=null) {
     const defaults=body.includes("<!-- OOGA -->") ? controls() : null;
     const css="body{margin:0;overflow:hidden}#land-root{contain:layout size;container-type:size}\n"+
       style+"\n"+(defaults?.css || "")+"\n"+aimStyles();
-    const code=runtime(manifest.three ?? defaultThree)+"\n;\n"+script;
+    const primaryCombat=selectCombat(manifest.primaryCombat,operatorCombat);
+    const code=runtime(manifest.three ?? defaultThree,primaryCombat)+"\n;\n"+script;
     // Parse only. No package install, imports, build hooks or evaluation.
     new Script(code,{filename:id+"/game.js"});
     const markup=defaults ? body.replace("<!-- OOGA -->",()=>defaults.html) :
@@ -128,6 +129,6 @@ export function installLands(out,lands,runtime,sites=null) {
       '<script>'+launch+'</script></body></html>'].join("\n");
     const file="land-"+id+"-"+createHash("sha256").update(html).digest("hex")+".html";
     writeFileSync(resolve(out,file),html);
-    return sites ? {...manifest,file,origin} : {...manifest,file};
+    return sites ? {...manifest,primaryCombat,file,origin} : {...manifest,primaryCombat,file};
   });
 }

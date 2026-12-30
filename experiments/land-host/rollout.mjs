@@ -6,9 +6,10 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameS
   rmSync, unlinkSync, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { writeSDK } from "../player-sdk/build.mjs";
+import { writeAdapters } from "../player-sdk/build.mjs";
 import { equipmentMarkup } from "../player-sdk/assemble.mjs";
-import { archives, defaultThree, primaryCombat, sdkVersion } from "../player-sdk/versions.mjs";
+import { adapterFile, archives, defaultThree, primaryCombat, sdkVersion } from "../player-sdk/versions.mjs";
+import { landCombat, landCombatProfiles } from "../../worker/src/land-combat.js";
 import { PROTOCOL } from "../../worker/src/land-room.js";
 import { digest } from "../player-sdk/package.mjs";
 import { installLands, readLand } from "../player-sdk/release.mjs";
@@ -25,10 +26,10 @@ const candidate=resolve(store,"candidate"), player=()=>readFileSync(resolve(root
 const json=value=>JSON.stringify(value,null,2)+"\n";
 const read=file=>JSON.parse(readFileSync(file,"utf8"));
 const run=(...args)=>execFileSync(process.execPath,args,{cwd:root,stdio:"inherit"});
-const outputs=["ooga-three-1.mjs","ooga-controls.html","ooga-controls.css"];
+const outputs=[...landCombatProfiles.map(p=>adapterFile(p.version)),"ooga-controls.html","ooga-controls.css"];
 function fingerprint(dir) {
   const files=outputs.map(file=>digest(readFileSync(resolve(dir,file))));
-  return digest(json({files,archives,defaultThree,equipment:equipmentMarkup()}));
+  return digest(json({files,archives,defaultThree,landCombatProfiles,equipment:equipmentMarkup()}));
 }
 function pinSDK(hash) {
   const dir=resolve(store,"sdk",sdkVersion);
@@ -87,20 +88,20 @@ function prepare(config,registryPath,dir,rollback) {
   let promoted=false;
   try {
     run("scripts/build.mjs");
-    const sdk=writeSDK(candidate), hash=fingerprint(candidate);
+    const adapters=writeAdapters(candidate), hash=fingerprint(candidate);
     if (rollback && previous?.hash!==hash) throw Error("Use the current SDK checkout for rollback");
-    const runtime=version=>{
+    const runtime=(version,combat)=>{
       if (!runtimes.has(version)) {
-        try { runtimes.set(version,loadThree(cache,version).script+"\n;\n"+sdk); }
+        try { runtimes.set(version,loadThree(cache,version).script); }
         catch (error) { throw Object.assign(Error("Runtime check failed: "+error.message),{code:"RUNTIME"}); }
       }
-      return runtimes.get(version);
+      return runtimes.get(version)+"\n;\n"+adapters.get(combat);
     };
     function install(row) {
       const {id,local,reviewId}=row;
       const pkg=local ? readLand(resolve(dirname(registryPath),local)) : reviewedLand(reviewId,{accounts});
       if (pkg.manifest.id!==id || pkg.manifest.repository!==row.repository) throw Error("Unapproved repository or land ID");
-      const [release]=installLands(games,[pkg],runtime,sites);
+      const [release]=installLands(games,[pkg],runtime,sites,row.primaryCombat);
       if (pkg.review) {
         release.commit=pkg.review.commit;
         release.sourcePath="/tree/"+pkg.review.commit;
@@ -108,7 +109,7 @@ function prepare(config,registryPath,dir,rollback) {
       }
       approveRooms([release],row.rooms ? [id] : [],row.voice ? [id] : [],row.duels ? [id] : []);
       approveShells([release],row.shell ? [id] : [],sites);
-      return {release,local,version:sdkVersion,hash,primaryCombat,roomProtocol:PROTOCOL};
+      return {release,local,version:sdkVersion,hash,primaryCombat:release.primaryCombat,roomProtocol:PROTOCOL};
     }
     const state=plan(config,previous,sdkVersion,install,rollback);
     state.hash=hash;
@@ -119,8 +120,8 @@ function prepare(config,registryPath,dir,rollback) {
     for (const {current} of state.entries) {
       if (current.release.rooms && current.roomProtocol!==PROTOCOL)
         throw Error("Keep a compatible room service for "+current.release.id);
-      if (current.release.duels && current.primaryCombat!==primaryCombat)
-        throw Error("Keep matching duel rules for "+current.release.id);
+      if (landCombat(current.release.primaryCombat).version!==current.primaryCombat)
+        throw Error("Mismatched combat revision for "+current.release.id);
     }
     // Keep rejected package bytes out of the served set, including failed grants.
     const selected=new Set(releases.map(r=>r.file));
@@ -132,9 +133,9 @@ function prepare(config,registryPath,dir,rollback) {
       if (!existsSync(saved)) copyFileSync(path,saved);
       else if (digest(readFileSync(saved))!==digest(readFileSync(path))) throw Error("Changed rollback artifact");
     }
-    if (!runtimes.size) runtime(defaultThree);
-    for (const version of runtimes.keys())
-      run(resolve(here,"contract.mjs"),"--candidate","--three="+version);
+    if (!runtimes.size) runtime(defaultThree,primaryCombat);
+    for (const version of runtimes.keys()) for (const combat of adapters.keys())
+      run(resolve(here,"contract.mjs"),"--candidate","--three="+version,"--combat="+combat);
     run("--test","worker/test/land-travel.test.mjs");
     if (fingerprint(candidate)!==hash) throw Error("Candidate changed during checks");
     pinSDK(hash);

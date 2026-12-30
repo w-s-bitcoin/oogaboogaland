@@ -2,6 +2,7 @@
 // the issuer, release and verification key independently of the browser.
 import { toBase64Url } from "./crypto.js";
 import { validLandArena } from "./land-wire.js";
+import { landCombat } from "./land-combat.js";
 
 const keyType = { name: "ECDSA", namedCurve: "P-256" };
 const signature = { name: "ECDSA", hash: "SHA-256" };
@@ -25,6 +26,8 @@ export function roomScope(issuer, release) {
   const scope = ["obl.land.room.1", issuer, roomURL, id, repository, file, origin,
     "/x/" + (slug || id), duels ? [duels.name, duels.x, duels.z, duels.floor] : null];
   if (release.voice === true) scope.push("voice-v1");
+  const combat = landCombat(release.primaryCombat);
+  if (combat.version !== 1) scope.push("primary-" + combat.version);
   return JSON.stringify(scope);
 }
 

@@ -16,9 +16,20 @@ node experiments/land-host/rollout.mjs serve experiments/land-host/breakwater.lo
 
 Open [your Ooga](http://127.0.0.1:8204/x/breakwater) and [Tidewalker](http://127.0.0.1:8204/second/x/breakwater). Choose **Join the shared room** and **Visit as my Ooga** in each. Check both appearances, open **Duel**, challenge Tidewalker and respond from the second tab. Return through ₿IFRÖST. Stop the local preview with Ctrl+C.
 
+### Compare combat revisions
+
+Leave the default preview running. Use a second terminal with the same connected package.
+
+```sh
+node experiments/land-host/rollout.mjs release experiments/land-host/breakwater-heavy.local.json
+node experiments/land-host/rollout.mjs serve experiments/land-host/breakwater-heavy.local.json
+```
+
+Open the heavy version as [your Ooga](http://127.0.0.1:8206/x/breakwater) and [Tidewalker](http://127.0.0.1:8206/second/x/breakwater). In each preview accept a duel on the pier, wait out the countdown and tap **V** in reach with the primary equipped. Both visitors should see the target at 90 health in the default preview and 86 in the heavy one. The previews have distinct catalogs and room servers.
+
 ## Ship a candidate to the staging directory
 
-1. In a trusted checkout, finish the SDK changes and update `sdkVersion` in [versions.mjs](../player-sdk/versions.mjs) last. Use stable `major.minor.patch` numbers. Increment patch for compatible fixes, minor for compatible additions and major for breaking changes. Advance `primaryCombat` separately for changes in swing timing, poses or hit rules. That decision requires review. A file diff alone cannot classify a gameplay change.
+1. In a trusted checkout, finish the SDK changes and update `sdkVersion` in [versions.mjs](../player-sdk/versions.mjs) last. Use stable `major.minor.patch` numbers. Increment patch for compatible fixes, minor for compatible additions and major for breaking changes. Add a [new combat revision](../../worker/src/land-combat.js) for incompatible swing timings or damage. Keep earlier revisions and verify the pose limits before releasing.
 2. Run `release` once from the frozen checkout. For automatic local staging, run `watch` instead. It runs once immediately, then starts a fresh process when the registry or version file changes. Editing an owner's remote branch never changes an installed game. Use a single writer and preserve the release store between runs.
 3. Inspect `status` and the release report. The installer revalidates each source, assembles the land with its selected Three.js runtime and checks its script syntax, isolated frame, travel and room admission. It runs the SDK contracts for each assembled runtime and the offline Worker travel, room, voice and duel checks. These checks run without executing builder code on the host. Play-test the staged games before promoting them.
 4. Restart the preview or stage the matching host, files, catalog and room service together. Existing tabs and servers retain the build they loaded. Drain old rooms before switching. Never send a new client to a room that cannot interpret its actions.
@@ -37,7 +48,7 @@ Start with [the preview registry](breakwater.local.json). List every managed lan
 
 For account staging use a separate registry with `mode` set to `accounts`, a channel, and `sites.chamber` and `sites.lands` set to separate approved HTTPS origins. Replace each local path with the full ID from [a reviewed GitHub App import](README.md#what-links-a-repository-to-obl). Simulated reviews and local visitors are refused. Keep the production promotion decision separate.
 
-The [builder's range](../player-sdk/BUILDERS.md#adopt-future-sdk-changes) and any operator `sdk` range must both accept the candidate. Legacy packages accept stable 1.x. The builder or operator can independently pin `primaryCombat`. The current release includes one combat revision. A conflict keeps the whole compatible land file until a supported version is available. The controller refuses to mix a retained client's room protocol or duel physics with an incompatible server. Valhodl and DSB use the [native land pipeline](../native-lands/README.md) and do not enter this registry.
+The [builder's range](../player-sdk/BUILDERS.md#adopt-future-sdk-changes) and any operator `sdk` range must both accept the candidate. Legacy packages accept stable 1.x. A builder or operator can pin `primaryCombat`. When both specify a version they must agree. Every supported revision ships in the same SDK release. A compatible pinned land can therefore receive camera and movement updates while keeping its attack. Unknown or conflicting pins fail that land's upgrade. The controller also checks retained builds against the room protocol and available combat rules. Valhodl and DSB use the [native land pipeline](../native-lands/README.md) and do not enter this registry.
 
 ## Holds and rollback
 

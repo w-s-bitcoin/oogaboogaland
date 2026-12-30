@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { writeCharacters } from "../../scripts/characters.mjs";
 import { archives, sdkVersion, primaryCombat } from "./versions.mjs";
+import { landCombat } from "../../worker/src/land-combat.js";
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 // Share the same resolver across classic scripts and the standalone module.
@@ -106,7 +107,17 @@ function outfits() {
     "return parseOutfits; })(({revision,...look})=>checkEquipment(look));"
   ].join("\n");
 }
-export function assemble(guest) {
+// Keep the island untouched. A change to the native timing declaration must
+// be reconciled explicitly before shipping a new adapter for a pinned land.
+function crewSource(revision) {
+  const code=source("crew");
+  const declaration=p=>"const MELEE_WIND = "+p.wind/1000+", MELEE_STRIKE = "+p.strike/1000+", MELEE_RECOVER = "+p.recover/1000+";";
+  const native=declaration(landCombat(1)), at=code.indexOf(native);
+  if (at<0 || at!==code.lastIndexOf(native)) throw Error("Review the island's primary combat timing");
+  return code.replace(native,declaration(landCombat(revision)));
+}
+
+export function assemble(guest,revision=primaryCombat) {
   // These are the hub's own literal camera settings. Fail on a changed declaration.
   const hub = source("scene-hub");
   const settings = ["FOLLOW", "CLOSE_VIEW", "PITCH_MIN"].map(name => {
@@ -116,11 +127,11 @@ export function assemble(guest) {
   });
   return [
     "const oogaSDKVersion="+JSON.stringify(sdkVersion)+";",
-    "const oogaPrimaryCombat="+primaryCombat+";",
+    "const oogaPrimaryCombat="+revision+";",
     versionSource, "function createOogaSDK(THREE, host) {", '"use strict"; host ||= globalThis;',
     "if (!"+JSON.stringify(Object.keys(archives).map(v=>v.split(".")[1]))+".includes(THREE?.REVISION)) "+
       'throw new Error("Unsupported Three.js revision. Use '+Object.keys(archives).join(" or ")+' with one shared instance.");',
-    read("host.js"), ...modules.map(name => source(name).replaceAll("globalThis.BL","window.BL")),
+    read("host.js"), ...modules.map(name => (name==="crew" ? crewSource(revision) : source(name)).replaceAll("globalThis.BL","window.BL")),
     // The land has its own nameplates. Skip measuring the island's HUD font.
     "(function(getComputedStyle){",source("remote-players"),"})();",
     builders(guest), particles(), pileLayout(), ...settings, equipmentSource(),

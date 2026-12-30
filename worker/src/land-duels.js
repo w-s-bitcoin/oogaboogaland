@@ -152,10 +152,12 @@ export class LandDuels {
       // observations of the held weapon, never the reported charge or damage.
       kind = bash ? "bash" : a.wind != null && now-a.wind >= 740 ? "charged" : "swing";
       a.wind = null;
-      d.next = now + (bash ? 280 : 220);
+      d.next = now + (bash ? 280 : this.room.combat.cooldown);
+      this.save(ws);
       if (Math.hypot(dx,dz) > 2.6+2*PLAY_BODY.radius || Math.abs(a.y-b.y) > 1.8) return;
     }
-    opponent.hp = Math.max(0,opponent.hp-R.DAMAGE[kind]);
+    const damage = kind === "swing" || kind === "charged" ? this.room.combat[kind] : R.DAMAGE[kind];
+    opponent.hp = Math.max(0,opponent.hp-damage);
     if (!opponent.hp) { this.end(ws,"defeat",this.room.seats.get(ws).id); return; }
     this.update(ws, now);
     this.update(peer, now);

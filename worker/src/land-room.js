@@ -2,6 +2,7 @@
 // sender or a body. The optional duel engine judges attacks against recent poses.
 import { landInEarshot, landVoiceBytes, landVoiceRange, validLandAction, validLandPose } from "./land-wire.js";
 import { LandDuels } from "./land-duels.js";
+import { landCombat } from "./land-combat.js";
 const LIMIT = 8, IDLE = 90000;
 export const PROTOCOL = "obl.land.v1";
 export function roomProof(header) {
@@ -14,8 +15,9 @@ export function roomProof(header) {
 // Both the loopback host and a hibernating Cloudflare room use this same
 // membership protocol. A new socket for an account replaces just its old seat.
 export class LandRoster {
-  constructor(arena = null, voice = false) {
+  constructor(arena = null, voice = false, primaryCombat) {
     this.seats = new Map();
+    this.combat = landCombat(primaryCombat);
     this.latest = new WeakMap();
     this.voice = voice === true;
     this.flags = 0;
@@ -37,7 +39,7 @@ export class LandRoster {
     const taken = new Set(Array.from(this.seats.values(), s => s.slot));
     let slot = 0;
     while (taken.has(slot)) slot++;
-    const seat = { ...who, slot, id: crypto.randomUUID(), seen: now, flags: this.flags };
+    const seat = { ...who, slot, id: crypto.randomUUID(), seen: now, flags: this.flags, primaryCombat: this.combat.version };
     if (this.duels) seat.arena = this.duels.arena;
     if (this.voice) seat.chat = null;
     this.seats.set(ws, seat);
@@ -198,7 +200,11 @@ export class LandRoom {
     for (const ws of ctx.getWebSockets()) {
       const seat = ws.deserializeAttachment();
       if (seat && ws.readyState === 1) {
-        if (seat.arena && !this.room.duels) this.room.duels = new LandDuels(this.room, seat.arena);
+        if (!this.room.seats.size) this.room = new LandRoster(seat.arena, false, seat.primaryCombat);
+        if (landCombat(seat.primaryCombat)!==this.room.combat) {
+          ws.close(4004, "Combat revision changed");
+          continue;
+        }
         if (Object.hasOwn(seat, "chat")) this.room.voice = true;
         this.room.seats.set(ws, seat);
         this.room.flags |= seat.flags;
@@ -212,8 +218,12 @@ export class LandRoom {
       return new Response(null, { status: 403 });
     const arena = request.headers.get("x-land-arena");
     const voice = request.headers.get("x-land-voice") === "1";
-    if (!this.room.seats.size) this.room = new LandRoster(arena && JSON.parse(arena), voice);
-    if (this.room.voice !== voice || (this.room.duels ? JSON.stringify(this.room.duels.arena) : null) !== arena)
+    const revision = request.headers.get("x-land-combat") ?? "1";
+    let combat;
+    try { combat = landCombat(Number(revision)); } catch { return new Response(null, { status: 403 }); }
+    if (String(combat.version) !== revision) return new Response(null, { status: 403 });
+    if (!this.room.seats.size) this.room = new LandRoster(arena && JSON.parse(arena), voice, combat.version);
+    if (this.room.combat !== combat || this.room.voice !== voice || (this.room.duels ? JSON.stringify(this.room.duels.arena) : null) !== arena)
       return new Response(null, { status: 403 });
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);

@@ -116,6 +116,13 @@ test("contract: an authenticated visit belongs to one session, one visible chara
   assert.equal((await connect(silent)).status,403);
   assert.equal((await connect((await (await roomRequest()).json()).code)).status,200);
   assert.equal(forwarded.headers.get("x-land-voice"),"1");
+  assert.equal(forwarded.headers.get("x-land-combat"),"1");
+  const originalKey=forwarded.key, classic=(await (await roomRequest()).json()).code;
+  env.LAND_TRAVEL_CATALOG.releases[0].primaryCombat=2;
+  assert.equal((await connect(classic)).status,403);
+  assert.equal((await connect((await (await roomRequest()).json()).code)).status,200);
+  assert.equal(forwarded.headers.get("x-land-combat"),"2");
+  assert.notEqual(forwarded.key,originalKey);
   // A failed room must not block account lookup or a visit to another release.
   const rooms = env.LAND_ROOMS;
   env.LAND_ROOMS = { getByName: () => ({ fetch: async () => { throw new Error("room offline"); } }) };
@@ -156,7 +163,7 @@ test("contract: an authenticated visit belongs to one session, one visible chara
   assert.equal(who.revision,null);
   assert.equal(await verify(packet,randomToken()),null);
   for (const change of [{repository:"another/coast"},{file:coast.file.replace("a".repeat(64),"b".repeat(64))},
-    {roomURL:"wss://rooms.other.test/room/coast"},{duels:arena},{voice:true}]) {
+    {roomURL:"wss://rooms.other.test/room/coast"},{duels:arena},{voice:true},{primaryCombat:2}]) {
     const otherVerifier = await landVerifier(publicKey,origin,{...external,...change});
     assert.equal(await otherVerifier(packet,challenge),null);
   }
@@ -408,11 +415,11 @@ test("contract: verified sockets require a fresh proof on admission and renewal"
   assert.equal(apple.readyState,3);
 });
 
-function pier(enabled = true) {
+function pier(enabled = true, combat) {
   const socket = () => ({ send(data) {
     if (data !== "pong" && JSON.parse(data).type === "duel") this.last = JSON.parse(data);
   }, serializeAttachment(seat) { this.saved = structuredClone(seat); }, close(code) { this.closed = code; } });
-  const room = new LandRoster(enabled ? arena : null), a = socket(), b = socket();
+  const room = new LandRoster(enabled ? arena : null,false,combat), a = socket(), b = socket();
   const apple = room.join(a,{owner:"one",handle:"Apple"},0);
   const tide = room.join(b,{owner:"two",handle:"Tidewalker"},0);
   const send = (ws,msg,t) => room.message(ws,JSON.stringify(msg),t);
@@ -519,8 +526,29 @@ test("rule: disabled, declined, expired and out-of-bounds matches cannot score",
   assert.equal(b.last.reason,"left");
 });
 
-test("contract: waking a duel keeps health and requires fresh positions", () => {
-  const {a,b,send,offer,pose}=pier();
+test("rule: simultaneous rooms judge the same swings by their own attack delay and damage",()=>{
+  const classic=pier(), heavy=pier(true,2);
+  for (const {a,b,send,offer,pose} of [classic,heavy]) {
+    const id=offer(0);
+    send(b,{duel:"accept",id},50);
+    pose(a,3100,1); pose(b,3100,3);
+    const strike={duel:"attack",id,input:"swing"};
+    send(a,strike,3110);
+    send(a,strike,3360);
+    assert.equal(b.last.hp,a.last.opponentHP);
+    assert.equal(b.last.hp,a===classic.a ? 80 : 86);
+    pose(a,3800,1,1,true); pose(b,3800,3);
+    send(a,strike,4600);
+    assert.equal(b.last.hp,a===classic.a ? 60 : 58);
+    assert.equal(a.last.opponentHP,b.last.hp);
+    send(a,{...strike,primaryCombat:1},5100);
+    assert.equal(a.closed,4003);
+  }
+  assert.throws(()=>pier(true,99),/Unsupported primary combat/);
+});
+
+for (const combat of [1,2]) test("contract: waking a duel keeps health and requires fresh positions for combat "+combat, () => {
+  const {a,b,send,offer,pose}=pier(true,combat);
   const id=offer(0);
   send(b,{duel:"accept",id},50);
   pose(a,3200,1); pose(b,3200,3);
@@ -530,13 +558,16 @@ test("contract: waking a duel keeps health and requires fresh positions", () => 
     ws.readyState=1;
     ws.deserializeAttachment=()=>structuredClone(ws.saved);
   }
-  const {room}=new LandRoom({getWebSockets:()=>[a,b]}, {});
+  const instance=new LandRoom({getWebSockets:()=>[a,b]}, {}), {room}=instance;
+  const headers=new Headers({upgrade:"websocket","x-land-owner":"3","x-land-handle":"Third",
+    "x-land-session":"fixture","x-land-arena":JSON.stringify(arena),"x-land-combat":combat===1 ? "2" : "1"});
+  assert.equal(instance.fetch({headers}).status,403);
   room.message(a,JSON.stringify(swing),4000);
-  assert.equal(room.seats.get(b).match.hp,90);
+  assert.equal(room.seats.get(b).match.hp,combat===1 ? 90 : 86);
   for (const [ws,z] of [[a,1],[b,3]])
     room.message(ws,JSON.stringify([0,.067,z,0,0,1,0,100,...VISUAL_LOWS]),4100);
   room.message(a,JSON.stringify(swing),4150);
-  assert.equal(b.last.hp,80);
+  assert.equal(b.last.hp,combat===1 ? 80 : 72);
 });
 
 test("rule: a room wakes with live seats and drops revoked sessions", async () => {

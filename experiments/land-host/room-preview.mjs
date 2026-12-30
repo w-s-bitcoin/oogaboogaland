@@ -20,7 +20,7 @@ const admissions = players.map(body => localAdmissions(releases, body));
 const rooms = new Map();
 for (const release of releases) {
   if (!release.rooms) continue;
-  rooms.set(release.id, { release, roster: createLandRoom({duelArena:release.duels,voice:release.voice}) });
+  rooms.set(release.id, { release, roster: createLandRoom({duelArena:release.duels,voice:release.voice,primaryCombat:release.primaryCombat}) });
   const path = "/x/"+(release.slug || release.id);
   console.log("Local player 1",origin+path,"\nLocal player 2",origin+"/second"+path);
 }

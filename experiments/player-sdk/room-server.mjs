@@ -5,8 +5,8 @@ import {randomToken} from "../../worker/src/crypto.js";
 import {landVerifier} from "../../worker/src/land-identity.js";
 export {PROTOCOL};
 
-export function createLandRoom({duelArena=null,voice=false}={}) {
-  const roster=new LandRoster(duelArena,voice);
+export function createLandRoom({duelArena=null,voice=false,primaryCombat}={}) {
+  const roster=new LandRoster(duelArena,voice,primaryCombat);
   return {
     // Only pass the result of the operator's own authentication. Project
     // public fields explicitly so internal flags and session data stay out.
@@ -38,7 +38,7 @@ export function createLandRoom({duelArena=null,voice=false}={}) {
 // proof for this socket can fill the seat. Sweep once a second, even at idle.
 export async function createVerifiedLandRoom({issuer,release,publicKey}) {
   const verify=await landVerifier(publicKey,issuer,release);
-  const roster=new LandRoster(release.duels,release.voice), sockets=new Map();
+  const roster=new LandRoster(release.duels,release.voice,release.primaryCombat), sockets=new Map();
   function forget(socket) {
     const connection=sockets.get(socket);
     if (!connection) return;

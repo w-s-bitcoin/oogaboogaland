@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { plan, registry } from "./rollout-plan.mjs";
-import { compareSDK, requireSDK } from "../player-sdk/versions.mjs";
+import { compareSDK, requireSDK, selectCombat } from "../player-sdk/versions.mjs";
 import { landOrigin } from "../player-sdk/land-server.mjs";
 
 const coast={id:"coast",repository:"builder/coast",local:"./coast",rooms:true};
@@ -59,6 +59,18 @@ test("rule: a land can pin primary physics, accept a camera patch and hold a lat
   assert.equal(next.entries[0].current.version,"1.0.1");
   assert.match(next.report[0].reason,/primary combat 1/);
   assert.equal(next.entries[1].current.version,"1.1.0");
+  const mixed=plan(pinned,patch,"1.1.0",row=>{
+    const chosen=selectCombat(row.id==="pier" ? 2 : undefined,row.primaryCombat);
+    return {...build("1.1.0",{primaryCombat:chosen})(row),primaryCombat:chosen};
+  });
+  assert.deepEqual(mixed.report.map(row=>[row.active,row.combat]),[["1.1.0",1],["1.1.0",2]]);
+  assert.equal(selectCombat(undefined,2),2);
+  assert.equal(selectCombat(),1);
+  assert.throws(()=>selectCombat(1,2),/primary combat/);
+  assert.throws(()=>selectCombat(3),/Unsupported/);
+  const back=plan(pinned,mixed,"1.1.0",null,"pier");
+  assert.equal(back.entries[1].current.primaryCombat,1);
+  assert.equal(back.entries[0].current,mixed.entries[0].current);
 });
 
 test("rule: local packages cannot become account releases or inherit withdrawn grants",()=>{

@@ -9,6 +9,7 @@ import * as socketRoutes from "../src/socket-home.js";
 import * as worldHomes from "../src/world-homes.js";
 import * as revisions from "../src/appearance-revisions.js";
 import { roomProof } from "../src/land-room.js";
+import { landCombat } from "../src/land-combat.js";
 import { validLandArena } from "../src/land-wire.js";
 import { roomScope, signLandIdentity } from "../src/land-identity.js";
 import * as mainRoom from "../src/main-room.js";
@@ -85,7 +86,7 @@ anthropic = class { constructor() { throw new Error("Unexpected Claude call"); }
     "answerFor", "REFRESH_MS", "LIVE_MS", "EMPTY_MS", "RETRY_S"]);
   const main = load("index", {
     gameNamespace,
-    ...load("land-travel", { ...http, ...crypto, ...revisions, roomProof, validLandArena, roomScope, signLandIdentity }, ["handleLandTravel"]),
+    ...load("land-travel", { ...http, ...crypto, ...revisions, roomProof, landCombat, validLandArena, roomScope, signLandIdentity }, ["handleLandTravel"]),
     syncChatHosts: env => syncChatHosts(env, fetcher),
     syncRevisionModerators: (env, at) => syncRevisionModerators(env, at, fetcher),
     ...http, ...db, ...auth, ...api, ...repos, ...moderation, ...equipment, ...donations, ...tess, ...highscores, ...replays, ...replayStore, ...plays, ...reports, ...reviewNotices, ...inspect, ...world, ...summaries, inspectEdge: inspectReport.inspectEdge, gameName, GAME_KINDS }, ["worker"]);

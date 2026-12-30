@@ -1,9 +1,9 @@
 // Package the SDK and reviewed local land releases for the unofficial chamber.
-import { writeSDK } from "../player-sdk/build.mjs";
+import { writeAdapters } from "../player-sdk/build.mjs";
 import { installLands, readLand } from "../player-sdk/release.mjs";
 import { localSites } from "../player-sdk/land-server.mjs";
 import { loadThree } from "../player-sdk/runtime.mjs";
-import { defaultThree } from "../player-sdk/versions.mjs";
+import { defaultThree, primaryCombat } from "../player-sdk/versions.mjs";
 import { baked, approveRooms, approveShells, writeHost, servePreview } from "./host-output.mjs";
 import { roomScope } from "../../worker/src/land-identity.js";
 import { reviewedLand } from "./review.mjs";
@@ -65,9 +65,9 @@ if (profile) {
   }
 }
 
-const sdk=writeSDK(out);
-writeFileSync(resolve(out,"ooga-three-1.js"),sdk);
-const runtime=loadThree(out).script+"\n;\n"+sdk;
+const adapters=writeAdapters(out);
+writeFileSync(resolve(out,"ooga-three-1.js"),adapters.get(primaryCombat));
+const runtimes=new Map([[defaultThree,loadThree(out).script]]);
 // Keep the local travel authority and its catalog separate from static previews.
 const approved=process.argv.slice(2).filter(arg=>arg.startsWith("--reviewed="));
 if (approved.length && !sites) throw new Error("Reviewed releases require --travel or --accounts");
@@ -80,10 +80,9 @@ const extra=process.argv.slice(2).filter(p=>p.startsWith("--land="));
 if (accounts || travel || process.argv.includes("--bifrost") || extra.length) {
   if (!extra.length && !approved.length) throw new Error("Supply --land=path/to/ooga/connected or --reviewed=<review ID>");
   const packages=[...extra.map(p=>readLand(p.slice(7))),...approved.map(p=>reviewedLand(p.slice(11),{accounts}))];
-  const runtimes=new Map([[defaultThree,runtime]]);
-  const releases=installLands(games,packages,version=>{
-    if (!runtimes.has(version)) runtimes.set(version,loadThree(out,version).script+"\n;\n"+sdk);
-    return runtimes.get(version);
+  const releases=installLands(games,packages,(version,combat)=>{
+    if (!runtimes.has(version)) runtimes.set(version,loadThree(out,version).script);
+    return runtimes.get(version)+"\n;\n"+adapters.get(combat);
   },sites);
   for (const [i,{review}] of packages.entries()) {
     if (!review) continue;

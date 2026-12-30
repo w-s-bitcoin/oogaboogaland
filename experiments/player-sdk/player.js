@@ -77,7 +77,7 @@ function open(bytes, { canvas, width, height, groundAt, waterAt, onSplash, walka
   });
   Object.assign(hooks,pilot.hooks);
   let duelAttack=null, loan=null;
-  const shared = { root, input, hud, game:{}, world:{level:0}, playerName:name, weaponsEnabled:true,
+  const shared = { root, input, hud, game:{}, world:{level:0}, playerName:name, weaponsEnabled:true, primaryCombo,
     // Crew reports committed primary swings on release. A negative charge is a rifle bash.
     onSwing(_,charge) {
       if (charge>=0) pendingStrike=charge;

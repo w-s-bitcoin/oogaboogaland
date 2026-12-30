@@ -111,7 +111,7 @@ async function reference() {
       orbitDist:6, groundAt, maxStep:BL.pilot.WALK.step }, coarse:false
   });
   Object.assign(hooks,pilot.hooks);
-  const ctx = {root,input:inputControl,hud,game:{},world:{level:0},playerName:name,weaponsEnabled:true,
+  const ctx = {root,input:inputControl,hud,game:{},world:{level:0},playerName:name,weaponsEnabled:true,primaryCombo:true,
     groundAt,walkable,viewYaw:0,fx:{say:noop,burst:noop,spawnParticle:noop,damageNumber:noop,zzzAt:noop}};
   const crew = ctx.crew = BL.crew.create(ctx), cave = crew.cavemen.get(name);
   pilot.bind(ctx);
@@ -972,15 +972,17 @@ console.log("Personal clips, pinned hats, Studio outfits, auras and companion ch
   const BL=window.BL, win=host(), actor={handle:"AuraGuest",joined:1,lastCommit:1,look:{}};
   BL.characters.add(actor);
   const {template}=BL.models.caveman(BL.characters.traitsFor(actor.handle));
-  const add = parent=>{
-    const n=BL.scene.createNode({geometry:template.parts.club.geometry});
+  const detail=BL.models.box({w:.05,h:.1,d:.05,color:"#ffcc44",offset:{y:.05}});
+  const add = (parent,geometry=detail)=>{
+    const n=BL.scene.createNode({geometry});
     BL.scene.addChild(parent,n);
     return n;
   };
   const parts=template.parts;
   parts.torch=[add(parts.club)];
   parts.gills=[add(parts.head),add(parts.head)];
-  parts.sigil=add(template.root);
+  parts.sigil=add(template.root,BL.models.box({w:.8,h:.01,d:.8,color:"#ffcc44"}));
+  parts.sigil.position.y=.01-template.root.position.y;
   parts.sigilVeil=[add(parts.sigil)];
   const body=BL.characterBaked.bake(template,null,actor,{});
   const rig=createOogaSDK(THREE,win).open(Buffer.from(JSON.stringify(body)),options());

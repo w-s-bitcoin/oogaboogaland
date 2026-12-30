@@ -1597,9 +1597,26 @@ const separateBodyRegistryProof = async () => {
       rosterHand.geometry = openHand;
       repeated &&= !q.geometryRecords().has(fist) && q.geometryRecords().has(openHand) && counts() === before && users(q);
     }
-    const last = makeBody(true); q.body(last, true); q.dispose();
+    // A live look can replace all visible meshes on the same root after the crew steps.
+    // Until registration catches up, the missing meshes must never turn on the wall overlay.
+    const last = makeBody(true); q.body(last, true);
+    last.held.visible = last.gear.visible = false;
+    last.template = {};
+    last.torso.geometry = box(0.7, 0.8, 0.5);
+    last.parts.head.geometry = last.headOpen = box(0.55, 0.5, 0.5);
+    const pending = q.modelChanged(last) && !look(q, last) && !q.actorCovered(last, clear) && !q.actorCovered(last, clear, true);
+    q.refresh();
+    const renewed = !q.modelChanged(last) && look(q, last) && !q.actorCovered(last, clear, true);
+    // The ramp view can mask the hidden torso alone. Ordinary views require the head to be hidden too.
+    wall.visible = true; wall.position.y = -3.45;
+    const partial = look(q, last) && q.actorCovered(last, clear, true) && !q.actorCovered(last, clear);
+    wall.position.y = 0.5;
+    const behind = !look(q, last) && q.actorCovered(last, clear);
+    wall.visible = false;
+    const clearAgain = look(q, last) && !q.actorCovered(last, clear) && !q.actorCovered(last, clear, true);
+    q.dispose();
     const disposed = q.entryRecords().length === 0 && q.ownerRecords().length === 0 && q.geometryRecords().size === 0 && !q.body(last, false);
-    return { booted, covered, once, heads, gone, stays, repeated, users: users(q), disposed };
+    return { booted, covered, once, heads, gone, stays, repeated, pending, renewed, partial, behind, clearAgain, users: users(q), disposed };
   })()`, context);
 };
 // ---- solid-props.mjs ----
@@ -22853,7 +22870,7 @@ const hubSeparateBodies = { name: "hub separate bodies", why: "rule: a driven Oo
         return result;
       };
       const view = (body, eye = null) => { held = eye ? { body, eye } : null; step(0.5); held = null;
-        return { enabled: !!H.sightGuides.objectsEnabled, outlined: !!H.cameraCover.outlined }; };
+        return { enabled: !!H.sightGuides.objectsEnabled, outlined: !!H.cameraCover.outlined, walls: H.cameraCover.structureFaces }; };
       const ROCK_EYE = { x: 0, y: 0, z: 10 }, meadowY = B.island.surfaceAt(10, 0);
       // A segment down into the head's own centre is blocked only while that head is registered in its current state.
       const headHeld = (body) => {
@@ -22924,7 +22941,7 @@ const hubSeparateBodies = { name: "hub separate bodies", why: "rule: a driven Oo
   const L = state.lifecycle || { missing: true };
   record("separate bodies: signing out keeps the driven body exactly while the drive rules allow it, a lost room and its return change nothing, and signed back in the visitor drives their own body beside the NPC, its ghost kept throughout",
     !L.missing && L.driving && L.signedOut && L.signedIn && L.roomLost && L.reconnected, JSON.stringify(L));
-  const V = state.sight || { missing: true }, seen = (v) => !!v && !v.enabled && !v.outlined, covered = (v) => !!v && v.enabled;
+  const V = state.sight || { missing: true }, seen = (v) => !!v && !v.enabled && !v.outlined && v.walls === 0, covered = (v) => !!v && v.enabled;
   record("separate bodies (#501): a driven Ooga or gorilla body in the open draws no outline or wall fill and behind island rock takes the covered view; a registry refresh and a head swap keep it, and letting go, take after take, leaves the outline registry as it was",
     !V.missing && seen(V.ooga.clear) && covered(V.ooga.covered) && seen(V.ooga.refreshed) && V.ooga.closedHead && V.ooga.registered
       && seen(V.gorilla.clear) && covered(V.gorilla.covered) && V.released && V.repeated, JSON.stringify(V));
@@ -31489,9 +31506,8 @@ const hubMelee = { name: "hub melee", why: "rule: changing weapons cannot bypass
         aim(); B.pilot.weaponAction("weapon-primary-up");
         chain.push({ held, damage: hp - r.health, cut: w.comboStep, strike: w.meleeStrikeTime });
       }
-      const chargedDamage = chain[2].damage;
       B.advance(1 / 60, 1 / 60);
-      return { ready, recovered, rows, last, switched, finalDamage, chargedDamage, labels, chain };
+      return { ready, recovered, rows, last, switched, finalDamage, labels, chain };
     } finally { overlay.fillText = fillText; }
   })()`);
   const powers = [5, 1.25, 1.25, 3.125, 5];
@@ -31500,7 +31516,7 @@ const hubMelee = { name: "hub melee", why: "rule: changing weapons cannot bypass
   record("hub melee: focused quick taps start at normal power, rapid contacts recover linearly after 0.1s and every hit restarts recovery", recharge.ready === 1 && Math.abs(recharge.recovered - 1) < 1e-8
     && recharge.rows.every((row, i) => Math.abs(row.damage - powers[i]) < 1e-8 && row.after === 0.25)
     && Math.abs(recharge.last - 5) < 1e-8 && recharge.switched === 0.25 && Math.abs(recharge.finalDamage - 1.25) < 1e-8
-    && Math.abs(recharge.chargedDamage - 10) < 1e-8, JSON.stringify(recharge));
+    && Math.abs(recharge.chain[2].damage - 10) < 1e-8, JSON.stringify(recharge));
   record("hub melee: red damage numbers round full hit power to half points", ["5", "1.5", "3", "10"].every(text => recharge.labels.includes(text)), JSON.stringify(recharge.labels));
   await b.evaluate(removeWeaponTarget);
 } };
@@ -42897,7 +42913,7 @@ const keepCombat = { name: "keep combat parity", why: "rule: Valhodl's weapon le
       }
       return rows;
     })()`);
-    // Captured before extracting the profile. Compare every level's actual weapon and sampled poses.
+    // Valhodl before the Hub combo. Compare every level's actual weapon and sampled poses.
     const digest = createHash("sha256").update(JSON.stringify(rows)).digest("hex");
     record(area + " combat parity", digest === "be2d89a22f453dd31b8e4e58143f4215cb3c2173a5976c92864d1ed942ca7d4d", JSON.stringify(rows));
   }
@@ -50747,10 +50763,11 @@ scene("hub", { label: "weapons", query: "ooga=portlandhodl:clank:lab,obl,lf&char
 const primaryCast = ["w-s-bitcoin", "SVRNSociety", "2140data", "MrHodlX", "jcarlasare2186", "rot13maxi",
   "btcmcboatface", "DrNeski", "SatsMason", "moonsettler", "l0n0"];
 scene("hub", { label: "primary weapons", query: "net=0&character=SVRNSociety&weapon=1&" + primaryCast.map(name => "ooga=" + name + ":clank:lab,obl").join("&"),
-  opts: { initScript: activeCastInit(`for (const name of ${JSON.stringify(primaryCast)}) if (name !== "SVRNSociety") value.addInvited(name);`) },
+  opts: { initScript: activeCastInit(`for (const name of ${JSON.stringify(primaryCast)}) value.addInvited(name);`) },
   steps: [{ name: "primary weapons", why: "rule: personal weapons stay in hand and follow the Ooga through all three cuts", run: async b => {
     const result = await b.evaluate(`(() => {
-      const B = __ooga, P = B.pilot, out = [];
+      const B = __ooga, P = B.pilot, out = [], samples = [], replay = [];
+      let buffered = false;
       for (const name of ${JSON.stringify(primaryCast)}) {
         const npc = B.cavemen.get(name);
         if (!npc) { out.push([name, "missing"]); continue; }
@@ -50764,14 +50781,43 @@ scene("hub", { label: "primary weapons", query: "net=0&character=SVRNSociety&wea
           P.weaponAction("weapon-primary"); B.advance(.15, 1/60);
           cuts.push(w.comboStep === i && club.visible && club.geometry === geometry && club.parent === c.parts.armR &&
             club.world.every(Number.isFinite) && (i !== 2 || Math.abs(c.comboSpin) > .1));
+          if (name === "w-s-bitcoin") samples.push(BL.crew.visualState(c).slice());
           B.advance(.45, 1/60);
         }
         out.push([name, c.traits.name, ...cuts]);
+        if (name === "w-s-bitcoin") {
+          P.weaponAction("weapon-primary"); B.advance(.1, 1/60);
+          P.weaponAction("weapon-primary-down"); B.advance(.55, 1/60);
+          const waiting = w.comboStep === 0 && w.comboPressed;
+          P.weaponAction("weapon-primary-cancel"); B.advance(.6, 1/60);
+          const cancelled = w.comboStep === 0 && !w.comboPressed && !w.comboBuffer;
+          P.weaponAction("weapon-primary"); B.advance(.1, 1/60);
+          P.weaponAction("weapon-primary"); B.advance(.5, 1/60);
+          buffered = waiting && cancelled && w.comboStep === 1 && !w.meleeHeld;
+        }
       }
-      return out;
+      const id = 930006, name = "w-s-bitcoin", rec = { id, login: name, body: name, display: name, zone: "outside",
+        x: 0, y: 0, z: 0, yaw: 0, jet: 0, weapon: 1, visualBody: true };
+      const observer = BL.remotePlayers.create({ root: BL.scene.createNode(), visible: r => r.id === id });
+      try {
+        BL.net.remotes.set(id, rec);
+        for (const visual of samples) {
+          rec.visual = visual; rec.visualAt = BL.net.serverNow();
+          observer.update(1/60);
+          const peer = observer.body(id), arm = peer.parts.armR;
+          replay.push(peer.weapon.comboStep === replay.length && peer.parts.club.parent === arm &&
+            peer.parts.club.visible && arm.quaternion.every(Number.isFinite) && (replay.length !== 2 || Math.abs(arm.poseYaw) > .1));
+        }
+        rec.visual = null; observer.update(1/60);
+        const peer = observer.body(id);
+        return { out, buffered, replay, cleared: !peer.clubSwing && !peer.parts.armR.poseYaw };
+      } finally { BL.net.remotes.delete(id); observer.dispose(); }
     })()`);
     record("primary weapons: personal models stay attached through the slash, backhand and spin",
-      result.every(([name, owner, ...cuts]) => name === owner && cuts.length === 3 && cuts.every(Boolean)), JSON.stringify(result));
+      result.out.every(([name, owner, ...cuts]) => name === owner && cuts.length === 3 && cuts.every(Boolean)), JSON.stringify(result.out));
+    record("primary weapons: only released taps queue a cut and a cancelled press expires", result.buffered, JSON.stringify(result));
+    record("primary weapons: another player sees the axe follow all three cuts and return to rest",
+      result.replay.length === 3 && result.replay.every(Boolean) && result.cleared, JSON.stringify(result));
   } }] });
 // Her greeting comes once a page, to a fresh landing nothing has moved, so the guide has its own page.
 scene("hub", { label: "guide", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1&tesspopup=1", steps: [hubGuide, hubAsk, hubTourInput, hubSharedGuide] });
@@ -50908,9 +50954,11 @@ scene("hub", { label: "apple eyes", query: "solo=1&character=w-s-bitcoin&weapon=
       r.seats === 22 && !r.failed.length, JSON.stringify(r));
   }
 }] });
+// The selection fixture positions the released NPC by hand. Keep it awake and let
+// the page crew hold that position while the native double-click reaches it.
 // Native pointer-lock assertions need sole focus; another browser lane can
 // steal capture and spend this long scenario's deadline waiting for it back.
-scene("hub", { label: "camera modes", exclusive: true, opts: { sampleAdvance: true }, query: "solo=1&character=portlandhodl&weapon=1&mode=shoulder&combat=1", steps: [hubCameraModes] });
+scene("hub", { label: "camera modes", exclusive: true, opts: { sampleAdvance: true }, query: "solo=1&character=portlandhodl&status=chillin&islandworld=0&weapon=1&mode=shoulder&combat=1", steps: [hubCameraModes] });
 const hubPlayersAim = { name: "players camera targeting", why: "regression: the Players crosshair aimed through the orbit avatar, hiding its target behind the head; shoulder and first person must still centre it", run: async (b) => {
   const rows = await b.evaluate(`(() => {
     const B = __ooga, P = B.pilot, a = P.player || B.cavemen.get("portlandhodl"), rows = [];
@@ -67820,8 +67868,8 @@ const terrainWaitChecks = async () => {
 // The Worker snapshot and direct build share ground and collision queries. The directly built island
 // must keep its golden digest, and the snapshot's queries, rehydrated after a structured clone (the Worker's and
 // IndexedDB's codec), must answer exactly as the direct build does on a seeded sample of every query.
-// Exact Float64 mesh bytes from the expanded island on Apple silicon and the Linux CI runner.
-const TERRAIN_GOLDEN = "c54efcad5a7c6b0e";
+// Exact Float64 mesh bytes with both side approaches cut back to the meadow.
+const TERRAIN_GOLDEN = "daa89d888793f447";
 const terrainParityChecks = (BL, island) => {
   const islandDigest = (built) => {
     const h = createHash("sha256"), g = built.geometry, faces = g.faces;
@@ -67858,13 +67906,30 @@ const terrainParityChecks = (BL, island) => {
   finally { Object.getOwnPropertyDescriptor = describe; }
   const snapshotDigest = islandDigest(restored);
   // Every cell the builder carved, asked of the finished islands, and what the grid that answers holds: 22 MB laid out flat.
-  const carved = clone.gridData, grids = [island, restored].map(({ cutawaySource: { grid } }) => {
+  const lands = [island, restored], carved = clone.gridData, grids = lands.map(({ cutawaySource: { grid } }) => {
     let wrong = 0;
     if (grid) for (let i = 0; i < carved.length; i++) if (grid.at(i) !== carved[i]) wrong++;
     return { wrong, bytes: grid ? grid.bytes : carved.byteLength };
   });
   record("terrain: a finished island answers for every cell of its rock from a grid of at most 3 MB, built or restored",
     grids.every(({ wrong, bytes }) => !wrong && bytes <= 3 * 1024 * 1024), JSON.stringify({ cells: carved.length, grids }));
+  // The centreline stayed walkable while a metre of rock stood beside it. Walk the voxel
+  // centres across the full width of both approaches, including the diagonal edges.
+  const approaches = [BL.terrain.TIMECHAIN, BL.terrain.POOL_APPROACH].map(side => {
+    const dx = Math.sin(side.bearing), dz = -Math.cos(side.bearing), { unit, origin, sx, sz } = island.cutawaySource;
+    let cells = 0;
+    for (let i = 0; i < sx; i++) for (let j = 0; j < sz; j++) {
+      const x = origin.x + (i + 0.5) * unit, z = origin.z + (j + 0.5) * unit, along = x * dx + z * dz;
+      if (along < side.from / 2 || along >= side.from || Math.abs(x * dz - z * dx) >= side.halfWidth) continue;
+      cells++;
+      for (const land of lands) {
+        if (land.surfaceAt(x, z) !== 0 || land.solidAt(x, unit / 2, z) || !land.solidAt(x, -unit / 2, z)) return { x, z };
+      }
+    }
+    return { cells };
+  });
+  record("terrain: the meadow stays level all the way to the Sphere and Rainforest stairs, built or restored",
+    approaches.every(row => row.cells > 0), JSON.stringify(approaches));
   // Each piece the windows cut stands inside its own voxel with its triangles on its own points, and all of them together
   // are a few columns: a record apiece, with a view of its points, took 27 MB.
   const { UNIT, SX, SZ, ORIGIN } = clone.constants, columnsOf = clone.windowPieces || {};
@@ -67921,7 +67986,7 @@ const terrainParityChecks = (BL, island) => {
     JSON.stringify({ direct, golden: TERRAIN_GOLDEN, snapshotDigest, lossless, slices, total, missing, mismatches }));
   record("terrain snapshot: restoring checks the packed record instead of walking every unpacked face, and still refuses a function, an accessor or a face past its vertices anywhere in it",
     walked > 0 && walked < 50000 && refused.every((r) => r === "refused"), JSON.stringify({ walked, refused }));
-  const sweeps = [island, restored].map(built => String(built.voxelSegmentClearAt));
+  const sweeps = lands.map(built => String(built.voxelSegmentClearAt));
   record("terrain collision: direct and Worker-restored voxel sweeps use caller-owned typed box queries instead of the allocating scalar adapter",
     sweeps[0] === sweeps[1] && sweeps.every(source => source.includes("segmentBoxQueryClear(") && !source.includes("segmentBoxClear(")));
 };

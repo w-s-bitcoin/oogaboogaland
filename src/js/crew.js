@@ -40,7 +40,6 @@
   const GUN_SIGHT_DROP = 0.08 * Math.cos(GUN_SIGHT_DOWN) + 0.18 * Math.sin(GUN_SIGHT_DOWN);
   const MELEE_RECHARGE_DELAY = 0.1, MELEE_RECHARGE_TIME = 0.1, MELEE_HIT_POWER = 1.25;
   const MELEE_WIND = 0.08, MELEE_STRIKE = 0.03, MELEE_RECOVER = 0.112;
-  const PRIMARY_COMBO = true;
   const MELEE_RELEASE = MELEE_STRIKE + MELEE_RECOVER, MELEE_TIME = MELEE_WIND + MELEE_RELEASE;
   // A strike's length, nearly instant (two frames at 60 fps), a quick tap's and a cut's alike however charged. Let go,
   // a strike comes straight down at once from wherever the wind-up had got to, already moving, and gathers speed into
@@ -122,6 +121,8 @@
   // against the day's open), the first while it is down; without a reading it changes on the timer.
   // A poke's toggle holds for TINT_HOLD seconds before the price has its say again.
   const TINT_HOLD = 8;
+  // Standalone rig and equipment previews also pose these parts without a viewer's settings.
+  const effectDetail = () => BL.characterPower?.detail ?? 2;
   const tintWanted = () => {
     const c = BL.chain && BL.chain.snapshot;
     if (!c || !(c.priceOpenUsd > 0) || !(c.priceUsd > 0)) return -1;
@@ -1113,7 +1114,7 @@
   // crew's, and other players' copies (remote-players.js). The burst names the body it came from, so the room's NPC
   // stream (npc-sync.js) passes on an NPC's sparks alone.
   const soleSparks = (fx, cave, power) => {
-    const p = cave.root.position, side = cave.traits.height * 2.5 / 16, yaw = cave.root.rotation.y;
+    const p = cave.root.position, side = Math.min(0.20, cave.traits.height * 2.5 / 16), yaw = cave.root.rotation.y;
     const dx = Math.cos(yaw) * side, dz = -Math.sin(yaw) * side;
     fx.burst(p.x - dx, p.y - cave.baseY + 0.04, p.z - dz, power, JET_SPARKS, 1.1, cave);
     fx.burst(p.x + dx, p.y - cave.baseY + 0.04, p.z + dz, power, JET_SPARKS, 1.1, cave);
@@ -2910,6 +2911,7 @@
     }
   };
   const poseHeld = (cave, controlled, elapsed, hooks, sightCamera, sightMix) => {
+    if (cave.parts.chukTrail) cave.twirlActive = false;
     if (cave.health.stunned || cave.grabbedBy) return;
     const w = cave.weapon, parts = cave.parts, gun = parts.gun, h = cave.traits.height;
     clearGunBashThrust(cave);
@@ -3112,9 +3114,13 @@
       const out = side * CHUK_OUT * h;
       setVec(parts.club.position, out, -0.62 * h, 0.08 * h);
       setVec(parts.club.rotation, Math.PI / 2, spin, 0);
+      // Keep the pose for remote targeting even when the copies are omitted from
+      // every draw pass, including shadows and reflections.
+      cave.twirlActive = !cave.ownClub;
+      const detail = effectDetail();
       for (let i = 0; i < parts.chukTrail.length; i++) {
         const ghost = parts.chukTrail[i];
-        ghost.visible = !cave.ownClub;
+        ghost.visible = cave.twirlActive && (detail === 2 || detail === 1 && i === 0);
         setVec(ghost.position, out, -0.62 * h, 0.08 * h);
         setVec(ghost.rotation, Math.PI / 2, spin + side * (i + 1) * CHUK_TRAIL, 0);
       }
@@ -4188,7 +4194,7 @@
       weapon.axeIdle = cave.traits.stoneAxe ? AXE_STICK_DELAY + AXE_STICK_BLEND : 0;
       weapon.stick = cave.traits.stoneAxe ? 1 : 0;
       Object.assign(cave, {
-        weapon,
+        weapon, primaryCombo: ctx.primaryCombo === true,
         tintTime: cave.tint ? tintWait() : 0, tintState: 0, tintHold: 0, signatureCount: 0, powered: false,
         chukAngle: CHUK_FOLD,
         meleeOut: false,
@@ -5751,6 +5757,7 @@
     const startReload = (cave = player) => {
       if (!canReload(cave) || cave.weapon.reloadHandoff) return false;
       stopBurst(cave);
+      if (ownCombo(cave)) selectWeapon(2, cave);
       cave.weapon.equipped = true;
       cave.weapon.primaryEquipped = false;
       cave.weapon.selectedSlot = 2;
@@ -5896,7 +5903,7 @@
       if (!cave || cave.grabbedBy || cave.health.stunned || !cave.weapon.primaryOwned || !cave.weapon.primaryEquipped || cave !== player && (cave.camp.burning || cave.camp.rolling) || cave.camp.seat || cave.bedTravel.mode) return false;
       const w = cave.weapon, arm = cave.parts.armR, club = cave.parts.club;
       if (w.meleeHeld) return false;
-      if (PRIMARY_COMBO && cave === player && !cave.placeClub && !cave.clubSwing) {
+      if (cave.primaryCombo && cave === player && !cave.placeClub && !cave.clubSwing) {
         resetCombo(cave);
         cave.clubSwing = "combo"; cave.comboSteps = 3;
       }
@@ -5909,7 +5916,7 @@
           else w.comboBuffer = true;
           return held;
         }
-        if (!held) return swingWeapon(cave, true) && releaseSwing(cave);
+        if (!held) return swingWeapon(cave, true, focused) && releaseSwing(cave, false, focused);
       }
       w.loadSlammed = false;
       // The chain's last move done, it waits out its pause before another; a press meanwhile is dropped.
@@ -6013,7 +6020,7 @@
       w.meleeHeld = false;
       if (cave.wandChain) w.spellAge = 0;
       const combo = cave.clubSwing === "combo";
-      // A charged combo cut is the overhead one.
+      // The Hub rewards the third release. Only a place weapon can charge straight to the spin.
       if (ownCombo(cave)) w.meleeCharge = w.comboStep === 2 ? 1 : 0;
       else if (combo && !cave.wandChain && !cancel && w.meleeCharge >= COMBO_HEAVY && !(cave.comboSteps > 0 && cave.comboSteps < 3)) { if (w.comboStep !== 2) w.comboCoiled = w.comboChained = false; w.comboStep = 2; }
       const cast = cave.clubSwing === "cast";
@@ -6507,6 +6514,7 @@
       standPose(cave);
       stopBurst(cave); stopReload(cave, true); releaseSwing(cave, true);
       clearGunBashThrust(cave); clearMeleeThrust(cave);
+      clearPrimary(cave);
       const w = cave.weapon;
       w.meleeTime = w.meleeReadyTime = w.bashTime = 0;
       w.meleeTarget.node = w.meleeTarget.owner = null;
@@ -8930,7 +8938,7 @@
         startWander(cave);
       }
     };
-    const footSparks = (cave, power) => soleSparks(ctx.fx, cave, power);
+    const footSparks = (cave, power) => { if (effectDetail()) soleSparks(ctx.fx, cave, power); };
     const runRocketJump = (cave, dt) => {
       const burning = jetpackRefills(cave) && cave.rocketJumpTime > 0 && cave.rocketJumpHeld && cave.hopV > 0 && !cave.health.stunned;
       if (!burning) cave.rocketJumpTime = 0;
@@ -8941,7 +8949,7 @@
         cave.hopV += WALK.gravity * burn * 0.5;
         cave.rocketJumpTime -= burn;
         cave.rocketPuff -= dt;
-        if (cave.rocketPuff <= 0) { cave.rocketPuff = JET_PUFF; footSparks(cave, 1); }
+        if (cave.rocketPuff <= 0) { cave.rocketPuff = effectDetail() === 2 ? JET_PUFF : JET_PUFF * 4; footSparks(cave, 1); }
       }
       cave.parts.jetpack.visible = burning;
       cave.parts.jetFlame.visible = burning;
@@ -8970,8 +8978,9 @@
       if (jet.power) {
         jet.puff -= dt;
         if (jet.puff <= 0) {
-          jet.puff = JET_PUFF;
-          jetSparks(ctx.fx, cave, jet.power);
+          const detail = effectDetail();
+          jet.puff = detail === 2 ? JET_PUFF : JET_PUFF * 4;
+          if (detail) jetSparks(ctx.fx, cave, jet.power);
         }
       }
       jet.flame.visible = jet.power > 0;
@@ -9744,6 +9753,7 @@
         const w = cave.weapon;
         clearGunBashThrust(cave);
         clearMeleeThrust(cave);
+        clearPrimary(cave);
         w.meleeTime = w.meleeReadyTime = 0;
         w.bashTime = 0;
         w.meleeTarget.node = w.meleeTarget.owner = null;
@@ -9764,6 +9774,7 @@
       cave.rocketJumpTime = 0;
       stopBurst(cave); stopReload(cave, true); releaseSwing(cave, true);
       clearGunBashThrust(cave); clearMeleeThrust(cave);
+      clearPrimary(cave);
       w.meleeTime = w.meleeReadyTime = w.bashTime = 0;
       w.meleeTarget.node = w.meleeTarget.owner = null;
       cave.stunGear.selectedSlot = w.selectedSlot;
@@ -10902,5 +10913,5 @@
       }
     };
   };
-  BL.crew = { get longLegs() { return longLegs; }, stretches, shellRig, seatPad, posePersonalChair, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, fitPetPack, poseHatRide, poseStomachRide, reseatPet, HAT_RIDE, createMagazineModel, poseMagazine, visualState, readPrimary, poseTurn, PRIMARY_COMBO, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, addJetGauge, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, PLAY_BODY, flightLift, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, builtInJetpack, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureKeyDown, signatureHelp, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { get longLegs() { return longLegs; }, stretches, shellRig, seatPad, posePersonalChair, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, fitPetPack, poseHatRide, poseStomachRide, reseatPet, HAT_RIDE, createMagazineModel, poseMagazine, visualState, readPrimary, poseTurn, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, addJetGauge, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, PLAY_BODY, flightLift, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, builtInJetpack, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureKeyDown, signatureHelp, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();

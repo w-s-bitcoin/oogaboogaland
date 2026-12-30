@@ -112,10 +112,9 @@ function outfits() {
 function crewSource(revision) {
   const code=source("crew");
   const declaration=p=>"const MELEE_WIND = "+p.wind/1000+", MELEE_STRIKE = "+p.strike/1000+", MELEE_RECOVER = "+p.recover/1000+";";
-  const timing=p=>declaration(p)+"\n  const PRIMARY_COMBO = "+!!p.combo+";";
-  const native=timing(landCombat(primaryCombat)), at=code.indexOf(native);
+  const native=declaration(landCombat(primaryCombat)), at=code.indexOf(native);
   if (at<0 || at!==code.lastIndexOf(native)) throw Error("Review the island's primary combat timing");
-  return code.replace(native,timing(landCombat(revision)));
+  return code.replace(native,declaration(landCombat(revision)));
 }
 
 export function assemble(guest,revision=primaryCombat) {
@@ -132,6 +131,7 @@ export function assemble(guest,revision=primaryCombat) {
     versionSource, "function createOogaSDK(THREE, host) {", '"use strict"; host ||= globalThis;',
     "if (!"+JSON.stringify(Object.keys(archives).map(v=>v.split(".")[1]))+".includes(THREE?.REVISION)) "+
       'throw new Error("Unsupported Three.js revision. Use '+Object.keys(archives).join(" or ")+' with one shared instance.");',
+    "const primaryCombo="+!!landCombat(revision).combo+";",
     read("host.js"), ...modules.map(name => (name==="crew" ? crewSource(revision) : source(name)).replaceAll("globalThis.BL","window.BL")),
     // The land has its own nameplates. Skip measuring the island's HUD font.
     "(function(getComputedStyle){",source("remote-players"),"})();",

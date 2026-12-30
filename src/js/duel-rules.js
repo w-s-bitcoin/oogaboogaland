@@ -16,7 +16,7 @@
   const STUN_MS = 4000;
   // Two players must stand within CHALLENGE_RANGE of each other to start one.
   const CHALLENGE_RANGE = 40;
-  // At point blank five cuts take 2.05 s, 25 full-auto body shots take 2.16 s.
+  // The page plays five consecutive cuts in 2.05 s at point blank, close to 25 full-auto body shots.
   // "charged" is the original wire name for the spin. Only the room awards it.
   const DAMAGE = Object.freeze({ shot: 4, head: 6, swing: 17, charged: 34, bash: 6 });
   const CUT_GAP = 500, SPIN_GAP = 550, CUT_WINDOW = 1100, CUT_SLACK = 100;

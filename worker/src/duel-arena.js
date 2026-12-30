@@ -130,9 +130,9 @@ export function duelArena(storage, movement, authority = false) {
       if (authority && (target.x - a.x) * Math.sin(a.yaw) + (target.z - a.z) * Math.cos(a.yaw) <= 0) return fail("aim");
       if (a.at - melee < (bash ? 280 : 140)) return fail("recovery");
       if (!bash || authority) {
-        const { at } = q.swing || {};
+        // The room counts consecutive hits in duel.hit, independently of wind-up or claimed power.
+        const at = q.swing?.at;
         if (!Number.isSafeInteger(at) || at < fighting.at || at > a.at || a.at - at > 250) return fail("swing");
-        // duel.hit counts the accepted cuts independently for each fighter.
       }
       melee = a.at;
     }

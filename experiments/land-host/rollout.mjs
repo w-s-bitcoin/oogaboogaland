@@ -1,4 +1,4 @@
-// Offline release coordinator. No builder entry points, GitHub writes, deploys
+// Release coordinator. No builder entry points, GitHub writes, deploys
 // or production credentials. The only public directories are play/ and games/.
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -8,7 +8,8 @@ import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeAdapters } from "../player-sdk/build.mjs";
 import { equipmentMarkup } from "../player-sdk/assemble.mjs";
-import { adapterFile, archives, defaultThree, primaryCombat, sdkVersion } from "../player-sdk/versions.mjs";
+import { adapterFile, archives, checkVersion, defaultThree, primaryCombat, sdkVersion } from "../player-sdk/versions.mjs";
+import { requireThreeClear } from "../player-sdk/three-maintenance.mjs";
 import { landCombat, landCombatProfiles } from "../../worker/src/land-combat.js";
 import { PROTOCOL } from "../../worker/src/land-room.js";
 import { digest } from "../player-sdk/package.mjs";
@@ -189,6 +190,7 @@ if (command==="watch") {
     console.log("SDK",state.version,state.hash,target);
     if (command==="serve") {
       if (config.accounts) throw Error("Only previews can use local visitors");
+      for (const entry of state.entries) checkVersion(entry.current.release.three);
       if (state.registryHash!==digest(json(config))) throw Error("Registry changed. Stage a new release first.");
       for (const [file,hash] of Object.entries(state.outputs))
         if (digest(readFileSync(resolve(target,file)))!==hash) throw Error("Changed preview file: "+file);
@@ -196,6 +198,7 @@ if (command==="watch") {
         player:readFileSync(resolve(target,"visitor.json"))});
     }
   } else {
+    if (config.accounts) await requireThreeClear();
     mkdirSync(dir,{recursive:true});
     const lock=resolve(store,"running");
     writeFileSync(lock,String(process.pid),{flag:"wx"});

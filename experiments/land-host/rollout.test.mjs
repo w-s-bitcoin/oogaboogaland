@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { plan, registry } from "./rollout-plan.mjs";
-import { compareSDK, requireSDK, selectCombat } from "../player-sdk/versions.mjs";
+import { compareSDK, defaultThree, requireSDK, selectCombat } from "../player-sdk/versions.mjs";
 import { landOrigin } from "../player-sdk/land-server.mjs";
 
 const coast={id:"coast",repository:"builder/coast",local:"./coast",rooms:true};
@@ -13,7 +13,7 @@ const config=registry(input);
 const build=(version,extra={})=>row=>{
   assert.ok(!row.selfHosted);
   const {id,local,repository,rooms}=row;
-  return {version,local,primaryCombat:1,release:{id,repository,rooms,origin:landOrigin(config.sites,id),file:id+"-"+version,...extra}};
+  return {version,local,primaryCombat:1,release:{id,repository,rooms,three:defaultThree,origin:landOrigin(config.sites,id),file:id+"-"+version,...extra}};
 };
 const first=plan(config,null,"1.0.0",build("1.0.0"));
 
@@ -50,6 +50,14 @@ test("rule: rolling back one land restores its bytes and a retry cannot reinstal
   assert.equal(plan(config,held,"1.0.2",build("1.0.2")).entries[0].current.version,"1.0.2");
   assert.throws(()=>plan(config,rollback,"1.0.1",null,"coast"),/No approved/);
   assert.throws(()=>plan(config,rollback,"1.0.1",null,"custom"),/installed land/);
+  for (const three of [undefined,"0.180.0","^"+defaultThree,"~"+defaultThree]) {
+    const old=structuredClone(next);
+    old.entries[0].prior.release.three=three;
+    assert.throws(()=>plan(config,old,"1.0.1",null,"coast"),/No approved/);
+    old.entries[0].current.release.three=three;
+    const result=plan(config,old,"1.0.2",()=>{throw Error("Unavailable");});
+    assert.equal(result.report[0].status,"blocked");
+  }
 });
 
 test("rule: a land can pin primary physics, accept a camera patch and hold a later swing change",()=>{

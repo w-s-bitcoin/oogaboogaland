@@ -1,6 +1,6 @@
 // Stable SDK releases. Protocol 1 packages published before ranges support 1.x.
 import { landCombat } from "../../worker/src/land-combat.js";
-export const sdkVersion = "1.3.0";
+export const sdkVersion = "1.4.0";
 // Unpinned lands keep the island's normal primary. Pins are requirements.
 export const primaryCombat = 3;
 export function requireCombat(pin,revision=primaryCombat) {
@@ -32,13 +32,12 @@ export function requireSDK(range,version=sdkVersion) {
 }
 
 // The installer selects a reviewed archive. A land can never name a URL or an npm range.
-export const defaultThree = "0.180.0";
-export const archives = Object.freeze({
-  "0.180.0":"o+qycAMZrh+TsE01GqWUxUIKR1AL0S8pq7zDkYOQw8GqfX8b8VoCKYUoHbhiX5j+7hr8XsuHDVU6+gkQJQKg9w==",
-  "0.188.0":"GaivmqgAanchd5Jcw3qV2BY6HwWjkJsYDIuG7MHFNAiVFqrJJjgUtZR+wfCNNIfoWb7pFGcI5nywzfeyvCamYg=="
-});
+export const defaultThree = "0.188.0";
+export const threeSHA512 = "GaivmqgAanchd5Jcw3qV2BY6HwWjkJsYDIuG7MHFNAiVFqrJJjgUtZR+wfCNNIfoWb7pFGcI5nywzfeyvCamYg==";
+export const archives = Object.freeze({[defaultThree]:threeSHA512});
 export function checkVersion(version) {
-  if (typeof version!=="string" || !Object.hasOwn(archives,version))
-    throw new Error("Unsupported Three.js version. Choose "+Object.keys(archives).join(" or ")+".");
+  if (version!==defaultThree || !/^0\.[1-9]\d*\.(0|[1-9]\d*)$/.test(version))
+    throw new Error("Unsupported Three.js version. Omit three to follow the SDK or use exactly "+defaultThree+".");
   return version;
 }
+checkVersion(defaultThree);

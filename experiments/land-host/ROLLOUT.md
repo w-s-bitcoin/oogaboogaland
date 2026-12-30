@@ -74,6 +74,14 @@ For account staging use a separate registry with `mode` set to `accounts`, a cha
 
 The [builder's range](../player-sdk/BUILDERS.md#adopt-future-sdk-changes) and any operator `sdk` range must both accept the candidate. Legacy packages accept stable 1.x. SDK 1.2.0 defaults to the three-cut primary on new installs. Existing releases without a recorded combat revision keep classic combat. A builder or operator can pin `primaryCombat`. When both specify a version they must agree. Every supported revision ships in the same SDK release. A compatible pinned land can therefore receive camera and movement updates while keeping its attack. Unknown or conflicting pins fail that land's upgrade. The controller also checks retained builds against the room protocol and available combat rules. Valhodl and DSB use the [native land pipeline](../native-lands/README.md) and do not enter this registry.
 
+## Three.js maintenance
+
+The [SDK pin](../player-sdk/versions.mjs) fixes one exact version and SHA-512 digest. Each build verifies the archive before reading it. The game never queries npm or GitHub. HTTPS account builds, account rollouts and the staging and production service packaging command check the pinned npm metadata and GitHub's reviewed advisories and malware notices. A changed digest, deprecation, affected version or unavailable check stops that operation. Cached local previews work offline.
+
+Schedule `node experiments/player-sdk/three-maintenance.mjs --prepare` daily on the operator machine. It also checks npm's latest stable release and, when clear, writes a proposed version and digest change under `untracked/three-updates/`. A current advisory still requires action even if a patch is ready. Review the release notes, the archive and SDK version bump. Run the pin checks, all combat contracts and a Breakwater preview with water and lighting before promoting. Rebuild any bundled addons from the same archive.
+
+An old or missing renderer pin disqualifies a retained release from fallback and rollback. Rebuild those packages with the current pin. For an affected deployed build, use the existing emergency controls as needed, then stage and deploy the verified replacement. Notify self-hosted owners to rebuild. A clean check covers published notices only.
+
 ## Holds and rollback
 
 A compatible package advances automatically. A failed package keeps its last approved release when its identity, source approval, origins, grants and operator pins still permit it. Otherwise the report marks it blocked and excludes it from the candidate. Removing a registry entry omits it from the next snapshot. A self-hosted entry is informational. An empty managed set, duplicate route or failed shared check stops publication. Never treat a failed staging run as a revocation of an already deployed game.

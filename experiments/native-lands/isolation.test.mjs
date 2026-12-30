@@ -11,6 +11,7 @@ import { operatorLab } from "../land-ops/lab.mjs";
 import { busyMonth, reading } from "../land-ops/meter.mjs";
 import { zeroUsage } from "../../scripts/phase-budget.mjs";
 import { digest } from "../player-sdk/package.mjs";
+import { defaultThree } from "../player-sdk/versions.mjs";
 import { localSites, landOrigin } from "../player-sdk/land-server.mjs";
 import { Budget } from "../../worker/src/land-operations.js";
 import { rosterSize } from "../../worker/src/land-scaling.js";
@@ -35,7 +36,7 @@ function fixture(tmp, id) {
   const sites = localSites(8270), body = "<title>" + id + " offline fixture</title>";
   const file = "land-" + id + "-" + digest(body) + ".html";
   write(tmp, "games/" + file, body);
-  write(tmp, "games/releases.json", { sites, releases: [{ id, file, origin: landOrigin(sites, id) }] });
+  write(tmp, "games/releases.json", { sites, releases: [{ id, file, three: defaultThree, origin: landOrigin(sites, id) }] });
   return tmp;
 }
 

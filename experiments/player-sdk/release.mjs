@@ -109,7 +109,8 @@ export function installLands(out,lands,runtime,sites=null,operatorCombat) {
     const css="body{margin:0;overflow:hidden}#land-root{contain:layout size;container-type:size}\n"+
       style+"\n"+(defaults?.css || "")+"\n"+aimStyles();
     const primaryCombat=selectCombat(manifest.primaryCombat,operatorCombat);
-    const code=runtime(manifest.three ?? defaultThree,primaryCombat)+"\n;\n"+script;
+    const three=checkVersion(manifest.three ?? defaultThree);
+    const code=runtime(three,primaryCombat)+"\n;\n"+script;
     // Parse only. No package install, imports, build hooks or evaluation.
     new Script(code,{filename:id+"/game.js"});
     const markup=defaults ? body.replace("<!-- OOGA -->",()=>defaults.html) :
@@ -131,6 +132,6 @@ export function installLands(out,lands,runtime,sites=null,operatorCombat) {
       '<script>'+launch+'</script></body></html>'].join("\n");
     const file="land-"+id+"-"+createHash("sha256").update(html).digest("hex")+".html";
     writeFileSync(resolve(out,file),html);
-    return sites ? {...manifest,primaryCombat,file,origin} : {...manifest,primaryCombat,file};
+    return sites ? {...manifest,three,primaryCombat,file,origin} : {...manifest,three,primaryCombat,file};
   });
 }

@@ -22,10 +22,9 @@ const combat=selectCombat(Number(args.find(s=>s.startsWith("--combat="))?.slice(
 const {oogaSDKVersion,oogaPrimaryCombat,createOogaSDK,attachOogaGame,watchOoga,oogaView,adoptOogaView}=await import(adapter+adapterFile(combat));
 assert.equal(oogaSDKVersion,sdkVersion);
 assert.equal(oogaPrimaryCombat,combat);
-// Exercise the second runtime even in a checkout that only bundles Breakwater.
-if (version!==defaultThree) loadThree(fileURLToPath(new URL("../../untracked/breakwater/",import.meta.url)),version);
-const file=version===defaultThree ? "three.cjs" : "three-"+version+".cjs";
-const {default:THREE}=await import("../../untracked/breakwater/"+file);
+// Regenerate from the verified archive, even if an older build left three.cjs here.
+loadThree(fileURLToPath(new URL("../../untracked/breakwater/",import.meta.url)),version);
+const {default:THREE}=await import("../../untracked/breakwater/three.cjs");
 assert.equal(THREE.REVISION,version.split(".")[1]);
 assert.equal(typeof THREE.WebGLRenderer,"function");
 assert.throws(()=>createOogaSDK({REVISION:"999"}),/Unsupported Three/);
@@ -1619,7 +1618,7 @@ console.log("Listen-only voice, mic denial, cancellation and late permission cle
   assert.equal(validateLand({...manifest,three:version,slug:"the-coast"}).slug,"the-coast");
   for (const slug of ["../","a/b","a--b","","A","x".repeat(49),null,["a"]])
     assert.throws(()=>validateLand({...manifest,slug}),/Invalid land.json/);
-  for (const three of ["^0.188.0","0.181.0","constructor",null,["0.188.0"]])
+  for (const three of ["^"+version,"~"+version,"0.180.0","0.181.0","latest","*",version+"-rc.1","constructor",null,[version]])
     assert.throws(()=>validateLand({...manifest,three}),/Unsupported Three/);
   assert.throws(()=>validateLand({...manifest,three:version,url:"https://example.org"}),/Invalid land.json/);
   for (const change of [{id:"../other"},{id:"world-other"},{protocol:2},{repository:"a/b/c"},
@@ -1646,8 +1645,10 @@ console.log("Listen-only voice, mic denial, cancellation and late permission cle
     write("assets.json",JSON.stringify({"lamp.bin":digest}));
     write("lamp.bin","light");
     const releases=installLands(dir,[readLand(dir)],()=>"void 0",sites);
+    assert.equal(releases[0].three,defaultThree);
     const [{origin,file}]=releases, host=new URL(origin).host;
     const load=()=>landHandler(dir,{sites,releases}), serve=load();
+    assert.throws(()=>landHandler(dir,{sites,releases:[{...releases[0],three:"0.180.0"}]}),/Unsupported Three/);
     function request(headers={},url="/"+file,method="GET") {
       const res={writeHead(status,policy){this.status=status;this.policy=policy;},end(bytes){this.bytes=bytes;}};
       serve({method,url,headers:{host,"sec-fetch-dest":"iframe",...headers}},res);

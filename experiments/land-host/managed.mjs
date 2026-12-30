@@ -5,6 +5,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { landHeaders, landOrigin } from "../player-sdk/land-server.mjs";
+import { checkVersion } from "../player-sdk/versions.mjs";
+import { requireThreeClear } from "../player-sdk/three-maintenance.mjs";
 import { releaseDigest, roomBinding } from "../../worker/src/land-binding.js";
 import { rosterSize } from "../../worker/src/land-scaling.js";
 
@@ -23,6 +25,7 @@ export function buildManaged(target, id, stage, dir, platform = "room-v1", seats
   const row = releases.find(r => r.id === id);
   const version = row && releaseDigest(row);
   if (!version || row.origin !== landOrigin(sites, id)) throw Error("Missing pinned land");
+  const three = checkVersion(row.three);
   if (stage !== "local") {
     const catalog = read(join(target, "catalog.json"));
     if (!sites.chamber.startsWith("https://") || sites.chamber !== catalog.chamber ||
@@ -73,7 +76,7 @@ export function buildManaged(target, id, stage, dir, platform = "room-v1", seats
     ...(distributed ? { vars: { LAND_MULTIPLAYER: platform, ...(elastic ? { LAND_SEATS: String(seats) } : {}) } } : {}),
     durable_objects: { bindings }, migrations
   });
-  const receipt = { id, stage, version, platform, file: row.file, bytes: body.length, origin: row.origin,
+  const receipt = { id, stage, version, platform, three, file: row.file, bytes: body.length, origin: row.origin,
     ...(elastic ? { seats } : {}),
     binding: { name: roomBinding(id), class_name: "ManagedRoom", script_name: name } };
   write("receipt.json", receipt);
@@ -82,5 +85,6 @@ export function buildManaged(target, id, stage, dir, platform = "room-v1", seats
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [target, id, stage, out, platform, seats] = process.argv.slice(2);
+  if (stage==="staging" || stage==="production") await requireThreeClear();
   console.log(buildManaged(resolve(target), id, stage, resolve(out), platform, seats === undefined ? undefined : Number(seats)));
 }

@@ -53,7 +53,7 @@ export function writeHost(target,{sites,releases,player,looks={},travel=false,ac
     if (!release.roomURL) release.managed=true;
   }
   buildDirectory(target,accounts ? null : player,looks,releases,travel || accounts,voiceTest,sites?.chamber,liveTest);
-  const hosting={sites,releases:releases.map(({id,file,origin})=>({id,file,origin}))};
+  const hosting={sites,releases:releases.map(({id,file,origin,three})=>({id,file,origin,three}))};
   if (sites) writeFileSync(resolve(games,"releases.json"),JSON.stringify(hosting,null,2)+"\n");
   if (accounts) {
     // A candidate server allowlist, kept outside the served tree. Releases

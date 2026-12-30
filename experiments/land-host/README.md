@@ -138,7 +138,6 @@ npm run build:worker-data
 node experiments/land-host/build.mjs --accounts --land=../breakwater-build/ooga/connected --source=breakwater@b9ee8a5b28b74916936288d700149102be6a8b25
 node --test worker/test/land-travel.test.mjs
 node experiments/land-host/contract.mjs
-node experiments/land-host/contract.mjs --three=0.188.0
 ```
 
 The Worker test uses an in-memory database with the OBL migrations and simulated GitHub responses. The account build rejects local character and profile overrides. It writes three outputs under `untracked/breakwater/isolated/accounts/`.

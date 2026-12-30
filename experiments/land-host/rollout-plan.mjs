@@ -1,7 +1,7 @@
 // An operator registry grants capabilities. A builder package cannot register
 // itself, expand those grants, set a destination or select its own review.
 import { landOrigin, localSites } from "../player-sdk/land-server.mjs";
-import { compareSDK, requireSDK, requireCombat, sdkRange } from "../player-sdk/versions.mjs";
+import { compareSDK, defaultThree, requireSDK, requireCombat, sdkRange } from "../player-sdk/versions.mjs";
 
 const name=value=>typeof value==="string" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value) && value.length<=48;
 const flags=["rooms","voice","duels","shell","stream","selfHosted"];
@@ -42,7 +42,7 @@ export function registry(input) {
 function allowed(entry,row,sites) {
   if (!entry || row.selfHosted) return false;
   const r=entry.release;
-  if (r.id!==row.id || r.repository!==row.repository || r.reviewId!==row.reviewId ||
+  if (r.three!==defaultThree || r.id!==row.id || r.repository!==row.repository || r.reviewId!==row.reviewId ||
       entry.local!==row.local || r.origin!==landOrigin(sites,row.id) ||
       (row.primaryCombat!==undefined && row.primaryCombat!==entry.primaryCombat) ||
       flags.some(key=>!!row[key]!==!!r[key])) return false;

@@ -2,6 +2,10 @@
 
 This unofficial pilot runs on the [personal fork](https://github.com/w-s-bitcoin/oogaboogaland/tree/codex/three-land). [Breakwater](https://github.com/w-s-bitcoin/breakwater) is a separate example repository. You can test your own land without changing OBL source or publishing anything.
 
+**First visit.** Put `land.json`, `body.html`, `style.css` and `game.js` in `ooga/connected/`. Start solo. Connect your scene with `attachOogaGame` and get one Ooga walking on your terrain. Try one local interaction such as ringing a bell. You can skip the sections on servers, voice, streaming and releases for that first visit.
+
+You own the scenery, puzzles, NPCs and local game rules. The SDK supplies visitor movement, camera, controls and appearance. For shared outcomes such as who wins a race, use a supported server rule or run your own room service. A connected game cannot install arbitrary code in the OBL backend.
+
 ## Start with an existing game
 
 Keep the original site and give the connected build its own entry or build flag. Start from your scene source. The examples below use a fictional bell tower. Replace its details with your own.
@@ -11,7 +15,7 @@ Keep the original site and give the connected build its own entry or build flag.
 3. Connect the visitor once the world is ready. Choose **one** loop below. A game can keep its own clock, postprocessing and quality settings.
 4. Write four regular files under `ooga/connected/`. The installer reads these files plus any explicitly listed assets. It runs no package scripts and loads no remote website.
 
-### 1. Choose a runtime in `land.json`
+### 1. Describe the land in `land.json`
 
 Keep the listing ID and repository. A matching local installation replaces that link in the pilot.
 
@@ -23,14 +27,13 @@ Keep the listing ID and repository. A matching local installation replaces that 
   "name": "Bell Tower",
   "description": "Walk across the village square and ring the tower bell.",
   "repository": "your-handle/bell-tower",
-  "three": "0.188.0",
   "bodies": { "oldest": "hero-1", "newest": "hero-1", "older": "upgrade", "newer": "previous" }
 }
 ```
 
 The optional `slug` sets the shareable path. The example opens at `/x/tower`. Without a slug, the ID supplies the path, as in `/x/breakwater`. Keep the slug stable across releases. IDs and slugs use up to 48 lower-case letters, digits and single internal hyphens. The prefix `world-` is reserved for IDs. The installer rejects duplicate IDs and duplicate paths, including collisions with default paths.
 
-The optional `three` defaults to **0.180.0** (Breakwater). **0.188.0** is the other supported release. The installer rejects ranges, URLs, unknown keys and unsupported protocols. Keep the ordinary HTTPS URL and release status in the [cave connection record](../../docs/cave-connections.md).
+Omit `three` like Breakwater to use the SDK's [exact Three.js pin](versions.mjs) on each build. If you declare `three`, it must match that full version, including the patch. An explicit version needs updating when the SDK pin changes. The installer rejects `^`, `~`, ranges, tags, URLs, unknown keys and unsupported protocols. Keep the ordinary HTTPS URL and release status in the [cave connection record](../../docs/cave-connections.md).
 
 The optional `bodies` declaration above matches the SDK defaults. Only `hero-1` renders today. Both endpoints are required if you declare a range. For an older look choose `upgrade` or `default`. For a newer look choose `previous` or `default`. The host resolves the body before entering the game. It shows the visitor a notice if their look changes. The land keeps the same player and attachment bindings on updates. Use `v.player.isDefault` and `v.player.version` to inspect the displayed body.
 
@@ -153,17 +156,16 @@ Send the operator your repository, full source commit and finished package for r
 
 ## Try the listing locally
 
-Use Node 22, npm and tar. From the OBL fork, point `--land` at your reviewed package. Repeat the option to install more lands. The first build fetches and verifies the selected Three.js archives.
+Use Node 22, npm and tar. From the OBL fork, point `--land` at your reviewed package. Repeat the option to install more lands. The first build fetches and verifies the pinned Three.js archive.
 
 ```sh
 npm run build
 node experiments/land-host/build.mjs
 node experiments/land-host/contract.mjs
-node experiments/land-host/contract.mjs --three=0.188.0
 node experiments/land-host/build.mjs --travel --land=../bell-tower/ooga/connected
 ```
 
-The second contract command verifies Three.js 0.188.0. It fetches the pinned archive if needed. Open [₿IFRÖST](http://127.0.0.1:8160/) and use **Menu → Map → Places → Independent lands**. Check each entry appears once and verify the source links. Walk, drag, switch views, interact, return and reenter. Check the stick and actions at phone width and after resizing. Try a permitted pet and make sure a disabled feature stays off after a look change. Stop both listeners with Ctrl+C.
+Open [₿IFRÖST](http://127.0.0.1:8160/) and use **Menu → Map → Places → Independent lands**. Check each entry appears once and verify the source links. Walk, drag, switch views, interact, return and reenter. Check the stick and actions at phone width and after resizing. Try a permitted pet and make sure a disabled feature stays off after a look change. Stop both listeners with Ctrl+C.
 
 ## Local travel consent
 
@@ -315,7 +317,7 @@ The adapter sends a random challenge for each connection. The chamber returns an
 
 ### Adopt future SDK changes
 
-The pilot packages the SDK into the installed game file. Pin the checkout commit used by the installer and the server adapter. `protocol: 1` identifies the integration contract. The `three` field selects the renderer version. The [release controller](../land-host/ROLLOUT.md) checks SDK compatibility independently. Inspect `sdk.version` and `sdk.primaryCombat` on the object returned by `createOogaSDK`.
+The pilot packages the SDK into the installed game file. Pin the checkout commit used by the installer and the server adapter. `protocol: 1` identifies the integration contract. The optional `three` field checks the renderer pin. The [release controller](../land-host/ROLLOUT.md) checks SDK compatibility independently. Inspect `sdk.version` and `sdk.primaryCombat` on the object returned by `createOogaSDK`.
 
 Protocol 1 packages without an SDK range accept stable 1.x releases. To specify an inclusive minimum and exclusive upper bound, add these optional fields to `land.json`.
 

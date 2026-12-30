@@ -5,6 +5,7 @@ import {readFileSync} from "node:fs";
 import {createServer} from "node:http";
 import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
+import {checkVersion} from "./versions.mjs";
 
 export function localSites(port) {
   if (!Number.isInteger(port) || port<1024 || port>65534) throw new Error("Choose a loopback port between 1024 and 65534");
@@ -30,7 +31,8 @@ export function landOrigin({chamber,lands},id) {
 // Keep exactly the verified bytes. Only serve exact frame paths from memory.
 export function landHandler(dir,{sites,releases}) {
   const files=new Map();
-  for (const {id,file,origin} of releases) {
+  for (const {id,file,origin,three} of releases) {
+    checkVersion(three);
     if (origin!==landOrigin(sites,id) || files.has(origin) ||
         !/^land-[a-z0-9-]+-[a-f0-9]{64}\.html$/.test(file)) throw new Error("Invalid release: "+id);
     const bytes=readFileSync(resolve(dir,file));

@@ -24,15 +24,17 @@ function webgl(member) {
 export function loadThree(out,version=defaultThree) {
   checkVersion(version);
   const archive=resolve(out,"three-"+version+".tgz");
-  if (!existsSync(archive)) execFileSync("npm",["pack","three@"+version,"--ignore-scripts","--silent"],{cwd:out});
+  if (!existsSync(archive)) execFileSync("npm",["pack","three@"+version,"--registry=https://registry.npmjs.org","--ignore-scripts","--silent"],{cwd:out});
   const pkg=readFileSync(archive);
   if (createHash("sha512").update(pkg).digest("base64")!==archives[version])
     throw new Error("Unexpected Three.js archive for "+version);
   const member=name=>execFileSync("tar",["-xzOf","-","package/"+name],{
     input:pkg,encoding:"utf8",maxBuffer:5*1024*1024
   });
-  const code=version===defaultThree ? member("build/three.cjs") : webgl(member);
+  const meta=JSON.parse(member("package.json"));
+  if (meta.name!=="three" || meta.version!==version) throw Error("Unexpected Three.js package");
+  const code=webgl(member);
   const license="/* "+member("LICENSE")+" */\n";
-  writeFileSync(resolve(out,version===defaultThree ? "three.cjs" : "three-"+version+".cjs"),license+code);
+  writeFileSync(resolve(out,"three.cjs"),license+code);
   return {member,script:license+"const THREE = (() => { const exports = {};\n"+code+"\nreturn exports; })();"};
 }

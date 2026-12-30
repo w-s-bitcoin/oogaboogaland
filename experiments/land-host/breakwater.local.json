@@ -10,7 +10,8 @@
       "rooms": true,
       "duels": true,
       "voice": true,
-      "shell": true
+      "shell": true,
+      "stream": true
     }
   ]
 }

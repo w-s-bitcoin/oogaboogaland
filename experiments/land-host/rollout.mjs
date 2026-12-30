@@ -108,7 +108,7 @@ function prepare(config,registryPath,dir,rollback) {
         release.reviewId=reviewId;
       }
       approveRooms([release],row.rooms ? [id] : [],row.voice ? [id] : [],row.duels ? [id] : []);
-      approveShells([release],row.shell ? [id] : [],sites);
+      approveShells([release],row.shell ? [id] : [],sites,row.stream ? [id] : []);
       return {release,local,version:sdkVersion,hash,primaryCombat:release.primaryCombat,roomProtocol:PROTOCOL};
     }
     const state=plan(config,previous,sdkVersion,install,rollback);

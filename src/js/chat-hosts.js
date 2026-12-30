@@ -411,6 +411,9 @@
     const gameplay = BL.chatGameplay.create(chats, space.parts.list, make, button, !openIsland, signal);
     const starter = startDialog({ openIsland, submit: async (body) => {
       if (body.zone === "live" && openIsland) return openIsland(body.title);
+      const source = BL.landHost?.broadcast;
+      if (body.zone === "live" && BL.landHost?.away && !source?.safe)
+        return "Go Live needs a shared public view in a supported land.";
       const placed = body.zone === "live" && BL.broadcastCamera.detached;
       const answer = await chats.start(body);
       if (listeners.signal.aborted || !starter.node.open) return "";
@@ -418,7 +421,7 @@
       const entry = parseEntry({ ...answer.chat, host: { login: state.session.identity.login } });
       // The host is on stage from the start, muted, as in X Spaces: once the snapshot is here they speak (`update`),
       // the microphone asked for on the strength of this Start chat press.
-      if (entry) { if (entry.zone === "live") gameplay.start(entry.id, placed); wantSpeak = entry.id; chats.open(entry); }
+      if (entry) { if (entry.zone === "live") gameplay.start(entry.id, placed, source); wantSpeak = entry.id; chats.open(entry); }
       return "";
     } });
     startOpen.addEventListener("click", () => starter.open(state.session.identity.display, startZone()), { signal });

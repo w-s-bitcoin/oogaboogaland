@@ -23,6 +23,10 @@ if (external.length && !rooms.length) throw new Error("Approve --rooms=<land-id>
 const duels=process.argv.slice(2).filter(p=>p.startsWith("--duels=")).map(p=>p.slice(8));
 const voice=process.argv.slice(2).filter(p=>p.startsWith("--voice=")).map(p=>p.slice(8));
 const shells=process.argv.slice(2).filter(p=>p.startsWith("--shell=")).map(p=>p.slice(8));
+const streams=process.argv.slice(2).filter(p=>p.startsWith("--stream=")).map(p=>p.slice(9));
+const liveTest=process.argv.includes("--live-test");
+if (liveTest && (!travel || accounts || !streams.length)) throw Error("Use --live-test only with local --travel and --stream=<land-id>");
+if (streams.some(id=>!shells.includes(id))) throw Error("Approve --shell=<land-id> before enabling Go Live");
 if (shells.length && !travel && !accounts) throw Error("The OBL shell needs an isolated visit");
 const voiceTest=process.argv.includes("--voice-test");
 if (voice.some(id=>!rooms.includes(id))) throw new Error("Approve --rooms=<land-id> before enabling voice");
@@ -72,7 +76,7 @@ const runtimes=new Map([[defaultThree,loadThree(out).script]]);
 const approved=process.argv.slice(2).filter(arg=>arg.startsWith("--reviewed="));
 if (approved.length && !sites) throw new Error("Reviewed releases require --travel or --accounts");
 const base=approved.length ? resolve(out,"reviewed") : out;
-const target=sites ? resolve(base,"isolated",accounts ? "accounts" : shells.length ? (voiceTest ? "shell-test" : "shell") : external.length ? "verified" : rooms.length ? "rooms" : "travel") : base;
+const target=sites ? resolve(base,"isolated",accounts ? "accounts" : liveTest ? "live-test" : shells.length ? (voiceTest ? "shell-test" : "shell") : external.length ? "verified" : rooms.length ? "rooms" : "travel") : base;
 const play=resolve(target,"play"), games=sites ? resolve(target,"games") : play;
 mkdirSync(play, { recursive: true });
 mkdirSync(games, { recursive: true });
@@ -111,8 +115,8 @@ if (accounts || travel || process.argv.includes("--bifrost") || extra.length) {
   }
   if (travel && external.length && rooms.some(id=>!releases.find(r=>r.id===id).roomURL))
     throw new Error("Use separate local previews for verified and chamber-hosted rooms");
-  approveShells(releases,shells,sites);
-  writeHost(target,{sites,releases,player,looks,travel,accounts,voiceTest});
+  approveShells(releases,shells,sites,streams);
+  writeHost(target,{sites,releases,player,looks,travel,accounts,voiceTest,liveTest});
   console.log("Installed",releases.map(row=>row.name).join(", "));
   if (travel) await servePreview(target,{sites,releases,player});
   console.log(resolve(play,"index.html"));

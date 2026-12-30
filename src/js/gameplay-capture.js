@@ -46,15 +46,15 @@
     if (!safe || !drawn) return pause();
     if (!camera.detached && current.due()) current.draw(canvas,camera.fade,coverReady ? layer.canvas : null);
   };
+  // The director stops while a land owns the viewport. Its last island
+  // frame and soundscape must never stand in for an isolated land.
+  const allowed = () => BL.landHost?.away ? !!BL.landHost.broadcast?.safe : safe;
   const open = (blocked) => {
-    if (!safe || current) throw Error("Gameplay paused");
+    if (!allowed() || current) throw Error("Gameplay paused");
     const canvas = document.createElement("canvas"), context = canvas.getContext("2d", { alpha: false });
     const stream = canvas.captureStream(30), picture = stream.getVideoTracks()[0];
     if (!context || !picture) { picture?.stop(); throw Error("Capture unavailable"); }
     let sound;
-    try { sound = BL.sound.soundscape(); }
-    catch (error) { picture.stop(); throw error; }
-    stream.addTrack(sound.track);
     let last = -Infinity, height = 720, due = false;
     const close = () => {
       if (current !== capture) return;
@@ -89,8 +89,12 @@
         } catch { pause(); }
       }
     };
+    try {
+      sound = BL.landHost?.away ? BL.landHost.broadcast.open(capture) : BL.sound.soundscape();
+      stream.addTrack(sound.track);
+    } catch (error) { sound?.close(); picture.stop(); throw error; }
     current = capture;
     return capture;
   };
-  BL.gameplayCapture = { prepare, cover, frame, open, pause, get safe() { return safe; } };
+  BL.gameplayCapture = { prepare, cover, frame, open, pause, get safe() { return allowed(); } };
 })();

@@ -11,6 +11,7 @@
       "duels": true,
       "voice": true,
       "shell": true,
+      "stream": true,
       "primaryCombat": 2
     }
   ]

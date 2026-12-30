@@ -70,6 +70,7 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
     if (!pilot) return;
     // Suspending the pilot releases pet control. Snapshot it before the prompt.
     const v=active={pilot,handle,release,accountOnly,view:oogaView(pilot),ready:false,leaving:false};
+    BL.gameplayCapture?.pause();
     document.exitPointerLock?.();
     pilot.setActive(false);
     try {
@@ -189,6 +190,7 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
   BL.landHost=Object.freeze({
     accountOnly,
     get shell() { return active?.shell; },
+    get broadcast() { return active?.broadcast; },
     get away() { return !!active; }, close:depart, playable:routes.playable,
     replaces:id=>replaced.has(id),
     entries:pilot=>installed.map(row=>({

@@ -430,6 +430,8 @@ During live publication other players see a blinking tally on the camera. In fir
 
 ### Gameplay signaling
 
+The [hosted land pilot](../experiments/land-host/README.md#test-go-live-in-breakwater) supports My View in approved shared rooms. A host chooses Go Live in OBL. Watchers use the usual Watch gameplay button without installing the land or taking a player slot there. A private view, lost seat or return to ₿IFRÖST pauses the broadcast. Choose Resume in a supported public area to share again. The land cannot start a chat or operate the camera controls.
+
 The authenticated media route accepts `gameplay` only inside a Go Live room. The island host publishes one picture and one game-audio track. Each viewer negotiates a separate receive session after Watch gameplay. The server binds each negotiation to the current socket. The room reserves at most 25 seats including in-flight negotiations, expires incomplete negotiations after 30 seconds and releases them on close. A paused or stopped publication drains all of its viewers. The stage, voice leases and room text continue. Stop gameplay converts the chat to Voice Only and releases the directory reservation.
 
 ### Share and Watch

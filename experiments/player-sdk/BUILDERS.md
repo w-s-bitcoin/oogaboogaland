@@ -217,6 +217,28 @@ The chamber supplies **Join voice**, **Turn mic on**, **Mute mic** and **Leave v
 
 The [local preview](../land-host/README.md#test-nearby-voice) uses a small-room relay over the authenticated room socket. Each active speaker sends up to 25 frames per second of 16 kHz mono audio, about 16 kB/s before transport overhead for each receiving connection. Budget for fan-out. The pilot drops stale and backlogged frames. Production use needs measured capacity limits, moderation and network testing. A larger service can replace this relay behind the chamber without changing land code.
 
+## Ooga Chat Go Live
+
+Starting with SDK 1.3, request `"gameplayBroadcast": true` alongside `"multiplayer": true` in `land.json`. Set your SDK minimum to `1.3.0` if you use these methods. The operator must approve this release for streaming, shared rooms and the OBL shell. Eligibility, Start, Watch, mute, Stop and resuming after a privacy pause belong to OBL.
+
+For `attachOogaGame` with an SDK-driven `frame`, supply `gameplayPublic: visit => inPublicWorld`. Return true only immediately after the public world was drawn. The SDK skips paused views. With your own render loop call `visit.broadcastFrame()` directly after each draw, including changes to private views.
+
+For `connectOogaLand`, keep the returned channel. Supply the world canvas immediately after rendering, before compositing any private content. Call `broadcastFrame(null)` **before** opening a private view, entering a loading screen or suspending your loop. Pass a separate, optional `gameSound` function returning a Web Audio node for public effects. Keep that bus free of speech, private prompts and unlicensed material. A browser without the audio bridge can share silent gameplay.
+
+```js
+const visit = connectOogaLand({ ...callbacks, gameSound: () => publicEffects });
+function draw() {
+  if (inPrivateView) {
+    visit.broadcastFrame(null);
+    return drawPrivateView();
+  }
+  renderer.render(world, camera);
+  visit.broadcastFrame(renderer.domElement);
+}
+```
+
+Keep the HUD in the document or render it separately. OBL can limit the type, size and timing of frames. It cannot decide whether a pixel or sound from builder code is private. Review this boundary for each release. The chamber requests at most one outstanding picture. Leaving the room closes that channel. No stage, device or account access is delegated. See the [two-player walkthrough](../land-host/README.md#test-go-live-in-breakwater).
+
 ## Optional duels
 
 Keep the normal visitor weapons and add these fields to `land.json` for a flat, open arena. Coordinates are in metres. The floor is the walking height for the Ooga's feet. Keep walls, cover and moving props outside the rectangle. Breakwater uses the clear section of the pier.

@@ -55,7 +55,7 @@
     let room = null, host = false, peer = null, startId = "", startPlaced = false, localMute = false, globalMute = false;
     let waiting = "", retry = 0, attempts = 0, poor = false, paused = false, full = false, connection = "";
     // `wanted`: this viewer pressed Watch and has not closed it. `halted`: why their picture waits for Try again.
-    let wanted = false, halted = "";
+    let wanted = false, halted = "", startSource;
     const control = (action, fields) => chats.media(room.id).call("gameplay", { connection, action, ...fields });
     const paint = () => {
       if (camera) camera.show(!!room && host);
@@ -123,10 +123,11 @@
     const lost = (p) => {
       if (p !== peer) return;
       // A reconnect destroys the placed lens. Never silently put My View on air.
-      if (host && BL.broadcastCamera.detached) return privacy();
+      if (host && (BL.broadcastCamera.detached || BL.landHost?.away)) return privacy();
       cancel();
       waiting = host ? "Reconnecting" : "Reconnecting to gameplay…";
       if (++attempts <= 3 && !paused) retry = setTimeout(() => {
+        if (host && BL.landHost?.away) return privacy();
         retry = 0;
         if (!host && room?.chat?.gameplay?.phase !== "live") { waiting = ""; paint(); return; }
         connect();
@@ -338,12 +339,13 @@
         startId = "";
         // A scene or safety change can remove the selected lens between
         // Start and the first room snapshot. Require explicit resume then.
-        if (startPlaced && !BL.broadcastCamera.detached) { paused = true; paint(); }
+        if (startSource !== BL.landHost?.broadcast || startPlaced && !BL.broadcastCamera.detached) { paused = true; paint(); }
         else connect();
+        startSource = undefined;
       }
     };
     signal.addEventListener("abort", () => { if (camera) { camera.show(false); BL.broadcastCamera.stop(); } cancel(); box.remove(); }, { once: true });
-    return { update, close: cancel, start(id, placed) { startId = id; startPlaced = placed; } };
+    return { update, close: cancel, start(id, placed, source) { startId = id; startPlaced = placed; startSource = source; } };
   };
   BL.chatGameplay = { create, reason };
 })();

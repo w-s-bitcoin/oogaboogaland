@@ -30,7 +30,7 @@ export function approveRooms(releases,rooms,voice,duels) {
   }
 }
 
-export function approveShells(releases,shells,sites) {
+export function approveShells(releases,shells,sites,streams=[]) {
   // A builder cannot opt into the persistent OBL page or its voice policy.
   for (const id of shells) {
     const release=releases.find(row=>row.id===id);
@@ -38,12 +38,18 @@ export function approveShells(releases,shells,sites) {
       throw Error("The shell pilot requires an isolated land with OBL-hosted rooms");
     release.shell=true;
   }
+  for (const id of streams) {
+    const r=releases.find(row=>row.id===id);
+    if (!r?.gameplayBroadcast || !r.rooms || !shells.includes(id) || r.roomURL)
+      throw Error("Go Live requires gameplayBroadcast, an approved shell and OBL-hosted rooms for "+id);
+    r.stream=true;
+  }
 }
 
 const second={character:{handle:"Tidewalker",generated:true,joined:1,lastCommit:1}};
-export function writeHost(target,{sites,releases,player,looks={},travel=false,accounts=false,voiceTest=false}) {
+export function writeHost(target,{sites,releases,player,looks={},travel=false,accounts=false,voiceTest=false,liveTest=false}) {
   const games=resolve(target,"games"), play=resolve(target,"play");
-  buildDirectory(target,accounts ? null : player,looks,releases,travel || accounts,voiceTest,sites?.chamber);
+  buildDirectory(target,accounts ? null : player,looks,releases,travel || accounts,voiceTest,sites?.chamber,liveTest);
   const hosting={sites,releases:releases.map(({id,file,origin})=>({id,file,origin}))};
   if (sites) writeFileSync(resolve(games,"releases.json"),JSON.stringify(hosting,null,2)+"\n");
   if (accounts) {
@@ -63,7 +69,7 @@ export function writeHost(target,{sites,releases,player,looks={},travel=false,ac
   }
   if (travel && releases.some(row=>row.rooms)) {
     buildDirectory(target,Buffer.from(JSON.stringify(second)),{second:true,
-      pets:{format:1,active:"bearded-dragon",sizes:{"bearded-dragon":85}}},releases,true,voiceTest,sites.chamber);
+      pets:{format:1,active:"bearded-dragon",sizes:{"bearded-dragon":85}}},releases,true,voiceTest,sites.chamber,liveTest);
   }
 }
 

@@ -14,7 +14,7 @@ export function controls() {
 export function writeAdapters(out,guest) {
   mkdirSync(out,{recursive:true});
   const wire=read("../../worker/src/land-wire.js").replaceAll("export ","");
-  const adapters=new Map(), common=[read("crossing.js"),wire,read("visitor.js"),read("game.js")].join("\n");
+  const adapters=new Map(), common=[read("crossing.js"),wire,read("broadcast.js"),read("visitor.js"),read("game.js")].join("\n");
   const markup=controls();
   writeFileSync(resolve(out,"ooga-controls.html"),markup.html);
   writeFileSync(resolve(out,"ooga-controls.css"),markup.css+"\n"+aimStyles());

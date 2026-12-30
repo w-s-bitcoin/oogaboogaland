@@ -22,7 +22,9 @@ export function validateLand(row) {
   const bodies=row && Object.hasOwn(row,"bodies"), multiplayer=row && Object.hasOwn(row,"multiplayer");
   const arena=row && Object.hasOwn(row,"duelArena"), voice=row && Object.hasOwn(row,"proximityVoice");
   const sdk=row && Object.hasOwn(row,"sdk"), combat=row && Object.hasOwn(row,"primaryCombat");
-  if (!row || Object.keys(row).length!==5+Number(versioned)+Number(named)+Number(bodies)+Number(multiplayer)+Number(arena)+Number(voice)+Number(sdk)+Number(combat) ||
+  const broadcast=row && Object.hasOwn(row,"gameplayBroadcast");
+  if (!row || Object.keys(row).length!==5+Number(versioned)+Number(named)+Number(bodies)+Number(multiplayer)+Number(arena)+Number(voice)+Number(sdk)+Number(combat)+Number(broadcast) ||
+      (broadcast && (row.multiplayer!==true || row.gameplayBroadcast!==true)) ||
       (combat && (!Number.isSafeInteger(row.primaryCombat) || row.primaryCombat<1)) ||
       (voice && (row.multiplayer!==true || row.proximityVoice!==true)) ||
       (arena && (row.multiplayer!==true || !validLandArena(row.duelArena))) ||
@@ -30,7 +32,7 @@ export function validateLand(row) {
       !slug(row.id) || row.id.startsWith("world-") || (named && !slug(row.slug)) ||
       !text(row.name,64) || !text(row.description,240) ||
       !text(row.repository,140) || !/^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9._-]*$/i.test(row.repository))
-    throw new Error("Invalid land.json. Expected protocol 1, id, name, description and repository, with optional slug, sdk, primaryCombat, three, bodies, multiplayer, proximityVoice and duelArena.");
+    throw new Error("Invalid land.json. Expected protocol 1, id, name, description and repository, with optional slug, sdk, primaryCombat, three, bodies, multiplayer, gameplayBroadcast, proximityVoice and duelArena.");
   if (sdk) sdkRange(row.sdk);
   if (versioned) checkVersion(row.three);
   if (bodies) characterVersions.declare(row.bodies);

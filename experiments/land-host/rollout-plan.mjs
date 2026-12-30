@@ -4,7 +4,7 @@ import { landOrigin, localSites } from "../player-sdk/land-server.mjs";
 import { compareSDK, requireSDK, requireCombat, sdkRange } from "../player-sdk/versions.mjs";
 
 const name=value=>typeof value==="string" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value) && value.length<=48;
-const flags=["rooms","voice","duels","shell","selfHosted"];
+const flags=["rooms","voice","duels","shell","stream","selfHosted"];
 const keys=["id","repository","local","reviewId","sdk","primaryCombat",...flags];
 export function registry(input) {
   const {mode,channel,lands,port}=input;
@@ -21,6 +21,7 @@ export function registry(input) {
         Object.keys(row).some(key=>!keys.includes(key)) ||
         ("primaryCombat" in row && (!Number.isSafeInteger(row.primaryCombat) || row.primaryCombat<1)) ||
         flags.some(key=>key in row && typeof row[key]!=="boolean") ||
+        (row.stream && (!row.shell || !row.rooms || selfHosted)) ||
         ((row.duels || row.voice) && !row.rooms)) throw Error("Invalid or duplicate registration: "+id);
     ids.add(id);
     landOrigin(sites,id);

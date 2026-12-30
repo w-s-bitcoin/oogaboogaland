@@ -37,6 +37,7 @@ function askLandVisit(BL,visit,open,cancel) {
   el("land-duel-notice").textContent=(release.roomURL ? " The independent server at "+new URL(release.roomURL).host+
     " receives your public Ooga, a land-specific ID and your connection address." : "")+
     (release.duels ? " Duels at "+release.duels.name+" require both players to agree." : "")+
+    (release.stream ? " Other players can livestream this public room on Ooga Chat. Nearby voice stays private." : "")+
     (release.voice ? " Nearby voice is optional. If you turn your mic on, the "+
       (release.roomURL ? "independent" : "OBL")+" room server receives your audio and relays it to nearby participants." : "");
   el("land-sharing").hidden=signIn || !release.rooms || !stillHere();

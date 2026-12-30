@@ -2,7 +2,7 @@
 // Use visit.step(dt) in the game's loop, or supply frame() to run one SDK-owned loop.
 function attachOogaGame(THREE, {
   scene, camera, renderer, canvas=renderer.domElement, resize, ready, changed, dispose,
-  frame, paused, action, ability, roomChanged, roomPulse, duelChanged, ...options
+  frame, paused, action, ability, roomChanged, roomPulse, duelChanged, gameplayPublic, gameSound, ...options
 }, host=window) {
   if (!(scene instanceof THREE.Scene) || !(camera instanceof THREE.PerspectiveCamera))
     throw new Error("Use the supplied THREE instance for the scene and perspective camera");
@@ -26,6 +26,7 @@ function attachOogaGame(THREE, {
     get actions() { return player?.actions; },
     get walking() { return !!route; },
     get paused() { return held; },
+    broadcastFrame() { channel.broadcastFrame(!held && gameplayPublic?.(visit)===true ? canvas : null); },
     get speed() { return player.state.speed; },
     leave() { channel.leave(); }
   };
@@ -93,9 +94,13 @@ function attachOogaGame(THREE, {
     const dt=last===undefined ? 0 : Math.min(.05,(now-last)/1000);
     last=now;
     step(dt);
-    if (!closed) frame(dt,visit);
+    if (!closed) {
+      frame(dt,visit);
+      visit.broadcastFrame();
+    }
   }
   const channel=connectOogaLand({
+    gameSound,
     resize(w,h) {
       width=w;
       height=h;

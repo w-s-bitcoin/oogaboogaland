@@ -42,6 +42,20 @@ The [shell](shell.js) leaves OBL's own voice connection running and changes the 
 
 In local test mode a [synthetic link](link-fixture.js) uses a same-origin browser channel to exercise audio continuity across navigation. The nearby test uses the actual local room relay. Verify signed-in linked speech and revocation on staging before rollout. Standard external visits and self-hosted room servers retain the modal visit and disconnect island voice. See [native lands](../native-lands/README.md) for the existing-URL version of this design.
 
+## Test Go Live in Breakwater
+
+Rebuild OBL and the local [Breakwater package](../player-sdk/BUILDERS.md#ooga-chat-go-live) first. In the SDK checkout run
+
+```sh
+node experiments/land-host/build.mjs --travel --rooms=breakwater --shell=breakwater --stream=breakwater --live-test --voice=breakwater --voice-test --duels=breakwater --land=untracked/breakwater/shell-build/ooga/connected --port=8234
+```
+
+1. Open [the host](http://127.0.0.1:8234/x/breakwater) and [Tidewalker](http://127.0.0.1:8234/second/x/breakwater) in two visible windows of one browser profile. On each, check **Join the shared room** and visit as your Ooga.
+2. From the first player's Menu open Ooga Chat. Choose **Start a chat → Go Live → Start**. Keep the host visible. On the other side open Ooga Chat, join the listed chat as a listener and press **Watch gameplay**. The picture excludes the host's menus. Walk up to the bell and ring it.
+3. Mute game sound, then unmute it. Return the host to ₿IFRÖST. Gameplay pauses and the viewer stays in Ooga Chat. **Stop** ends gameplay and leaves voice available.
+
+Run `node experiments/land-host/live-check.mjs 8234` against the same server with no other fixture windows open to exercise the flow in disposable Chrome. The local adapter uses synthetic chat accounts and voice, a same-origin browser channel for signaling and two real WebRTC connections for gameplay. It never contacts a live media service. The account build omits this adapter. Use the registry's `stream` grant or `--stream=<id>` only for reviewed public game feeds. Confirm live SFU playback and moderation separately in authorized staging.
+
 ## Verified self-hosted preview
 
 With a current connected package, Node 22 with built-in SQLite and Deno 2, run this from the SDK checkout.

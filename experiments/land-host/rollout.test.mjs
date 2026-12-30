@@ -79,6 +79,13 @@ test("rule: local packages cannot become account releases or inherit withdrawn g
   assert.throws(()=>registry({...input,sites,mode:"accounts"}),/Local packages/);
   assert.throws(()=>registry({...input,lands:[coast,coast]}),/duplicate/);
   assert.throws(()=>registry({...input,lands:[{...pier,voice:true}]}),/Invalid/);
+  assert.throws(()=>registry({...input,lands:[{...coast,stream:true}]}),/Invalid/);
+  assert.throws(()=>registry({...input,lands:[{...custom,rooms:true,shell:true,stream:true}]}),/Invalid/);
+  const streaming=registry({...input,lands:[{...coast,shell:true,stream:true}]});
+  const live=plan(streaming,null,"1.3.0",build("1.3.0",{shell:true,stream:true}));
+  assert.equal(live.entries.length,1);
+  const revoked=registry({...input,lands:[{...coast,shell:true}]});
+  assert.equal(plan(revoked,live,"1.3.1",()=>{throw Error("broken");}).entries.length,0);
   const held=plan(registry({...input,lands:[{...coast,rooms:false},pier]}),first,"1.1.0",()=>{throw Error("Rejected");});
   assert.deepEqual(held.report.map(r=>r.status),["blocked","held"]);
   assert.equal(held.entries.length,1);

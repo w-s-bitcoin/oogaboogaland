@@ -8,8 +8,10 @@ import {versionSource} from "../player-sdk/assemble.mjs";
 const read=path=>readFileSync(new URL(path,import.meta.url),"utf8");
 const hash=text=>"'sha256-"+createHash("sha256").update(text).digest("base64")+"'";
 const data=value=>Buffer.from(JSON.stringify(value)).toString("base64");
-export function buildDirectory(out,player,{pets,movements,second=false},releases,travel=false,voiceTest=false,chamber) {
+export function buildDirectory(out,player,{pets,movements,second=false},releases,travel=false,voiceTest=false,chamber,liveTest=false) {
   const accounts=player===null;
+  if (liveTest && (accounts || !travel || new URL(chamber).hostname!=="127.0.0.1"))
+    throw Error("Local Go Live needs a loopback fixture");
   const voice=travel && releases.some(r=>r.voice);
   // Worklet modules use script-src. Pin this chamber file alongside the
   // inline hashes without opening up the rest of the site's scripts.
@@ -17,12 +19,14 @@ export function buildDirectory(out,player,{pets,movements,second=false},releases
   if (voice && !second) writeFileSync(resolve(out,"play/land-voice.js"),read("../player-sdk/land-voice.js"));
   const tone=voiceTest && !accounts ? (second ? 750 : 500) : 0;
   const route=accounts ? "scene=bifrost&chain=0&mempool=0&rate=0&oogatron=0&repos=0&welcome=0" :
-    "debug=1&scene=bifrost&net=0&chain=0&pos=0&welcome=0&nosim=1&character="+encodeURIComponent(JSON.parse(player).character.handle);
+    "debug=1&scene=bifrost&net=0&chain=0&pos=0&welcome=0&nosim=1&character="+encodeURIComponent(JSON.parse(player).character.handle)+(liveTest ? "&chats=fixture" : "");
   const setup=second ? 'const landStart=location.pathname;history.replaceState(null,"","/second.html?'+route+'");' :
     'const landStart=location.hash.slice(1);history.replaceState(null,"",(location.pathname==="/" ? "/index.html" : location.pathname)+"?'+route+'");';
   const code=[versionSource,read("../player-sdk/crossing.js"),read("../player-sdk/land-routes.js"),
     read("../player-sdk/land-host.js"),travel ? read("../../worker/src/land-wire.js").replaceAll("export ","")+"\n"+
-      read("shell.js")+"\n"+(tone && releases.some(r=>r.shell) ? read("link-fixture.js")+"\n" : "")+
+      read("shell.js")+"\n"+read("broadcast.js")+"\n"+
+      (liveTest ? read("live-fixture.js")+"\nBL.landChatFixture=landChatFixture("+second+");\n" : "")+
+      (tone && releases.some(r=>r.shell) ? read("link-fixture.js")+"\n" : "")+
       (voice ? "const landTestTone="+tone+";\n"+read("voice-panel.js")+"\n" : "")+
       read("duel-panel.js")+"\n"+read("room-client.js")+"\n"+read("travel.js") : "",accounts ? read("accounts.js") : read("directory.js")].join("\n");
   const css=read("directory.css")+read("../player-sdk/crossing.css")+(travel ? read("travel.css") : "");

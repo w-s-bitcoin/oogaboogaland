@@ -1,13 +1,15 @@
 // A land supplies its world, canvas and draw loop. The SDK owns the visit protocol.
 // A fresh sandbox receives one visitor and is destroyed on return.
-function connectOogaLand({open, resize, start, changed, roomChanged, roomPulse, duelChanged, shellChanged, dispose}, host=window) {
+function connectOogaLand({open, resize, start, changed, roomChanged, roomPulse, duelChanged, shellChanged, gameSound, dispose}, host=window) {
   if (host.parent===host || host.origin!=="null") throw new Error("Open this land through ₿IFRÖST");
   const {port1:port,port2}=new MessageChannel();
+  const broadcast=oogaBroadcast(host,gameSound);
   let rig, revision=0, pending=null, applying=false, closed=false, firstFrame;
   let room=null, duel=null;
   function close() {
     if (closed) return;
     closed=true;
+    broadcast.close();
     room=null;
     pending=null;
     if (firstFrame!==undefined) host.cancelAnimationFrame(firstFrame);
@@ -39,6 +41,7 @@ function connectOogaLand({open, resize, start, changed, roomChanged, roomPulse, 
     duelChanged?.(duel);
   }
   function roster({status,self,slot,flags=0,players}) {
+    if (status!=="joined" || self!==room?.self) broadcast.close();
     if (duel && (status!=="joined" || self!==room?.self)) match(null);
     // A saved callback cannot send into a replacement seat or a later visit.
     const send=data=>{
@@ -52,10 +55,14 @@ function connectOogaLand({open, resize, start, changed, roomChanged, roomPulse, 
       activate:key=>send({action:"activate",key})});
     roomChanged?.(room);
   }
-  port.onmessage=async({data:m})=>{
+  port.onmessage=async({data:m,ports})=>{
     if (closed) return;
     try {
       if (m?.op==="leave") { leave(); return; }
+      if (m?.op==="broadcast" && room?.status==="joined" && ports?.length===1) {
+        broadcast.connect(ports[0]);
+        return;
+      }
       if (m?.op==="shell") {
         if (Number.isFinite(m.volume) && m.volume>=0 && m.volume<=1 && Number.isSafeInteger(m.width) && m.width>=0)
           shellChanged?.({volume:m.volume,width:m.width});
@@ -129,5 +136,5 @@ function connectOogaLand({open, resize, start, changed, roomChanged, roomPulse, 
   // A static offline build still lives beside its chamber.
   const chamber=host.document.getElementById("ooga-parent")?.content || host.location.origin;
   host.parent.postMessage("ooga.land.1",chamber,[port2]);
-  return {leave};
+  return {leave,broadcastFrame:broadcast.frame};
 }

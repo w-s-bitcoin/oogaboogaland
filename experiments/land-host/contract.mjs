@@ -1588,6 +1588,10 @@ console.log("Listen-only voice, mic denial, cancellation and late permission cle
   assert.throws(()=>validateLand({...manifest,multiplayer:"yes"}),/Invalid land.json/);
   assert.throws(()=>validateLand({...manifest,rooms:true}),/Invalid land.json/);
   assert.throws(()=>validateLand({...manifest,shell:true}),/Invalid land.json/);
+  assert.throws(()=>validateLand({...manifest,stream:true}),/Invalid land.json/);
+  assert.throws(()=>validateLand({...manifest,gameplayBroadcast:true}),/Invalid land.json/);
+  assert.throws(()=>validateLand({...manifest,multiplayer:true,gameplayBroadcast:"yes"}),/Invalid land.json/);
+  assert.equal(validateLand({...manifest,multiplayer:true,gameplayBroadcast:true}).gameplayBroadcast,true);
   assert.equal(validateLand({...manifest,three:version,slug:"the-coast"}).slug,"the-coast");
   for (const slug of ["../","a/b","a--b","","A","x".repeat(49),null,["a"]])
     assert.throws(()=>validateLand({...manifest,slug}),/Invalid land.json/);

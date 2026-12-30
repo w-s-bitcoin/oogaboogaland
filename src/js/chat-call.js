@@ -109,7 +109,8 @@
   // The review fixture, once its code is here: its bootstrap and session, made once.
   let fakeReady = null;
   const fixtureAdapter = () => fakeReady ||= Promise.resolve(BL.deferred.load("chats-fixture")).then(async () => {
-    const adapter = BL.oogaChatFixtures.create({ state: "contributor", chats: "on" });
+    const adapter = BL.landChatFixture ? BL.landChatFixture(BL.oogaChatFixtures) :
+      BL.oogaChatFixtures.create({ state: "contributor", chats: "on" });
     const boot = await adapter.bootstrap();
     fake = { adapter, boot, session: await adapter.session(boot) };
     emit();

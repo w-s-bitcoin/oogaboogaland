@@ -86,6 +86,8 @@ function joinLandRoom(BL,visit,request) {
     peers.delete(id);
   }
   function clear() {
+    visit.broadcast?.dispose();
+    visit.broadcast=null;
     if (voice) voice.reset();
     duels?.reset();
     joined=false;
@@ -198,6 +200,8 @@ function joinLandRoom(BL,visit,request) {
         activated|=msg.flags;
         next=0;
         send("joined",msg.self,msg.players.filter(p=>p.id===msg.self || peers.has(p.id)).map(({id,handle})=>({id,handle})),msg.slot,msg.flags);
+        if (visit.release.stream && visit.shell && !roomURL && !visit.broadcast)
+          visit.broadcast=landBroadcast(BL,visit);
         duels?.roster();
         visit.refreshLook();
       };

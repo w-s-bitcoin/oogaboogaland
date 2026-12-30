@@ -161,7 +161,7 @@
     const fly=button("foot-button","Fly the drone"), back=button("foot-button","My View"), label=make("strong","bc-label");
     const box=make("div","bc-menu",label,back,fly);
     const paint=(name,on,ok,note)=>{
-      if (!ok && !note) note="The drone needs a public outdoor Ooga view.";
+      if (!ok && !note) note=BL.landHost?.away ? "This land shares the game view only." : "The drone needs a public outdoor Ooga view.";
       label.textContent="Camera · "+name+(note?" · "+note:"");
       const drone=editing || fixed;
       back.setAttribute("aria-pressed",String(!drone));

@@ -44,6 +44,8 @@ The SDK archive and its checksums live under `untracked/land-rollouts/sdk/<versi
 
 ## Register a land
 
+For [Ooga Chat Go Live](README.md#test-go-live-in-breakwater) grant `stream: true` only when the release declares `gameplayBroadcast`, uses the shared OBL shell, and joins OBL-hosted rooms. Review all surfaces drawn into its public canvas, its effects bus and private transitions on every update. Removing the grant excludes older streaming builds from fallback and rollback. Local test signaling is available only through the separate loopback build command.
+
 Start with [the preview registry](breakwater.local.json). List every managed land explicitly. `local` resolves relative to the registry and is available only in preview mode. A reviewed package uses `reviewId` instead. The id and repository must match. The operator grants `rooms`, `duels`, `voice` and `shell` independently. The owner must also declare support for the corresponding game features. Use `selfHosted: true` without a source for an owner managing their own distribution. They choose when to install the versioned SDK. This does not change an existing self-hosted room endpoint.
 
 For account staging use a separate registry with `mode` set to `accounts`, a channel, and `sites.chamber` and `sites.lands` set to separate approved HTTPS origins. Replace each local path with the full ID from [a reviewed GitHub App import](README.md#what-links-a-repository-to-obl). Simulated reviews and local visitors are refused. Keep the production promotion decision separate.

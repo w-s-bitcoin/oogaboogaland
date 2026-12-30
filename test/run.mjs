@@ -32487,7 +32487,7 @@ const phoneReference = async (b, id) => {
   return reference;
 };
 // What a visitor on a phone sees the moment a scene opens, before touching anything.
-const phoneArrival = (id) => ({ name: `${id} phone arrival`, why: "regression: the arcade opened on the Ooga's back with the hall behind it out of sight, and Valhodl wrote the island's name across the health badge", run: async (b) => {
+const phoneArrival = (id) => ({ name: `${id} phone arrival`, why: "regression: the arcade opened on the Ooga's back with the hall behind it out of sight, and Valhodl wrote the island's name across the health badge and stood its badges on the move stick", run: async (b) => {
   await b.sleep(700);
   if (id === "arcade") {
     const r = await b.evaluate(`(() => { const eye = BL.scenes.arcade.camera.position, p = __ooga.pilot.player.root.position; return { behind: Math.hypot(eye.x - p.x, eye.z - p.z) }; })()`);
@@ -32496,6 +32496,38 @@ const phoneArrival = (id) => ({ name: `${id} phone arrival`, why: "regression: t
   }
   const r = await b.evaluate(`(() => { const area = document.getElementById("keep-area"); BL.keepArea.show("Cold Storj - Beneath"); const a = area.getBoundingClientRect(); return { width: a.width, right: a.right, W: innerWidth, fits: area.scrollWidth <= area.clientWidth + 1, over: [...document.querySelectorAll("#stage .keep-side > *, .keep-side > *, .site-header button, #keep-now")].filter((el) => { const q = el.getBoundingClientRect(); return q.width && q.left < a.right && q.right > a.left && q.top < a.bottom && q.bottom > a.top; }).map((el) => el.id || el.className) }; })()`);
   record(`${id} phone arrival: a place's name stands clear of the badges and the header, wholly on screen`, r.width > 50 && r.fits && r.right <= r.W && !r.over.length, JSON.stringify(r));
+  // The badges as a new visitor, one with a weapon and dice, and a skipper have them, upright and on a phone's side.
+  const clash = [];
+  for (const [width, height] of [[390, 844], [390, 664], [320, 640], [375, 600], [360, 560], [320, 510], [844, 340], [667, 375]]) {
+    await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true });
+    await b.sleep(300);
+    clash.push(...await b.evaluate(`(async () => {
+      const at = (id) => document.getElementById(id), ids = ["keep-health", "keep-arms", "keep-dice", "keep-ship"], was = ids.map((id) => at(id).hidden), out = [];
+      const thumbs = ["joy-move", "act"].map(at).filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect());
+      if (!thumbs.length) out.push("no stick");
+      for (const [who, shown] of [["new", ["keep-health"]], ["armed", ["keep-health", "keep-arms", "keep-dice"]], ["helm", ["keep-ship"]]]) {
+        for (const id of ids) at(id).hidden = !shown.includes(id);
+        // As sailSide in scene-keep.js does it: at a helm these four stand in the right-hand column.
+        const helm = who === "helm", side = at(helm ? "keep-sail-side" : "keep-side");
+        for (const id of ["keep-quests-open", "keep-bananas", "keep-level-card", "keep-map-open"]) side.append(at(id));
+        at("keep-sail-side").hidden = !helm;
+        await new Promise((done) => setTimeout(done)); // shown.js marks what shows before the next paint
+        BL.keepArea.show("Cold Storj - Beneath");
+        for (const a of at("keep-area").getAnimations()) { a.pause(); a.currentTime = 2000; }
+        const name = at("keep-area").getBoundingClientRect();
+        const badges = [...document.querySelectorAll(".keep-side > *, #keep-ship > *")].filter((el) => el.getClientRects().length);
+        if (badges.length < 5) out.push(who + " badges " + badges.length);
+        for (const el of badges) { const q = el.getBoundingClientRect(); if (q.right > name.left && q.left < name.right && q.bottom > name.top && q.top < name.bottom) out.push(innerWidth + "x" + innerHeight + " " + who + ": a place's name on " + el.id); if (q.left < 0 || q.top < 0 || q.right > innerWidth || q.bottom > innerHeight || thumbs.some((t) => q.right > t.left && q.left < t.right && q.bottom > t.top && q.top < t.bottom)) out.push(innerWidth + "x" + innerHeight + " " + who + " " + (el.id || el.title)); }
+      }
+      for (const id of ["keep-quests-open", "keep-bananas", "keep-level-card", "keep-map-open"]) at("keep-side").append(at(id));
+      at("keep-sail-side").hidden = true;
+      ids.forEach((id, i) => { at(id).hidden = was[i]; });
+      return out;
+    })()`));
+  }
+  await b.send("Emulation.setDeviceMetricsOverride", { width: PHONE_SIZE.w, height: PHONE_SIZE.h, deviceScaleFactor: 2, mobile: true });
+  await b.sleep(300);
+  record(`${id} phone arrival: every badge stands on screen, clear of the move stick and the act button, whatever the visitor carries, with a place's name beside them`, !clash.length, JSON.stringify(clash));
   const music = await b.evaluate(`["volume", "mute", "next"].map((k) => { const el = document.getElementById("keep-now-" + k), q = el.getBoundingClientRect(), x = q.x + q.width / 2; return { k, w: q.width, h: q.height, own: [q.top + 2, q.bottom - 2].every((y) => { const hit = document.elementFromPoint(x, y); return hit === el || el.contains(hit); }) }; })`);
   record(`${id} phone arrival: each of the music bar's controls is 44 px under a thumb, all of it its own`, music.every((q) => q.w >= 44 && q.h >= 44 && q.own), JSON.stringify(music));
 } });
@@ -35120,6 +35152,40 @@ const carnivalPlay = (kind, step) => ({ name: `${kind} playthrough`, why: "playt
   // The run pays once: an end reported twice (a later substep of the same frame) once paid its tickets again.
   record(`${kind} playthrough: the game reaches its results card, and its applicable best and tickets are saved, paid once`, r.phase === "results" && r.shown && (kind === "hockey" ? r.best === 0 && r.score <= 7 : r.best === r.score) && r.tickets === before + r.paid, JSON.stringify({ ...r, before }));
 } });
+// A phone in the hand at the hall's games: what is drawn for real, read off the overlay as it is painted.
+const carnivalPhone = (kind) => ({ name: `${kind} phone layout`, why: "regression: a retro game's screen was drawn off its cabinet's glass wherever the overlay's density is not the device's (from 28 November 2026), and on a phone on its side the button stood on the flippers and the player", run: async (b) => {
+  const seen = [];
+  await b.key("Enter");
+  await b.evaluate("window.__ooga.advance(3.5, 1 / 60)");
+  for (const [width, height] of [[390, 664], [320, 568], [560, 600], [844, 340], [667, 375], [568, 320]]) {
+    await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 3, mobile: true });
+    await b.sleep(250);
+    seen.push(await b.evaluate(`(() => { const B = __ooga, proto = CanvasRenderingContext2D.prototype, draw = proto.drawImage, layer = document.getElementById("overlay"), bad = []; let at = null;
+      proto.drawImage = function (img, ...rest) { if (this.canvas === layer && img.width === 160 && img.height === 120) { const m = this.getTransform(), k = layer.width / innerWidth; at = { left: m.e / k, top: m.f / k, right: (m.e + m.a * 160) / k, bottom: (m.f + m.d * 120) / k }; } return draw.call(this, img, ...rest); };
+      try { B.advance(0.1, 1 / 60); } finally { proto.drawImage = draw; }
+      const left = layer.getContext("2d").getTransform().a, side = innerWidth > innerHeight, boxes = ["#carnival-act", "#carnival-coach", "#carnival-meter", ".carnival-scores", "#carnival .race-hud-right"].map((q) => [q, document.querySelector(q)]).filter(([, e]) => e.getClientRects().length).map(([q, e]) => [q, e.getBoundingClientRect()]);
+      if (Math.abs(left - layer.width / innerWidth) > 0.02) bad.push("the overlay left at " + left);
+      for (const [q, r] of boxes) { if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) bad.push(q + " off screen");
+        if (side && r.top > innerHeight / 2 && r.left < innerWidth / 2 + innerHeight * 0.29) bad.push(q + " over the machine");
+        if (at && r.left < at.right - 2 && r.right > at.left + 2 && r.top < at.bottom - 2 && r.bottom > at.top + 2) bad.push(q + " over the game"); }
+      if (${RETRO.includes(kind)}) { if (!at) bad.push("no game drawn"); else if (Math.abs((at.left + at.right) / 2 - innerWidth / 2) > 3 || at.left < 0 || at.top < 0 || at.bottom > innerHeight) bad.push("the game off its glass " + JSON.stringify(at)); }
+      return { size: innerWidth + "x" + innerHeight, phase: B.carnival.phase, shown: boxes.length, bad }; })()`));
+  }
+  record(`${kind} phone layout: upright and on its side the game is drawn on its glass, whole and in the middle, with the score, the hint, the meter and the button clear of it, and the overlay is left at its own density`,
+    seen.every((s) => s.phase === "play" && s.shown > 3 && !s.bad.length), JSON.stringify(seen));
+} });
+// The donation kiosk, arrived at as its link does: its screen is painted over its own glass, the START button with it.
+const kioskPhone = { name: "factory kiosk phone", why: "regression: the kiosk's screen was painted off its glass and START off the view wherever the overlay's density is not the device's (from 28 November 2026)", run: async (b) => {
+  const arrive = async (...to) => { await b.evaluate(`__ooga.go(${to.map((t) => JSON.stringify(t)).join()})`); if (!await untilPage(b, `__ooga.scene === "${to[0]}" && !__ooga.transitioning`)) throw Error(`No arrival at ${to[0]}`); };
+  await arrive("lab"); await arrive("factory", "kiosk");
+  const r = await b.evaluate(`(() => { const proto = CanvasRenderingContext2D.prototype, draw = proto.drawImage, layer = document.getElementById("overlay"), k = layer.width / innerWidth; let at = null;
+    __ooga.advance(2, 1 / 60);
+    proto.drawImage = function (img, ...rest) { if (this.canvas === layer && !this.imageSmoothingEnabled) { const m = this.getTransform(); at = { left: m.e / k, top: m.f / k, right: (m.e + m.a * img.width) / k, bottom: (m.f + m.d * img.height) / k }; } return draw.call(this, img, ...rest); };
+    try { __ooga.advance(0.1, 1 / 60); } finally { proto.drawImage = draw; }
+    return { at, w: innerWidth, h: innerHeight, left: layer.getContext("2d").getTransform().a, k }; })()`);
+  record("factory kiosk phone: the kiosk's screen is painted whole in the middle of the view, and the overlay is left at its own density",
+    !!r.at && Math.abs((r.at.left + r.at.right) / 2 - r.w / 2) < 3 && r.at.left >= 0 && r.at.top >= 0 && r.at.bottom <= r.h && Math.abs(r.left - r.k) < 0.02, JSON.stringify(r));
+} };
 const factoryCanvas = { name: "factory canvas2d", why: "contract: the Canvas 2D fallback boots and draws the factory", run: async (b) => {
   const r = await b.evaluate(`(() => { const B = window.__ooga, c = document.getElementById("scene"), t = document.createElement("canvas"); t.width = t.height = 8; const x = t.getContext("2d", { willReadFrequently: true }); B.demoTip(4000); let flying = 0; for (let s = 0; s < 6 && !flying; s += 0.1) { B.advance(0.1, 0.1); const k = B.stats().cooker; flying = k.cubes + k.bananas; } x.drawImage(c, 0, 0, 8, 8); const d = x.getImageData(0, 0, 8, 8).data, seen = new Set(); for (let i = 0; i < d.length; i += 4) seen.add(d[i] + "," + d[i + 1] + "," + d[i + 2]); return { kind: B.renderer.kind, scene: B.scene, colours: seen.size, flying }; })()`);
   record("factory canvas2d: with WebGL2 unavailable the factory still boots and paints, a tip's show in the air", r.kind === "canvas2d" && r.scene === "factory" && r.colours >= 4 && r.flying > 0, JSON.stringify(r));
@@ -51875,32 +51941,42 @@ scene("race", { query: "pos=0&rain=0&draw=0", opts: PHONE_SIZE, steps: [phone("r
 scene("drop", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("drop", { card: '[data-intro="drop"]', play: "window.__ooga.drop.start()", required: ["#joy-move", "#joy-look", "#act", PHONE_LEAVE] })] });
 // The new layout's phone screen (the one visitors get) with a block held, upright, sideways and narrow: Drop, the scores and
 // gauges, and the clock stand clear of each other, the weapons and the thumb buttons, and the thumb buttons of the map.
-scene("block", { label: "block phone held", query: "ui=next", opts: PHONE_SIZE, steps: [{ name: "block phone held block", why: "regression: the score strip covered Drop, the clock covered Sprint and Jet, and sideways the weapons covered the clock and the map stood under Jump and Throw", run: async b => {
+scene("block", { label: "block phone held", query: "ui=next", opts: PHONE_SIZE, steps: [{ name: "block phone held block", why: "regression: the score strip covered Drop, the clock covered Sprint and Jet, sideways the weapons covered the clock and the map stood under Jump and Throw, and upright the weapons and the big words stood over the middle of the view, where the visitor aims", run: async b => {
   if (await b.evaluate(`!document.querySelector('[data-intro="block"]').hidden`)) await b.key(" ");
   const rows = [];
   // Each size with the panels at their shortest and their longest: the block alone, a rival away with yours where you can
   // still score, and that with a power-up running.
-  for (const [width, height] of [[375,812],[430,932],[320,568],[812,375],[740,360],[667,375],[640,360]]) for (const state of width === 320 ? ["held"] : ["held", "still", "power"]) {
+  for (const [width, height] of [[375,812],[430,932],[390,664],[320,568],[812,375],[844,340],[740,360],[667,375],[640,360]]) for (const state of width === 320 ? ["held", "app"] : width < height ? ["held", "still", "power", "app"] : ["held", "still", "power"]) {
     await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
     rows.push({ width, height, state, bad: await b.evaluate(`(async () => {
       const D=__ooga.block;D.start(604);D.sim.prep=0;const a=D.sim.actors[0];Object.assign(a,{flight:0,grounded:true,x:-7,z:4,y:0,vy:0,guard:60,carrying:"red"});Object.assign(D.sim.flags.red,{state:"carried",carrier:0});
-      if("${state}"!=="held"){const s=D.sim,t=s.actors.find(o=>o.team==="red");for(const o of s.actors)if(o.id)Object.assign(o,{bot:false,x:18,z:o.id*2,y:0,flight:0});s.anyTime=true;t.carrying="blue";Object.assign(s.flags.blue,{state:"carried",carrier:t.id});if("${state}"==="power")a.monkeys=20}
-      __ooga.advance(.05,1/60);const words=document.getElementById("block-own").textContent+" "+document.getElementById("block-power-word").textContent,want={held:/^home/,still:/still score/,power:/still score.*Monkeys/}["${state}"];
-      const note=document.getElementById("block-notice");note.hidden=false;note.textContent="Your side holds both blocks. Bring one home";document.querySelectorAll("#block-feed li").forEach(l=>{l.textContent="CLANKERBILL splatted PORTLANDHODL"});
+      if("${state}"!=="held"&&"${state}"!=="app"){const s=D.sim,t=s.actors.find(o=>o.team==="red");for(const o of s.actors)if(o.id)Object.assign(o,{bot:false,x:18,z:o.id*2,y:0,flight:0});s.anyTime=true;t.carrying="blue";Object.assign(s.flags.blue,{state:"carried",carrier:t.id});if("${state}"==="power")a.monkeys=20}
+      __ooga.advance(.05,1/60);const words=document.getElementById("block-own").textContent+" "+document.getElementById("block-power-word").textContent,want={held:/^home/,app:/^home/,still:/still score/,power:/still score.*Monkeys/}["${state}"];
+      const note=document.getElementById("block-notice");note.hidden=false;note.textContent="Fortify! Crate places one · Lift picks up and stacks";document.querySelectorAll("#block-feed li").forEach(l=>{l.textContent="CLANKERBILL splatted PORTLANDHODL"});
       const box=q=>document.querySelector(q).getBoundingClientRect(),apart=(p,q)=>{const m=box(p),n=box(q);return m.width>0&&n.width>0&&(m.right<=n.left+1||n.right<=m.left+1||m.bottom<=n.top+1||n.bottom<=m.top+1)};
       const strip=["#block-drop","#block-strip .race-hud-left","#block-strip .race-hud-right"],rest=["#block-tools .block-slots","#block-tools .block-actions","#act","#block-paint"];let bad;
+      // Upright once more as the installed app stands, its thumb controls lower by what the browser's bars took.
+      const app="${state}"==="app";document.documentElement.style.setProperty("--home-chrome",app?"36px":"0px");
       // The button row takes a few frames to settle after a turn of the screen (hud.js \`scheduleBanner\`).
       for(let n=0;n<30&&(!bad||bad.length);n++){await new Promise(requestAnimationFrame);bad=[];
         strip.forEach((p,i)=>{for(const q of [...strip.slice(i+1),...rest])if(!apart(p,q))bad.push(p+" under "+q)});
         for(const e of document.querySelectorAll("#block-strip .race-hud,#block-strip .race-hud *")){const p=e.closest(".race-hud").getBoundingClientRect(),q=e.getBoundingClientRect();if(q.width&&(q.right>p.right+1||q.bottom>p.bottom+1||e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).display!=="inline"))bad.push("words out of their panel: "+(e.id||e.className))}
         if(!want.test(words))bad.push("words "+words);
+        const big=document.getElementById("block-center");big.hidden=false;big.textContent="BUILD 17";
+        for(const q of ["#block-map","#block-tally","#block-notice","#block-tools .block-actions",...strip.slice(1)])if(!apart("#block-center",q))bad.push("the big words over "+q);
+        for(const e of document.querySelectorAll("#block-tools button")){const q=e.getBoundingClientRect();if(q.width&&Math.abs(q.x+q.width/2-innerWidth/2)<q.width/2+60&&Math.abs(q.y+q.height/2-innerHeight/2)<q.height/2+40)bad.push((e.title||e.textContent)+" over the aim")}
+        if(!apart("#block-tally","#block-tools .block-slots"))bad.push("the tally under the weapons");
+        // The weapons as the chosen one stands, grown; and nothing under a thumb moves as Throw and Ride come and go.
+        for(const p of ["#act","#block-paint"]){if(!apart(p,"#block-tools .block-actions"))bad.push(p+" on Crate");for(const e of document.querySelectorAll(".block-slots button")){const m=box(p),r=e.getBoundingClientRect(),grow=r.width<46?5:0;if(m.left<r.right+grow&&r.left-grow<m.right&&m.top<r.bottom&&r.top-(grow&&14)<m.bottom)bad.push(p+" on "+e.title)}}
+        const still=[...document.querySelectorAll('.block-slots button,.block-tool-crate')],passes=[...document.querySelectorAll(".block-tool-pass")],was=passes.map(e=>e.disabled),spots=[true,false].map(off=>{for(const e of passes)e.disabled=off;return still.map(e=>Math.round(e.getBoundingClientRect().x)).join()});
+        passes.forEach((e,i)=>{e.disabled=was[i]});if(spots[0]!==spots[1])bad.push("Throw and Ride move the other buttons");
         for(const q of ["#act","#block-paint"])if(!apart("#block-map",q))bad.push("#block-map under "+q);
         for(const p of strip.slice(1))for(const q of ["#block-map","#block-feed","#block-tally","#block-notice"])if(!apart(p,q))bad.push(p+" under "+q);
         if(innerWidth>innerHeight)for(const q of ["#block-map","#block-feed","#block-tally","#block-notice"])for(const r of rest)if(!apart(q,r))bad.push(q+" under "+r);
         for(const q of [...strip,...rest]){const r=box(q);if(r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight)bad.push(q+" off the screen")}}
       return bad; })()`) });
   }
-  record("block phone: with a block held, upright, sideways and narrow, Drop, the gauges, the clock, the weapons, the map and the thumb buttons stand clear of each other", rows.every(r => !r.bad.length), JSON.stringify(rows));
+  record("block phone: with a block held, upright, sideways and narrow, Drop, the gauges, the clock, the weapons, the map and the thumb buttons stand clear of each other, the big words clear of the panels, nothing to press over the aim, and nothing moving as Throw and Ride come and go, in a browser and in the installed app", rows.every(r => !r.bad.length), JSON.stringify(rows));
 } }] });
 // Paused, and Help open, on every phone shape: the words are a small plate where the weapons were, Help fits and scrolls.
 scene("block", { label: "block phone pause", opts: PHONE_SIZE, steps: [{ name: "block phone pause", why: "regression: the pause message stood a word a line over the whole screen", run: async b => {
@@ -51989,7 +52065,7 @@ const heldPictures = (id, limit) => ({ name: `${id} held pictures`, why: "regres
   })()`);
   record(`${id} on a phone: signs, screens and boards wait to be painted and keep no canvas`, r.later > 0 && r.mb < limit, JSON.stringify(r));
 } });
-scene("factory", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("factory", { required: ["#joy-move", "#act", PHONE_LEAVE] }), heldPictures("factory", 10), factoryGreeter] });
+scene("factory", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("factory", { required: ["#joy-move", "#act", PHONE_LEAVE] }), heldPictures("factory", 10), factoryGreeter, kioskPhone] });
 // The Film Archive terminal's two frames blink between each other, each painted when it is first drawn.
 const archiveYears = { name: "hangar archive years", why: "regression: the Film Archive's two blinking frames, painted when first drawn, each read the feed for itself, so a reading landing between the two left them showing different years", run: async (b) => {
   const r = JSON.parse(await b.evaluate(`(() => {
@@ -52077,6 +52153,8 @@ scene("hub", { label: "sphere keypad", query: "solo=1&character=portlandhodl&vie
       return { key: k.key, x: Math.round(out.x), y: Math.round(out.y), on: out.x > 0 && out.x < innerWidth && out.y > 0 && out.y < innerHeight, free: !!hit && hit.id === "scene" }; }); })()`);
   record("timechain keypad phone: in first person every physical key, 1–9, 0, Back, Enter and Directory, is on screen with nothing over it", keys.length === 13 && keys.every((k) => k.on && k.free), JSON.stringify(keys));
 } }] });
+// One of each kind: a retro screen, one with a third stat, a machine with a meter, and one played low on its floor.
+for (const kind of ["invaders", "pong", "pinball", "claw"]) scene(kind, { label: `${kind} phone`, opts: PHONE_SIZE, steps: [carnivalPhone(kind)] });
 scene("arcade", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("arcade", { required: ["#joy-move", "#act"] })] });
 for (const id of ["arcade", "keep"]) scene(id, { label: `${id} phone arrival`, query: "pos=0", opts: PHONE_SIZE, steps: [phoneArrival(id)] });
 // pos=0 hides the debug position readout, which otherwise stands over the nav's Pause.

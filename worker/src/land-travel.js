@@ -152,6 +152,7 @@ export const handleLandTravel = async (request, env, url) => {
       return await targetRoom.fetch("https://land-room.internal/join", {
         headers: { upgrade: "websocket", "x-land-owner": String(player.id),
           ...(managed ? { "x-land-release": version } : {}),
+          ...(managed && data.roster ? { "x-land-roster": String(data.roster) } : {}),
           "x-land-combat": String(combat.version),
           ...(land.duels ? { "x-land-arena": JSON.stringify(land.duels) } : {}),
           ...(land.voice === true ? { "x-land-voice": "1" } : {}),

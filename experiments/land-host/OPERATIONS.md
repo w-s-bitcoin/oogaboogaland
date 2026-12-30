@@ -36,7 +36,27 @@ The rehearsal generates its own temporary service, compiles it offline and uses 
 
 The managed gateway retains admission, roster, emergency controls, voice and duels. It forwards the latest movement for each authenticated seat to one of two private owners. Only acknowledged poses feed peers, voice distance and combat. Each owner checks the connection, generation, sequence, lease and coordinate envelope. This does not validate a builder's terrain or movement speed. A transfer changes the writer while keeping the same player connection. A lost lease closes the affected seat. No fallback starts a second writer.
 
-The room still has one socket gateway and the original seat limit. Wider rollout needs distributed socket admission and delivery, load-driven scaling, dense crowd tests and cost measurements including the directory, owner RPCs and storage. The existing gateway counters alone cannot price this configuration. See the [backend promotion plan](ROLLOUT.md#one-multiplayer-implementation-independent-releases).
+This profile keeps a single socket gateway and the original seat limit. For automatic scaling use the local profile below.
+
+## Automatic scaling per land
+
+An operator can build one isolated service for each reviewed land. Use the installed host from the previous section. Choose a fresh private output directory and an explicit maximum of 1 through 32 players. The default service, the older movement pilot, self-hosted endpoints and native games keep their existing limits.
+
+```sh
+node experiments/land-host/managed.mjs "$host" breakwater local untracked/elastic-breakwater elastic-v1 32
+BREAKWATER_HOST="$host" node --test --test-concurrency=1 --test-name-pattern='elastic Breakwater' experiments/native-lands/isolation.test.mjs
+node --test experiments/land-host/elastic.test.mjs
+```
+
+The roster, flags, duel engine, voice permissions, rate limits and monthly budget belong to one land coordinator. All players in that land see the same world. Each socket home is a private Durable Object that holds player connections. One private link carries each shared update to each affected home, which sends it only to the selected connections. The coordinator meters the full recipient traffic before grouping messages. Additional homes never multiply a land's allowance. Losing a link disconnects that home's players and they must obtain new grants. A coordinator restart requires everyone in that land to reconnect.
+
+Scaling follows verified occupancy. Each pool starts empty. The first connection opens a home and a movement owner. A new player opens another when every active object in that pool has at least six seats and the configured pool has room. With a 32-seat build the pools grow at 1, 7, 13 and 19 players. After that they use their remaining headroom up to eight players apiece. A smaller build has fewer available objects. The operator can lower the admission limit independently using `limits`. Approaching a budget cap still pauses or stops admissions.
+
+Empty homes retire immediately. Connections on partially occupied homes stay put. When two movement owners fit comfortably together for two renewal checks, the directory can transfer their writers onto one owner. Movement resumes on the same sockets. Use the private status report's `scaling.homes`, `scaling.owners` and `scaling.maximum` for current occupied homes, distinct live writers' owners and the per-pool ceiling. The limit in `limits.seats` still governs total admission.
+
+The local test uses the installed Breakwater package, real loopback WebSockets, fixture accounts and synthetic voice. It includes a separate three-seat service, full and denied admission, cross-home traffic, a drain, scale-in, regrowth and shutdown. A separate chamber check exercises the highest voice slot. No builder code changes or new routing are required for games that accept the larger roster.
+
+This is a local trial. CPU, network and provider cost thresholds have not been calibrated. One coordinator still processes room traffic, and a dense crowd still increases recipient traffic. Before any wider rollout, measure sustained frame delivery, voice, owner RPC and storage costs, and exercise link failures and reconnect storms. The existing gateway counters alone cannot price the service. See the [backend promotion plan](ROLLOUT.md#one-multiplayer-implementation-independent-releases).
 
 ## Operator actions
 

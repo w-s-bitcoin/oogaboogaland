@@ -16,6 +16,12 @@ The following is the promotion plan. Only local opt-in builds and the contracts 
 
 Valhodl and DSB Land keep their current game services, routes, UI, physics and state until each has an adapter and has passed parity, migration and recovery checks. Their release schedules and failures remain independent.
 
+### Compatibility for the elastic pilot
+
+The [local scaling profile](OPERATIONS.md#automatic-scaling-per-land) adds socket homes to the two movement namespaces. Keep the new migrations when preparing a rollback. The managed service receipt records the profile and the operator's seat ceiling. Build a matching chamber and voice worklet. Only a chamber that advertises `roster.32` alongside the existing grant can enter this profile. Core verifies the existing grant and forwards the understood roster capability through its private upgrade. The capability never grants a seat or selects a server.
+
+For a future rollout, deploy the backward-compatible Core parser first, then the chamber with the matching worklet. Drain direct sockets before changing a land's profile. Confirm that the game's remote character rendering and its own gameplay accept the new roster size. For rollback, drain the enlarged roster before routing back to the previous eight-seat Worker. A new Worker clamps saved operating limits to its technical ceilings. No changes to the builder repository, package digest or combat profile are implicit in a capacity change.
+
 ## Local Breakwater rehearsal
 
 Use Node 22 and Deno 2. From the SDK checkout, prepare the generated Worker data and a current, multiplayer-capable Breakwater package from the builder's separate checkout. Older solo packages lack the required room declarations. Review the builder's build script and run it separately without OBL credentials. The installer uses the existing verified Three.js archive cache under `untracked/breakwater`.

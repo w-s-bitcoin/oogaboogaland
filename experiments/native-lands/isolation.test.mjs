@@ -27,21 +27,23 @@ const temp = t => {
   return dir;
 };
 
-function fixture(tmp) {
-  if (source) return resolve(source);
-  const sites = localSites(8270), id = "breakwater", body = "<title>Breakwater offline fixture</title>";
+function fixture(tmp, id) {
+  if (source && id === "breakwater") return resolve(source);
+  const sites = localSites(8270), body = "<title>" + id + " offline fixture</title>";
   const file = "land-" + id + "-" + digest(body) + ".html";
   write(tmp, "games/" + file, body);
   write(tmp, "games/releases.json", { sites, releases: [{ id, file, origin: landOrigin(sites, id) }] });
   return tmp;
 }
 
-function prepare(t, land, operations = false, platform = "room-v1") {
-  const tmp = temp(t), native = land !== "breakwater";
+function prepare(t, land, operations = false, platform = "room-v1", seats) {
+  const tmp = temp(t), native = land === "valhodl" || land === "dsb";
   const dir = native ? build(land, "local", null, null, tmp) : join(tmp, "room");
-  const target = !native && fixture(tmp);
-  const receipt = native ? json(join(dir, "receipt.json")) : buildManaged(target, land, "local", dir, platform);
-  const distributed = !native && platform === "partitioned-v1";
+  const target = !native && fixture(tmp, land);
+  const receipt = native ? json(join(dir, "receipt.json")) : buildManaged(target, land, "local", dir, platform, seats);
+  const elastic = platform === "elastic-v1";
+  const distributed = !native && (elastic || platform === "partitioned-v1");
+  if (elastic) assert.equal(receipt.seats, seats);
   if (!native) assert.equal(receipt.platform, platform);
   const version = native ? receipt.manifest.version : receipt.version;
   const config = json(join(dir, "wrangler.json"));
@@ -57,9 +59,10 @@ function prepare(t, land, operations = false, platform = "room-v1") {
   const entry = [
     'import service, { ' + kind + ' as Base } from "./service.js";',
     distributed ? 'export { LandDirectory, LandMovementOwner } from "./service.js";' : "",
+    elastic ? 'export { LandSocketHome } from "./service.js";' : "",
     'import { rehearsal } from "./experiments/native-lands/state-fixture.js";',
     'export class ' + kind + ' extends ' + (native ? "rehearsal(Base)" : "Base") + ' {',
-    '  constructor(ctx,env) { super(ctx,{ ...env, DSB_ADMISSION:{ admit:(id,hash)=>hash==="test" }, LAND_SESSIONS:{ check:rows=>rows.map(()=>true) } }); }',
+    '  constructor(ctx,env) { super(ctx,{ ...env, DSB_ADMISSION:{ admit:(id,hash)=>hash==="test" }, LAND_SESSIONS:{ check:rows=>rows.length<=8 ? rows.map(()=>true) : [] } }); }',
     '  async attempt(cmd) { try { return await this.operate(cmd); } catch(e) { return { error:e.message }; } }',
     ...(distributed ? [
       '  async directory(q) { return JSON.stringify(await this.motion.command(q)); }',
@@ -82,6 +85,7 @@ function prepare(t, land, operations = false, platform = "room-v1") {
     '    const fields = ' + (native ? '{"x-game-name":' + JSON.stringify(venue) + ',"x-player-id":id,"x-player-login":"test"+id,"x-player-contributor":"1","x-game-session":"test"}' :
       '{"x-land-owner":id,"x-land-handle":"test"+id,"x-land-session":"test","x-land-voice":"1","x-land-release":' + JSON.stringify(version) + '}') + ';',
     distributed ? '    fields["x-land-arena"]=JSON.stringify({name:"Pier",x:[-8,8],z:[-8,8],floor:0}); fields["x-land-combat"]="3";' : "",
+    elastic ? '    fields["x-land-roster"]="32";' : "",
     '    return env.' + binding + '.getByName(' + JSON.stringify(venue) + ').fetch("https://room.internal/join",{headers:{upgrade:"websocket",...fields}});',
     '  }',
     '  return new Response(null,{status:404});',
@@ -185,7 +189,11 @@ async function enter(host, id) {
     assert.equal(ws.readyState, WebSocket.OPEN);
     const packet = JSON.parse(first.data);
     assert.equal(host.native ? packet.t : packet.type, host.native ? "welcome" : "roster");
-    if (!host.native) player.seat = packet.self;
+    if (!host.native) {
+      player.seat = packet.self;
+      player.slot = packet.slot;
+      player.roster = packet.players;
+    }
     if (host.native) {
       assert.equal(player.link.id, id);
       assert.equal(player.link.state, "live");
@@ -451,6 +459,134 @@ test("rule: Breakwater refuses an incompatible replacement and stops relaying a 
   returning.ws.close();
   b.ws.close();
 });
+
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function waitFor(h, players, homes, owners, timeout = 5000) {
+  const deadline = Date.now() + timeout;
+  let last;
+  do {
+    const s = await h.status();
+    last = [s.players, s.scaling.homes, s.scaling.owners];
+    if (last[0] === players && last[1] === homes && last[2] === owners) return;
+    await pause(100);
+  } while (Date.now() < deadline);
+  assert.deepEqual(last, [players, homes, owners], "players, socket homes, movement owners");
+}
+
+test("contract: elastic Breakwater scales one shared world through four homes with independent caps",
+  { timeout: 100000 }, async t => {
+    const h = await prepare(t, "breakwater", false, "elastic-v1", 32)();
+    const other = await prepare(t, "quiet-bay", false, "elastic-v1", 3)();
+    await h.upload();
+    const bytes = new Uint8Array(await (await h.asset()).arrayBuffer());
+    assert.equal(digest(bytes), h.version);
+    t.diagnostic("Verified Breakwater package " + bytes.length + " bytes");
+    assert.equal((await h.game.fetch("https://room.internal/join", { headers: {
+      upgrade: "websocket", "x-land-release": h.version, "x-land-owner": "20",
+      "x-land-handle": "test20", "x-land-session": "test" } })).status, 409);
+    await waitFor(h, 0, 0, 0);
+    const quiet = await Promise.all([101,102,103].map(id => enter(other, id)));
+    await waitFor(other, 3, 1, 1);
+    assert.equal((await other.joinPlayer(104)).status, 429);
+    const players = [];
+    for (const [count, homes] of [[1,1],[6,1],[7,2],[13,3],[19,4],[32,4]]) {
+      const start = players.length;
+      players.push(...await Promise.all(Array.from({ length: count-start }, (_, i) => enter(h, 101+start+i))));
+      await waitFor(h, count, homes, homes);
+      t.diagnostic(count + " players on " + homes + " homes and " + homes + " owners");
+    }
+    assert.equal((await h.joinPlayer(200)).status, 429);
+    const a = players[0], b = players.find(p => p.slot === 31);
+    assert.equal(b.roster.length, 32);
+    assert.ok(b.roster.every(p => players.some(v => v.seat === p.id)));
+    assert.ok(b.roster.every(p => !quiet.some(q => q.seat === p.id)));
+    const seen = players.map(() => new Set());
+    for (const [i, p] of players.entries()) {
+      p.ws.binaryType = "arraybuffer";
+      p.ws.addEventListener("message", e => {
+        if (typeof e.data !== "string") return;
+        const m = JSON.parse(e.data);
+        if (m.type === "pose") seen[i].add(m.id);
+      });
+    }
+    const message = (p, check) => event(p.ws, "message", e => typeof e.data === "string" && check(JSON.parse(e.data)));
+    const voiced = message(a, m => m.players?.filter(p => p.listening).length === 2);
+    for (const p of [a,b]) p.ws.send(JSON.stringify({ voice: p === a ? "listen" : "talk", radius: 6,
+      peers: players.filter(v => p !== v).map(v => v.seat) }));
+    await voiced;
+    const before = await h.status();
+    for (let tick = 0; tick < 60; tick++) {
+      for (const p of players) {
+        const data = Array(31).fill(0);
+        data[0] = p.slot / 16;
+        data[2] = tick / 100;
+        p.ws.send(JSON.stringify(data));
+      }
+      await pause(50);
+    }
+    for (const [i, received] of seen.entries()) {
+      assert.equal(received.size, 31);
+      assert.ok(!received.has(players[i].seat));
+    }
+    const audio = event(a.ws, "message", e => e.data instanceof ArrayBuffer, "slot 31 voice");
+    b.ws.send(new Uint8Array(641));
+    assert.equal(new Uint8Array((await audio).data)[0], 31);
+    t.diagnostic("Last slot delivered audio across the private socket link");
+    const invite = message(b, m => m.type === "duel" && m.phase === "invited");
+    a.ws.send(JSON.stringify({ duel: "challenge", id: b.seat }));
+    assert.equal(JSON.parse((await invite).data).peer, a.seat);
+    const flag = message(a, m => m.type === "roster" && m.flags === 4);
+    b.ws.send(JSON.stringify({ action: "activate", key: 2 }));
+    await flag;
+    const after = await h.status();
+    assert.equal(after.dropped, 0);
+    assert.equal(after.errors, 0);
+    assert.ok(after.period.messages - before.period.messages >= 32*60);
+    t.diagnostic("All 32 saw 31 peers, slot 31 voice, duel invitation and shared flag delivered, zero budget drops");
+    const closing = Promise.all(players.map(stopped));
+    await h.change("stop");
+    await closing;
+    await waitFor(h, 0, 0, 0);
+    assert.equal((await h.joinPlayer(101)).status, 410);
+    await waitFor(other, 3, 1, 1);
+    const alive = message(quiet[0], m => m.type === "roster" && m.flags === 8);
+    quiet[1].ws.send(JSON.stringify({ action: "activate", key: 3 }));
+    await alive;
+    for (const p of quiet) p.ws.close();
+    await waitFor(other, 0, 0, 0);
+  });
+
+test("rule: elastic Breakwater retires idle homes and consolidates movement without reconnecting",
+  { timeout: 90000 }, async t => {
+    const h = await prepare(t, "breakwater", false, "elastic-v1", 18)();
+    const players = [];
+    for (let i = 0; i < 14; i++) players.push(await enter(h, 100+i));
+    await waitFor(h, 14, 3, 3);
+    const a = players[0], b = players[6];
+    for (const p of players) p.ws.send(JSON.stringify(Array(31).fill(0)));
+    await event(a.ws, "message", e => JSON.parse(e.data).id === b.seat);
+    for (const p of players) if (p !== a && p !== b) p.ws.close();
+    await waitFor(h, 2, 2, 2);
+    assert.equal((await h.change("drain")).mode, "drain");
+    assert.equal((await h.joinPlayer(333)).status, 503);
+    await waitFor(h, 2, 2, 1, 53000);
+    const owners = JSON.parse(await h.game.directory({ op: "counts" })).owners;
+    assert.equal(owners.filter(n => n.active === 2).length, 1);
+    const resumed = event(a.ws, "message", e => JSON.parse(e.data).id === b.seat);
+    const pose = Array(31).fill(0);
+    pose[0] = 1234;
+    b.ws.send(JSON.stringify(pose));
+    assert.equal(JSON.parse((await resumed).data).data[0], 1234);
+    b.ws.close();
+    await waitFor(h, 1, 1, 1);
+    await h.change("resume");
+    await h.change("limits", { limits: { seats: 10 } });
+    const more = await Promise.all(Array.from({ length: 9 }, (_, i) => enter(h, 200+i)));
+    await waitFor(h, 10, 2, 2);
+    assert.equal((await h.joinPlayer(300)).status, 429);
+    for (const p of [a,...more]) p.ws.close();
+    await waitFor(h, 0, 0, 0);
+  });
 
 // Short full-room sample. Measure accepted game messages and actual fan-out,
 // without a browser per socket or a connection to a live media provider.

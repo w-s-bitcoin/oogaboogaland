@@ -3,6 +3,8 @@
 const landVisualLow = [-157,-157,-314,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-50,-100,0,-157,0];
 const landVisualHigh = [157,157,314,16383,240,1200,560,440,320,1240,100,750,1300,280,2000,31,31,2628,50,100,1,157,100];
 const landByte = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
+// The chamber can receive one bounded roster across multiple socket homes.
+export const landMaxSeats = 32;
 // Voice v1. A server-assigned slot and 40 ms of 16 kHz companded mono.
 export const landVoiceBytes = 641, landVoiceRange = 12;
 export function landInEarshot(a, b, now, radius) {

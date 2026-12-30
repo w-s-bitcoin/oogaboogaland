@@ -4,13 +4,16 @@ import { PlatformDirectory } from "./movement-directory.js";
 import { PlatformOwner } from "./movement-owner.js";
 import { rpcValue } from "./socket-home.js";
 import { landCoordinates } from "./land-wire.js";
+import { landScale, target } from "./land-scaling.js";
 
 const managed = Object.freeze({
   zone: "land",
   directory: "land-v1",
   singleGateway: true,
   ownerName: n => "land-owner-" + n,
-  enabled: env => env.LAND_MULTIPLAYER === "partitioned-v1" && !!env.MOVEMENT_OWNERS && !!env.LAND_DIRECTORY,
+  scaling: landScale,
+  enabled: env => (env.LAND_MULTIPLAYER === "partitioned-v1" || env.LAND_MULTIPLAYER === "elastic-v1" && !!env.LAND_HOMES) &&
+    !!env.MOVEMENT_OWNERS && !!env.LAND_DIRECTORY,
   position: p => landCoordinates(p.x, p.y, p.z, p.yaw)
 });
 
@@ -32,6 +35,8 @@ export class LandMotion {
     this.env = env;
     this.joining = new Set();
     this.batches = new Map();
+    this.scale = landScale(env);
+    this.quiet = 0;
   }
   command(q) {
     return rpcValue(this.env.LAND_DIRECTORY.getByName(managed.directory).command(q));
@@ -56,6 +61,7 @@ export class LandMotion {
     } finally {
       if (pending) this.release(pending);
       this.joining.delete(id);
+      this.quiet = 0;
     }
   }
 
@@ -98,7 +104,7 @@ export class LandMotion {
           if (!last.sequence || last.sequence >= m.high) {
             last.sequence = m.high;
             m.high += 1024;
-            ws.serializeAttachment(seat);
+            ws.serializeAttachment?.(seat);
           }
           f.sequence = ++last.sequence;
           moves.push({ id: m.id, owner, generation: m.generation, session: m.session, zone: managed.zone,
@@ -142,7 +148,7 @@ export class LandMotion {
     seat.motion = lease(a, prior.session);
     const last = room.latest.get(ws);
     if (last) last.sequence = 0;
-    ws.serializeAttachment(seat);
+    ws.serializeAttachment?.(seat);
     if (latest) this.submit(room, ws, seat, latest.value, latest.now);
   }
 
@@ -162,9 +168,36 @@ export class LandMotion {
         else if (!result.accepted.includes(m.id)) await this.refresh(room, ws, m);
         else {
           m.expiresAt = result.expiresAt;
-          ws.serializeAttachment(seat);
+          ws.serializeAttachment?.(seat);
         }
       }
     }));
+    if (this.scale) await this.compact(room);
+  }
+
+  // Two quiet renewal windows before reclaiming a sparse owner. Leave a
+  // spare seat below the split threshold. Only the directory can move it.
+  async compact(room) {
+    const load = new Map();
+    for (const [ws, seat] of room.seats) {
+      const n = seat.motion.owner;
+      if (!load.has(n)) load.set(n, []);
+      load.get(n).push(ws);
+    }
+    const owners = [...load.keys()].sort((a,b) => load.get(a).length - load.get(b).length || b-a);
+    const source = load.get(owners[0]);
+    const destination = owners.slice(1).find(n => source.length + load.get(n).length < target);
+    if (!destination || this.joining.size || source.some(ws => !room.latest.get(ws)?.pose)) {
+      this.quiet = 0;
+      return;
+    }
+    if (++this.quiet < 2) return;
+    for (const ws of source) {
+      const m = room.seats.get(ws)?.motion;
+      if (!m || !this.quiet || this.joining.size) break;
+      const result = await this.command({ ...m, op: "move", destination, transfer: crypto.randomUUID() });
+      if (result.ok) await this.refresh(room, ws, m);
+    }
+    this.quiet = 0;
   }
 }

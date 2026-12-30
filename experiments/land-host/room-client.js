@@ -124,7 +124,9 @@ function joinLandRoom(BL,visit,request) {
       else {
         const {code,verifier}=await request(signal);
         if (signal.aborted) return;
-        socket=new WebSocket(url,["obl.land.v1","code."+code,"proof."+verifier]);
+        const protocols=["obl.land.v1","code."+code,"proof."+verifier];
+        if (visit.accountOnly) protocols.push("roster."+landMaxSeats);
+        socket=new WebSocket(url,protocols);
       }
       let last=0, nextProof=0, admitted=!roomURL;
       async function identify(challenge) {
@@ -176,8 +178,9 @@ function joinLandRoom(BL,visit,request) {
           }
           return;
         }
-        if (msg?.type!=="roster" || !landByte(msg.flags,65535) || !landByte(msg.slot,7) ||
-            !Array.isArray(msg.players) || msg.players.length>8 || (seat && seat!==msg.self) ||
+        const limit=visit.accountOnly && !roomURL ? landMaxSeats : 8;
+        if (msg?.type!=="roster" || !landByte(msg.flags,65535) || !landByte(msg.slot,limit-1) ||
+            !Array.isArray(msg.players) || msg.players.length>limit || (seat && seat!==msg.self) ||
             !msg.players.every(p=>typeof p?.id==="string" && /^[0-9a-f-]{36}$/.test(p.id) &&
               typeof p.handle==="string" && /^[a-z0-9-]{1,39}$/i.test(p.handle) &&
               (!peers.has(p.id) || peers.get(p.id).handle===p.handle)) ||

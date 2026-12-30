@@ -32,6 +32,7 @@ export class MovementBook {
 
   constructor(storage, count = 2, ahead = 0, platform = outside) {
     this.platform = platform;
+    this.place = place;
     if (!Number.isInteger(count) || count < 2 || count > OWNERS) throw new Error("Invalid movement owner count");
     this.count = count;
     this.storage = storage;
@@ -213,7 +214,7 @@ export class MovementBook {
     const party = positive(q.party) ? this.row(q.party) : null;
     const hints = { party: party?.state === "active" ? party.owner : 0, last: q.last, near: q.near };
     const owner = p?.owner || (this.balance ? this.balance.admit(this.pool(), hints, now) :
-      place(this.pool().slice(0, this.drainAbove ?? this.count), hints));
+      this.place(this.pool().slice(0, this.drainAbove ?? this.count), hints));
     if (!owner) return fail("full");
     sql.exec(`insert or replace into member (id,session,body,claim,owner,generation,state,until)
       values(?,?,?,?,?,?,'active',?)`, q.id, q.session, q.body, claim, owner, this.next(), now + LIVE);

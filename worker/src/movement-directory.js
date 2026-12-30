@@ -105,9 +105,12 @@ export class PlatformDirectory extends DurableObject {
     this.#effects = this.constructor.interactions?.(storage, this.#book, this.env);
     // Configuration changes may retire an owner while it still has writers
     // or prepared transfers. Keep serving them without placing new arrivals.
-    const auto = this.env.DENSITY_BALANCE === "1" && this.env.MOVEMENT_OWNERS;
+    const scale = this.constructor.platform.scaling?.(this.env);
+    const auto = !scale && this.env.DENSITY_BALANCE === "1" && this.env.MOVEMENT_OWNERS;
     const limit = this.env.MOVEMENT_OWNER_LIMIT ?? "32";
-    const capacity = !auto ? 2 : /^\d{2}$/.test(limit) && +limit >= 32 && +limit <= OWNERS ? +limit : 32;
+    const capacity = scale ? scale.count : !auto ? 2 :
+      /^\d{2}$/.test(limit) && +limit >= 32 && +limit <= OWNERS ? +limit : 32;
+    if (scale) this.#book.place = scale.place;
     const target = drill === "two-owners" ? 2 : capacity;
     const high = sql.exec("select max(max(owner,coalesce(destination,0))) as n from member").one().n;
     this.#book.count = Math.max(capacity, high || 0);

@@ -1,13 +1,14 @@
 // Trusted chamber worklet, mono at 16 kHz. The first byte belongs to the
 // relay. Audio is square-root companded, giving quiet speech more precision.
 class LandVoice extends AudioWorkletProcessor {
-  constructor() {
+  constructor(options) {
     super();
     this.pool=Array.from({length:3},()=>new Uint8Array(641));
     this.frame=null;
     this.capture=false;
     this.offset=1;
-    this.channels=Array.from({length:8},()=>({ring:new Float32Array(4096),read:0,size:0,start:0}));
+    const length=options?.processorOptions?.seats===32 ? 32 : 8;
+    this.channels=Array.from({length},()=>({ring:new Float32Array(4096),read:0,size:0,start:0}));
     this.port.onmessage=({data})=>{
       if (typeof data==="boolean") {
         this.capture=data;
@@ -49,7 +50,7 @@ class LandVoice extends AudioWorkletProcessor {
         }
       }
     }
-    for (let slot=0;slot<8;slot++) {
+    for (let slot=0;slot<this.channels.length;slot++) {
       const channel=this.channels[slot];
       if (!channel.size || currentFrame<channel.start) continue;
       const n=Math.min(output.length,channel.size);

@@ -10,7 +10,8 @@ function landVoicePanel(BL,visit,peers,send) {
     if (BL.chatCall.room) return "Leave Ooga Chat to speak nearby.";
     return BL.voice.stats.micWanted && !BL.voice.stats.muted ? "Mute your OBL mic first to speak nearby." : "";
   }
-  const local={}, slots=new Array(8).fill(null), next=new Array(8).fill(null);
+  const limit=visit.accountOnly && !visit.release.roomURL ? landMaxSeats : 8;
+  const local={}, slots=new Array(limit).fill(null), next=new Array(limit).fill(null);
   let live=null, last="", notice="", allowed=[];
   function visible(peer) {
     return !BL.characters.visibility?.blocked(peer.handle) && !BL.voice?.mutedLocally(peer.handle);
@@ -96,7 +97,8 @@ function landVoicePanel(BL,visit,peers,send) {
       display();
       await Promise.all([ctx.resume(),ctx.audioWorklet.addModule("/land-voice.js")]);
       if (live!==s) return;
-      const node=s.node=new AudioWorkletNode(ctx,"land-voice",{channelCount:1,channelCountMode:"explicit",outputChannelCount:[1]});
+      const node=s.node=new AudioWorkletNode(ctx,"land-voice",{channelCount:1,channelCountMode:"explicit",
+        outputChannelCount:[1],processorOptions:{seats:limit}});
       node.onprocessorerror=()=>{ if (live===s) stop("Voice stopped"); };
       const volume=s.volume=ctx.createGain(), prefs=BL.voice?.stats;
       volume.gain.value=landTestTone ? 0 : prefs ? prefs.receiveLevel*prefs.playersLevel : 1;
@@ -194,7 +196,7 @@ function landVoicePanel(BL,visit,peers,send) {
   return {
     pose(feet,at) { local.feet=feet; local.at=at; },
     roster(players) {
-      if (!players.every(p=>landByte(p.slot,7) && typeof p.listening==="boolean") ||
+      if (!players.every(p=>landByte(p.slot,limit-1) && typeof p.listening==="boolean") ||
           new Set(players.map(p=>p.slot)).size!==players.length) { reset(); return; }
       next.fill(null);
       allowed=[];
@@ -205,7 +207,7 @@ function landVoicePanel(BL,visit,peers,send) {
         peer.listening=p.listening;
         next[p.slot]=peer;
       }
-      for (let i=0;i<8;i++) {
+      for (let i=0;i<limit;i++) {
         if (slots[i] && (slots[i]!==next[i] || !slots[i].listening)) live?.node?.port.postMessage(i);
         slots[i]=next[i];
       }

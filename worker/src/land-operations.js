@@ -31,19 +31,22 @@ const stale = (state, now) => state.monthly.spentMicros !== undefined &&
 
 // These are technical ceilings. Operators can lower any of them, including to
 // zero. Never change the arena's slot count or spend another land's allowance.
-export function ceilings(land, native) {
-  const seats = native ? land === "valhodl" ? 40 : 64 : 8;
+export function ceilings(land, native, managedSeats = 8) {
+  const seats = native ? land === "valhodl" ? 40 : 64 : managedSeats;
   return { seats, ...(native ? {} : { voice: seats }), requests: 600, joins: seats * 6,
     assetBytes: 512 * 1024 * 1024, messages: seats * 80, wireBytes: seats * 256 * 1024 };
 }
 
 export class Budget {
-  constructor(land, version, native, saved, now = Date.now()) {
+  constructor(land, version, native, saved, now = Date.now(), managedSeats) {
     if (!SHA.test(version)) throw Error("Expected immutable release");
     this.land = land;
     this.version = version;
-    this.max = ceilings(land, native);
+    this.max = ceilings(land, native, managedSeats);
     this.state = saved || initial(now);
+    // A rollback to a smaller build cannot inherit a larger grant.
+    for (const key of Object.keys(this.state.limits))
+      this.state.limits[key] = Math.min(this.state.limits[key], this.max[key]);
     this.state.monthly ||= {};
     this.messageCredit = this.byteCredit = 0;
     this.roll(now);
@@ -216,7 +219,8 @@ export const guarded = (Host, land, release, native) => class extends Host {
     });
   }
   async loadLandPolicy() {
-    this.budget = new Budget(land, release, native, await this.ctx.storage.get(KEY));
+    const capacity = native ? undefined : this.homes?.scale.seats;
+    this.budget = new Budget(land, release, native, await this.ctx.storage.get(KEY), Date.now(), capacity);
   }
   disconnectLand() {
     if (native) {
@@ -236,7 +240,11 @@ export const guarded = (Host, land, release, native) => class extends Host {
     return this.ctx.storage.put(KEY, this.budget.state);
   }
   async operate(command) {
-    const status = () => this.budget.status(this.sockets.size, native ? null : this.listeners());
+    const status = () => {
+      const report = this.budget.status(this.sockets.size, native ? null : this.listeners());
+      if (!native && this.homes) report.scaling = this.homes.status();
+      return report;
+    };
     if (!command || command.action === "status") return status();
     // Serialize edits with the final admission check. A malformed operator
     // request never throws out of blockConcurrencyWhile and resets the room.

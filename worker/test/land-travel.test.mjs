@@ -82,8 +82,8 @@ test("contract: an authenticated visit belongs to one session, one visible chara
   assert.notEqual(elsewhere.subject, arrival.subject);
   // Contract: a fresh room grant is scoped to the approved release and login.
   const roomRequest = () => post("room-request", { ...coast, challenge, revision: null });
-  const connect = (code, who = cookie) => request("/api/land-travel/room/coast", { headers: {
-    origin, cookie: who, upgrade: "websocket", "sec-websocket-protocol": "obl.land.v1, code."+code+", proof."+verifier
+  const connect = (code, who = cookie, extra = "") => request("/api/land-travel/room/coast", { headers: {
+    origin, cookie: who, upgrade: "websocket", "sec-websocket-protocol": "obl.land.v1, code."+code+", proof."+verifier+extra
   } });
   assert.equal((await roomRequest()).status, 403);
   let forwarded;
@@ -158,6 +158,12 @@ test("contract: an authenticated visit belongs to one session, one visible chara
   assert.equal(forwarded.key, "coast");
   assert.equal(forwarded.headers.get("x-land-release"), "a".repeat(64));
   assert.equal(forwarded.headers.has("cookie"), false);
+  assert.equal(forwarded.headers.has("x-land-roster"), false);
+  const expanded = (await (await roomRequest()).json()).code;
+  assert.equal((await connect(expanded, cookie, ", roster.999")).status, 403);
+  assert.equal((await connect(expanded, cookie, ", roster.32")).status, 200);
+  assert.equal(forwarded.headers.get("x-land-roster"), "32");
+  assert.equal(forwarded.headers.has("sec-websocket-protocol"), false);
   available = false;
   assert.equal((await request(health)).status, 410);
   assert.equal((await roomRequest()).status, 410);

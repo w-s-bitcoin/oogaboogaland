@@ -1,15 +1,16 @@
 // One room per installed land release. Only the verified seat can name a
 // sender or a body. The optional duel engine judges attacks against recent poses.
-import { landInEarshot, landVoiceBytes, landVoiceRange, validLandAction, validLandPose } from "./land-wire.js";
+import { landInEarshot, landMaxSeats, landVoiceBytes, landVoiceRange, validLandAction, validLandPose } from "./land-wire.js";
 import { LandDuels } from "./land-duels.js";
 import { landCombat } from "./land-combat.js";
 const LIMIT = 8, IDLE = 90000;
 export const PROTOCOL = "obl.land.v1";
 export function roomProof(header) {
   const parts = header?.split(/,\s*/);
-  if (parts?.length !== 3 || parts[0] !== PROTOCOL ||
+  const expanded = parts?.length === 4 && parts[3] === "roster." + landMaxSeats;
+  if ((!expanded && parts?.length !== 3) || parts[0] !== PROTOCOL ||
       !/^code\.[\w-]{43}$/.test(parts[1]) || !/^proof\.[\w-]{43}$/.test(parts[2])) return null;
-  return { code: parts[1].slice(5), verifier: parts[2].slice(6) };
+  return { code: parts[1].slice(5), verifier: parts[2].slice(6), ...(expanded ? { roster: landMaxSeats } : {}) };
 }
 
 // Both the loopback host and a hibernating Cloudflare room use this same
@@ -30,7 +31,7 @@ export class LandRoster {
       this.forget(other);
       other.close(4001, "Joined elsewhere");
     }
-    if (this.seats.size >= LIMIT) {
+    if (this.seats.size >= (this.operations?.homes?.scale.seats ?? LIMIT)) {
       ws.close(4002, "Room full");
       return;
     }
@@ -103,7 +104,7 @@ export class LandRoster {
       const { voice, radius, peers } = value;
       if ((voice !== "listen" && voice !== "talk") || Object.keys(value).length !== 3 ||
           !Number.isFinite(radius) || radius < 1 || radius > landVoiceRange ||
-          !Array.isArray(peers) || peers.length >= LIMIT ||
+          !Array.isArray(peers) || peers.length >= (this.operations?.homes?.scale.seats ?? LIMIT) ||
           !peers.every(id => typeof id === "string" && /^[0-9a-f-]{36}$/.test(id))) return false;
       if (!before && this.operations && this.operations.listeners() >= this.operations.budget.limits.voice) {
         this.operations.budget.denied++;
@@ -230,7 +231,9 @@ export class LandRoom {
     for (const ws of ctx.getWebSockets()) {
       const seat = ws.deserializeAttachment();
       if (seat && ws.readyState === 1) {
-        if (version && (seat.version !== version || !!seat.motion !== !!operations?.motion)) {
+        // The elastic coordinator never owns a browser socket. A direct
+        // attachment here belongs to a previous, eight-slot deployment.
+        if (version && (operations?.homes || seat.version !== version || !!seat.motion !== !!operations?.motion)) {
           if (seat.motion) operations?.motion?.release(seat.motion);
           ws.serializeAttachment(null);
           ws.close(4013, "Release changed");
@@ -264,36 +267,45 @@ export class LandRoom {
     if (String(combat.version) !== revision || this.room.seats.size && !this.compatible(arena, voice, combat))
       return new Response(null, { status: 403 });
     const who = { owner, handle, session, digest: request.headers.get("x-land-digest") };
-    if (this.operations?.motion) return this.operations.motion.join(owner, motion => {
-      if (this.operations.budget.blocked() || this.operations.budget.state.mode !== "open")
-        return new Response(null, { status: 503 });
-      return this.accept({ ...who, motion }, arena, voice, combat);
-    });
+    if (this.operations?.motion) {
+      const enter = connection => this.operations.motion.join(owner, motion => {
+        if (this.operations.budget.blocked() || this.operations.budget.state.mode !== "open" ||
+            connection && connection.server.readyState !== 1) return new Response(null, { status: 503 });
+        return this.accept({ ...who, motion }, arena, voice, combat, connection);
+      });
+      return this.operations.homes ? this.operations.homes.open(enter) : enter();
+    }
     return this.accept(who, arena, voice, combat);
   }
   compatible(arena, voice, combat) {
     return this.room.combat === combat && this.room.voice === voice &&
       (this.room.duels ? JSON.stringify(this.room.duels.arena) : null) === arena;
   }
-  accept(who, arena, voice, combat) {
+  accept(who, arena, voice, combat, connection) {
     if (!this.room.seats.size) this.room = new LandRoster(arena && JSON.parse(arena), voice, combat.version);
     this.room.operations = this.operations;
     if (!this.compatible(arena, voice, combat)) return new Response(null, { status: 403 });
-    const [client, server] = Object.values(new WebSocketPair());
-    this.ctx.acceptWebSocket(server);
+    let server, response;
+    if (connection) ({ server, response } = connection);
+    else {
+      const pair = Object.values(new WebSocketPair());
+      server = pair[1];
+      this.ctx.acceptWebSocket(server);
+      response = new Response(null, { status: 101, webSocket: pair[0], headers: { "Sec-WebSocket-Protocol": PROTOCOL } });
+    }
     const seat = this.room.join(server, who);
     if (seat) {
       if (this.version) seat.version = this.version;
-      server.serializeAttachment(seat);
+      server.serializeAttachment?.(seat);
       if (this.room.seats.size === 1) this.schedule();
     } else if (who.motion) {
       this.operations.motion.release(who.motion);
     }
-    return new Response(null, { status: 101, webSocket: client, headers: { "Sec-WebSocket-Protocol": PROTOCOL } });
+    return response;
   }
   webSocketMessage(ws, data) {
     const seat = this.room.message(ws, data);
-    if (seat) ws.serializeAttachment(seat);
+    if (seat) ws.serializeAttachment?.(seat);
   }
   webSocketClose(ws) {
     this.room.leave(ws);
@@ -311,7 +323,16 @@ export class LandRoom {
     const seats = live.map(([, { session, owner }]) => ({ session, owner }));
     let results;
     if (this.operations) {
-      try { results = await this.env.LAND_SESSIONS.check(seats); }
+      try {
+        results = [];
+        for (let i = 0; i < seats.length; i += LIMIT) {
+          const batch = seats.slice(i, i + LIMIT);
+          const checked = await this.env.LAND_SESSIONS.check(batch);
+          if (!Array.isArray(checked) || checked.length !== batch.length) throw Error("Missing session verdict");
+          results.push(...checked);
+          checked[Symbol.dispose]?.();
+        }
+      }
       catch {
         await this.operations.assetResult(false);
         results = [];

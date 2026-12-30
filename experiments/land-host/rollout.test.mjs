@@ -84,6 +84,11 @@ test("rule: a land can pin primary physics, accept a camera patch and hold a lat
 
 test("rule: local packages cannot become account releases or inherit withdrawn grants",()=>{
   const sites={chamber:"https://play.example",lands:"https://lands.example"};
+  const worker={chamber:"https://island.example.workers.dev",lands:"https://coast-staging.example.workers.dev",workerLand:"coast"};
+  assert.equal(landOrigin(worker,"coast"),worker.lands);
+  assert.throws(()=>landOrigin(worker,"pier"),/staging Worker/);
+  assert.throws(()=>landOrigin({...worker,lands:worker.chamber},"coast"),/origins/);
+  assert.throws(()=>landOrigin({...worker,lands:"https://coast-staging.example.net"},"coast"),/staging Worker/);
   assert.throws(()=>registry({...input,sites,mode:"accounts"}),/Local packages/);
   assert.throws(()=>registry({...input,lands:[coast,coast]}),/duplicate/);
   assert.throws(()=>registry({...input,lands:[{...pier,voice:true}]}),/Invalid/);

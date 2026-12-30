@@ -12,7 +12,7 @@ export function localSites(port) {
   return {chamber:"http://127.0.0.1:"+port, lands:"http://localhost:"+(port+1)};
 }
 
-export function landOrigin({chamber,lands},id) {
+export function landOrigin({chamber,lands,workerLand},id) {
   const parent=new URL(chamber), base=new URL(lands);
   // Both origins are also emitted literally into a CSP source list.
   const dns=host=>host.length<=253 && host.split(".").every(label=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label));
@@ -25,6 +25,14 @@ export function landOrigin({chamber,lands},id) {
       !dns(parent.hostname) || !dns(base.hostname) || id.length+1+base.hostname.length>253 ||
       !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) || id.length>48)
     throw new Error("Invalid land hosting origins");
+  // A workers.dev deployment already has its own hostname. Only the
+  // operator's named staging Worker may use this single-land setting.
+  if (workerLand!==undefined) {
+    if (!secure || workerLand!==id || base.port || !base.hostname.endsWith(".workers.dev") ||
+        base.hostname.split(".").length!==4 || !base.hostname.startsWith(id+"-staging."))
+      throw new Error("Invalid isolated staging Worker");
+    return base.origin;
+  }
   return base.protocol+"//"+id+"."+base.host;
 }
 

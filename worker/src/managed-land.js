@@ -4,6 +4,8 @@ import { DurableObject } from "cloudflare:workers";
 import { LandRoom } from "./land-room.js";
 import { guarded } from "./land-operations.js";
 
+const SWITCHES = "room-switches";
+
 export function managedRoom(id, version, Motion, Homes) {
   class Room extends DurableObject {
     constructor(ctx, env) {
@@ -11,6 +13,21 @@ export function managedRoom(id, version, Motion, Homes) {
       this.motion = Motion && new Motion(ctx, env);
       this.homes = Homes && new Homes(this, env);
       this.live = new LandRoom(ctx, env, this, version);
+      if (this.homes) ctx.blockConcurrencyWhile(async () => {
+        this.switches = await ctx.storage.get(SWITCHES);
+        if (this.switches && !this.recoverFlags()) this.saveFlags(0);
+      });
+    }
+    // Only the public switch mask can outlive this coordinator. A switch
+    // change and the existing lease alarm are the only checkpoint writers.
+    recoverFlags() {
+      const saved = this.switches;
+      return saved?.version === version && saved.until > Date.now() ? saved.flags : 0;
+    }
+    saveFlags(flags) {
+      if (!this.homes || (!flags && !this.switches)) return;
+      this.switches = flags ? { version, flags, until: Date.now() + 60000 } : null;
+      this.ctx.waitUntil(flags ? this.ctx.storage.put(SWITCHES, this.switches) : this.ctx.storage.delete(SWITCHES));
     }
     get sockets() { return this.live.room.seats; }
     listeners() {
@@ -19,6 +36,8 @@ export function managedRoom(id, version, Motion, Homes) {
       return n;
     }
     disconnectRoom() {
+      this.live.room.takeArrivals();
+      this.saveFlags(0);
       this.homes?.views.clear();
       for (const [ws, seat] of this.sockets) {
         this.motion?.release(seat.motion);
@@ -36,7 +55,12 @@ export function managedRoom(id, version, Motion, Homes) {
     webSocketMessage(ws, data) { return this.live.webSocketMessage(ws, data); }
     webSocketClose(ws) { return this.live.webSocketClose(ws); }
     webSocketError(ws) { return this.live.webSocketError(ws); }
-    alarm() { return this.live.alarm(); }
+    alarm() {
+      if (this.sockets.size) this.saveFlags(this.live.room.flags);
+      else if (this.recoverFlags()) return this.ctx.storage.setAlarm(this.switches.until);
+      else this.saveFlags(0);
+      return this.live.alarm();
+    }
   }
   return guarded(Room, id, version, false);
 }

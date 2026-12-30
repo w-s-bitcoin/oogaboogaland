@@ -15,7 +15,8 @@ test("contract: the Breakwater chamber accepts the expanded roster and mixes its
     if (!controls.has(id)) controls.set(id, { setAttribute() {}, toggleAttribute() {} });
     return controls.get(id);
   };
-  let socket, Processor, mixer;
+  let socket, Processor, mixer, retry, stopped = 0;
+  const track = { stop() { stopped++; } };
   class Socket {
     static OPEN = 1;
     readyState = 1;
@@ -29,8 +30,11 @@ test("contract: the Breakwater chamber accepts the expanded roster and mixes its
   const sandbox = {
     document: { getElementById: element }, window: { addEventListener() {}, removeEventListener() {} },
     location: { origin: "https://fixture.test" }, WebSocket: Socket, URL, AbortController, ArrayBuffer,
-    performance, landTestTone: 0, setInterval() {}, clearInterval() {}, setTimeout() {}, clearTimeout() {},
+    performance, landTestTone: 0, setInterval() {}, clearInterval() {},
+    setTimeout(fn) { retry = fn; return fn; }, clearTimeout(fn) { if (retry === fn) retry = null; },
+    navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }) } },
     AudioContext: class {
+      createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
       audioWorklet = { addModule() {} };
       createGain() { return { gain: {}, connect() {} }; }
       async resume() {}
@@ -68,6 +72,7 @@ test("contract: the Breakwater chamber accepts the expanded roster and mixes its
   receive({ ...roster, poses: 1 });
   receive({ ...roster, poses: 1 });
   assert.equal(sent.filter(m => m.poses === 1).length, 1);
+  assert.equal(sent.filter(m => m.equipment).length, 1, "roster churn does not republish every appearance");
   const before = events.length;
   receive({ type: "poses", rows: [[players[0].id, pose], [players[1].id, [1]],
     [players[2].id, pose], [players[31].id, pose]] });
@@ -86,8 +91,53 @@ test("contract: the Breakwater chamber accepts the expanded roster and mixes its
   const count = events.length;
   receive({ type: "poses", rows: [[players[31].id, pose]] });
   assert.equal(events.length, count, "a late batch cannot resurrect a departed player");
+  await element("land-mic").onclick();
+  assert.equal(sent.at(-1).voice, "talk");
+  const old = socket.onclose;
+  old({ code: 4012 });
+  assert.equal(stopped, 1);
+  await retry();
+  const after = sent.length;
+  receive(roster);
+  old({ code: 4012 });
+  assert.equal(events.at(-1).status, "joined", "stale close cannot evict a new seat");
+  assert.ok(!sent.slice(after).some(m => m.voice), "a new link needs new voice consent");
+  for (let i = 0; i < 4; i++) {
+    socket.onclose({ code: 4012 });
+    await retry();
+    receive(roster);
+  }
+  socket.onclose({ code: 4012 });
+  assert.equal(events.at(-1).status, "offline", "brief greetings cannot reset the retry budget");
+  assert.equal(retry, null);
   leave();
   assert.equal(socket.readyState, 3);
+});
+
+test("rule: Breakwater recovery respects cooldown, lost authorization and leaving during backoff", async () => {
+  let timer, attempts = 0;
+  const sandbox = { location: new URL("https://fixture.test"), URL, AbortController, performance,
+    clearInterval() {}, setTimeout(fn, ms) { return timer = { fn, ms }; },
+    clearTimeout(id) { if (id === timer) timer = null; } };
+  const join = runInNewContext(read("./room-client.js") + "\njoinLandRoom", sandbox);
+  for (const status of [401,403,410,429,503]) {
+    let state;
+    const visit = { release: { id: "breakwater" }, accountOnly: true, port: { postMessage(m) { state = m.status; } } };
+    const leave = join({}, visit, async () => { attempts++; throw Object.assign(Error(), { status }); });
+    await new Promise(resolve => setImmediate(resolve));
+    if (status === 429 || status === 503) {
+      assert.equal(state, "reconnecting");
+      assert.ok(timer.ms >= 10000 && timer.ms < 12000);
+      const stale = timer.fn;
+      leave();
+      await stale();
+    } else {
+      assert.equal(state, "offline");
+      leave();
+    }
+    assert.equal(timer, null);
+  }
+  assert.equal(attempts, 5);
 });
 
 test("contract: mixed Breakwater chambers prioritize near players and duels and deliver a distant stop", t => {

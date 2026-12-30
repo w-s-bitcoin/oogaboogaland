@@ -15,6 +15,7 @@ import { localSites, landOrigin } from "../player-sdk/land-server.mjs";
 import { Budget } from "../../worker/src/land-operations.js";
 import { rosterSize } from "../../worker/src/land-scaling.js";
 import { exerciseCrowd } from "./crowd.mjs";
+import { recoverChambers, recoverCrowd } from "./recovery.mjs";
 import { compile } from "./artifact.mjs";
 import { build } from "./build.mjs";
 import { root, read, spec, write } from "./source.mjs";
@@ -559,6 +560,17 @@ test("contract: elastic Breakwater scales one shared world through four homes wi
     for (const p of quiet) p.ws.close();
     await waitFor(other, 0, 0, 0);
   });
+
+if (process.env.BREAKWATER_RECOVERY === "1") {
+  for (const n of [32,128]) test("contract: Breakwater recovery " + n, { timeout: 120000 }, async t => {
+    assert.ok(source, "Set BREAKWATER_HOST to the installed local release");
+    const h = await prepare(t, "breakwater", false, n === 32 ? "elastic-v1" : "crowd-local", n, true)();
+    await h.upload();
+    assert.equal(digest(new Uint8Array(await (await h.asset()).arrayBuffer())), h.version);
+    if (n === 32) await recoverChambers(t, h);
+    else await recoverCrowd(t, h, n);
+  });
+}
 
 if (process.env.BREAKWATER_CROWD === "1") {
   test("rule: Breakwater crowd limits stay local", t => {

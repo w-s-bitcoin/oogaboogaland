@@ -1,3 +1,11 @@
+// Even the first retry must spread out after a shared outage. Leave
+// the managed service's cooldown intact on an explicit overload.
+function landRetryDelay(attempt,status) {
+  const floor=status===429 || status===503 ? 10000 : 0;
+  const base=500*2**attempt;
+  return Math.max(floor,base)+Math.random()*Math.min(10000,3*base);
+}
+
 // Only the trusted chamber can redeem a fresh, single-use room grant.
 // The game receives snapshots, never tickets, sockets or account IDs.
 function joinLandRoom(BL,visit,request) {
@@ -5,7 +13,7 @@ function joinLandRoom(BL,visit,request) {
   const endpoint=visit.accountOnly ? "/api/land-travel/" : "/_travel/";
   const url=new URL(endpoint+"room/"+id,location.origin);
   url.protocol=location.protocol==="https:" ? "wss:" : "ws:";
-  let stopped=false, socket, timer, heartbeat, controller, attempts=0;
+  let stopped=false, socket, timer, heartbeat, controller, attempts=0, joinedAt=0;
   const peers=new Map();
   let digest, joined=false, next=0, pulseNext=0, activated=0, seat=null;
   const voice=visit.release.voice && landVoicePanel(BL,visit,peers,data=>{
@@ -109,22 +117,27 @@ function joinLandRoom(BL,visit,request) {
       socket=null;
     }
   }
-  function dropped(code) {
+  function dropped(code,status) {
+    // An unstable link can admit a player and immediately fail again.
+    // Only a sustained visit earns a fresh retry budget.
+    if (joined && performance.now()-joinedAt>=20000) attempts=0;
     clear();
     if (stopped) return;
-    if (code===4013 && visit.offline) { visit.offline(); return; }
-    if (code===4001 || code===4002 || code===4004 || ++attempts>4) {
+    if ((code===4013 || status===410) && visit.offline) { visit.offline(); return; }
+    if (code===4013 || (code>=4001 && code<=4004) ||
+        (status>=400 && status<500 && status!==408 && status!==429) || attempts>=5) {
       send(code===4001 ? "replaced" : code===4002 ? "full" : "offline");
       return;
     }
     send("reconnecting");
-    timer=setTimeout(connect,1000*2**(attempts-1));
+    timer=setTimeout(connect,landRetryDelay(attempts++,status));
   }
   async function connect() {
+    if (stopped) return;
     digest=visit.publicDigest;
     controller=new AbortController();
     const {signal}=controller;
-    timer=setTimeout(()=>dropped(),12000);
+    timer=setTimeout(()=>{ if (!signal.aborted) dropped(); },12000);
     try {
       if (roomURL) socket=new WebSocket(roomURL,"obl.land.v1");
       else {
@@ -151,8 +164,9 @@ function joinLandRoom(BL,visit,request) {
         } catch { if (!signal.aborted) dropped(4004); }
       }
       if (voice) socket.binaryType="arraybuffer";
-      socket.onclose=e=>dropped(e.code);
+      socket.onclose=e=>{ if (!signal.aborted) dropped(e.code); };
       socket.onmessage=e=>{
+        if (signal.aborted) return;
         if (joined && voice && e.data instanceof ArrayBuffer && e.data.byteLength===landVoiceBytes) {
           voice.receive(e.data);
           return;
@@ -194,15 +208,18 @@ function joinLandRoom(BL,visit,request) {
               (!peers.has(p.id) || peers.get(p.id).handle===p.handle)) ||
             new Set(msg.players.map(p=>p.id)).size!==msg.players.length ||
             !msg.players.some(p=>p.id===msg.self && p.handle===visit.handle)) { dropped(); return; }
-        if (!last) {
+        const greeting=!joined;
+        if (greeting) {
           clearTimeout(timer);
+          joinedAt=performance.now();
+          next=0;
           heartbeat=setInterval(()=>{
+            if (signal.aborted) return;
             if (Date.now()-last>=90000) dropped();
             else if (socket.readyState===WebSocket.OPEN) socket.send("ping");
           },25000);
         }
         last=Date.now();
-        attempts=0;
         for (const key of peers.keys()) if (!msg.players.some(p=>p.id===key)) forget(key);
         for (const {id,handle} of msg.players) {
           if (id!==msg.self && !peers.has(id) && !BL.characters.visibility?.blocked(handle)) peers.set(id,{handle});
@@ -217,14 +234,13 @@ function joinLandRoom(BL,visit,request) {
         }
         if (voice) voice.roster(msg.players);
         activated|=msg.flags;
-        next=0;
         send("joined",msg.self,msg.players.filter(p=>p.id===msg.self || peers.has(p.id)).map(({id,handle})=>({id,handle})),msg.slot,msg.flags);
         if (visit.release.stream && visit.shell && !roomURL && !visit.broadcast)
           visit.broadcast=landBroadcast(BL,visit);
         duels?.roster();
-        visit.refreshLook();
+        if (greeting) visit.refreshLook();
       };
-    } catch { if (!signal.aborted) dropped(); }
+    } catch (error) { if (!signal.aborted) dropped(undefined,error?.status); }
   }
   send("joining");
   connect();

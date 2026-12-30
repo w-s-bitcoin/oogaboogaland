@@ -42,22 +42,49 @@ export class LandRoster {
     if (this.duels) seat.arena = this.duels.arena;
     if (this.voice) seat.chat = null;
     this.seats.set(ws, seat);
-    this.publish();
+    if (this.operations?.homes?.scale.roster) {
+      // During a reconnect wave send one roster per recipient per window.
+      // A new client must see its greeting before any player frames.
+      if (!this.arrivals) {
+        this.arrivals = new Set();
+        this.greeting = setTimeout(() => this.publish(), 50);
+      }
+      this.arrivals.add(ws);
+    } else {
+      this.publish();
+      this.replay(ws);
+    }
+    return seat;
+  }
+  replay(ws) {
     // Late arrivals can see even a backgrounded tab. Never retain a history.
     for (const other of this.seats.keys()) {
       const last = this.latest.get(other);
       if (last?.profile) this.send(ws, last.profile);
       if (last?.pose) this.send(ws, last.pose);
     }
-    return seat;
   }
   send(ws, data) {
+    if (this.arrivals?.has(ws)) return;
     if (this.operations && !this.operations.permitSend(data)) return;
     try { ws.send(data); }
     catch { ws.close(1011, "Send failed"); }
   }
+  takeArrivals() {
+    const arrivals = this.arrivals;
+    if (arrivals) {
+      clearTimeout(this.greeting);
+      this.arrivals = null;
+    }
+    return arrivals;
+  }
   publish() {
-    if (!this.seats.size) { this.flags = 0; return; }
+    const arrivals = this.takeArrivals();
+    if (!this.seats.size) {
+      if (this.flags) this.operations?.saveFlags?.(0);
+      this.flags = 0;
+      return;
+    }
     const players = Array.from(this.seats.values(), ({ id, handle, slot, chat }) =>
       this.voice ? { id, handle, slot, listening: !!chat } : { id, handle });
     for (const [ws, seat] of this.seats) {
@@ -69,10 +96,12 @@ export class LandRoster {
       this.send(ws, JSON.stringify({ type: "roster", self: seat.id, slot: seat.slot, players, flags: this.flags,
         poses: this.operations?.homes?.views ? 1 : undefined }));
     }
+    if (arrivals) for (const ws of arrivals) this.replay(ws);
   }
   forget(ws) {
     const seat = this.seats.get(ws);
     if (!seat) return false;
+    if (this.arrivals?.delete(ws) && !this.arrivals.size) this.takeArrivals();
     this.operations?.motion?.release(seat.motion);
     this.operations?.homes?.views?.forget(ws, seat.slot);
     this.duels?.leave(ws);
@@ -82,9 +111,19 @@ export class LandRoster {
   leave(ws) {
     if (this.forget(ws)) this.publish();
   }
+  // Losing a private link or writer removes a group at once. Retire
+  // every lease immediately, then tell the survivors once for this turn.
+  lost(ws) {
+    if (!this.forget(ws) || this.notifying) return;
+    this.notifying = true;
+    queueMicrotask(() => {
+      this.notifying = false;
+      if (this.seats.size) this.publish();
+    });
+  }
   message(ws, data, now = Date.now()) {
     const seat = this.seats.get(ws);
-    if (!seat) return;
+    if (!seat || this.arrivals?.has(ws)) return;
     if (data !== "ping" && now - seat.seen < IDLE && this.relay(ws, seat, data, now)) return;
     if (data !== "ping" || now - seat.seen < 5000 || now - seat.seen >= IDLE) {
       this.leave(ws);
@@ -151,6 +190,7 @@ export class LandRoster {
         const flag = 1 << value.key;
         if (!(this.flags & flag)) {
           this.flags |= flag;
+          this.operations?.saveFlags?.(this.flags);
           this.publish();
         }
       } else {
@@ -293,7 +333,10 @@ export class LandRoom {
       (this.room.duels ? JSON.stringify(this.room.duels.arena) : null) === arena;
   }
   accept(who, arena, voice, combat, connection) {
-    if (!this.room.seats.size) this.room = new LandRoster(arena && JSON.parse(arena), voice, combat.version);
+    if (!this.room.seats.size) {
+      this.room = new LandRoster(arena && JSON.parse(arena), voice, combat.version);
+      this.room.flags = this.operations?.recoverFlags?.() || 0;
+    }
     this.room.operations = this.operations;
     if (!this.compatible(arena, voice, combat)) return new Response(null, { status: 403 });
     let server, response;

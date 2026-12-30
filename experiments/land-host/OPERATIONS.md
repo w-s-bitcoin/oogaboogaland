@@ -56,7 +56,23 @@ Empty homes retire immediately. Connections on partially occupied homes stay put
 
 The local test uses the installed Breakwater package, real loopback WebSockets, fixture accounts and synthetic voice. It includes a separate three-seat service, full and denied admission, cross-home traffic, a drain, scale-in, regrowth and shutdown. A separate chamber check exercises the highest voice slot. No builder code changes or new routing are required for games that accept the larger roster.
 
-This is a local trial. CPU, network and provider cost thresholds have not been calibrated. One coordinator still processes room traffic, and a dense crowd still increases recipient traffic. Before any wider rollout, measure sustained frame delivery, voice, owner RPC and storage costs, and exercise link failures and reconnect storms. The existing gateway counters alone cannot price the service. See the [backend promotion plan](ROLLOUT.md#one-multiplayer-implementation-independent-releases).
+This is a local trial. CPU, network and provider cost thresholds have not been calibrated. One coordinator still processes room traffic, and a dense crowd still increases recipient traffic. Before any wider rollout, measure sustained frame delivery, voice, owner RPC and storage costs under both ordinary load and recovery. The existing gateway counters alone cannot price the service. See the [backend promotion plan](ROLLOUT.md#one-multiplayer-implementation-independent-releases).
+
+### Recovering a shared room
+
+The chamber requests fresh admission on each retry. It spreads the first retry over 0.5 to 2 seconds and increases the delay on repeated failures. A rate limit or service outage reported during the grant request imposes a ten-second minimum. Five retries exhaust the budget. A connection that stays joined for twenty seconds earns a fresh budget. Leaving cancels pending work. Replacement, refusal of access and operator shutdown end retries.
+
+The elastic coordinator groups arrivals for up to 50 ms and sends the roster before cached appearances and poses. A failed home or movement writer loses its affected seats. Survivors keep their connections. Returning players receive new seat IDs and publish their current appearance and position. They choose whether to rejoin voice, start a new stream or accept another duel.
+
+The coordinator saves the shared switch mask with the installed release digest and a one-minute expiry. Switch changes and the existing lease alarm refresh it. A normal last departure or emergency stop clears it. Only that release can recover it. The checkpoint contains no player records, poses, voice, pulses or match data.
+
+Run the failure rehearsal against the installed loopback host. The fixture controls exist only in the test wrapper.
+
+```sh
+BREAKWATER_HOST="$host" BREAKWATER_RECOVERY=1 node --test --test-concurrency=1 --test-name-pattern='Breakwater recovery' experiments/native-lands/isolation.test.mjs
+```
+
+The first run uses 32 chamber clients with synthetic admissions. It cuts one home, interrupts one writer, then cuts every home and restarts the service on the same local storage. The second run uses 128 synthetic WebSockets on the separate `crowd-local` backend with the chamber's first retry delay. Both verify the installed package, fresh seats, resumed movement, shared switches, budget counters and cleanup after shutdown. The printed times measure local recovery and include the retry delays. Neither run measures rendering or live account service capacity.
 
 ### Movement in a crowd
 

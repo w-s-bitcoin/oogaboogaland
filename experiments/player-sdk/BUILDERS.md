@@ -205,6 +205,8 @@ function roomChanged({status, self, players}) {
 
 Each change replaces the entire read-only list. The local player is included. IDs last for one connection. Discard stale players when the status changes to `reconnecting`, `offline`, `full` or `replaced`. The chamber handles retries and closes the socket on return. A second tab with the same identity takes over its seat.
 
+Keep local play running while the chamber reconnects. On the next `joined` snapshot, use the new seat and current flags. Discard queued inputs, old room callbacks and unfinished duels. Voice and streaming require a fresh choice. If retries run out, the player can return to ₿IFRÖST and enter again.
+
 Keep stepping the visitor and drawing its existing Three.js group. The SDK adds the other Oogas, nameplates, equipment and pets automatically, even without a roster panel. It uses OBL's generated sculpt for an owner without a custom publication. `visit.player.remote(id)` returns the current presentation body or `null` while loading, for yourself or after departure. Look it up again after a change. Never use the drawing as proof of a hit, ownership or permission.
 
 Use the first joined snapshot's zero-based `slot` to select a safe spawn, as Breakwater does on the pier. Avoid moving the player again on roster changes and reconnects. Only the chamber opens sockets.
@@ -374,7 +376,7 @@ function lightLighthouse(visit) {
 ```
 
 - `pulse(key, value)` accepts an integer from 0 to 100, default 100. The room supplies the sender, limits each seat to ten pulses per second and drops excess or congested pulses. Only other present players receive them. Never use a pulse for state that must survive a disconnect.
-- `activate(key)` requests a one-way switch. Apply `flags` from each joined snapshot, including the first one. The room merges simultaneous requests, ignores duplicates and resets when empty. Keep solo progress separate. A true return value means the SDK submitted a request locally. Only the snapshot confirms it.
+- `activate(key)` requests a one-way switch. Apply `flags` from each joined snapshot, including the first one. The room merges simultaneous requests, ignores duplicates and resets on normal last departure. The [elastic pilot](../land-host/OPERATIONS.md#recovering-a-shared-room) can restore recent switches after a service interruption. Keep solo progress separate. A true return value means the SDK submitted a request locally. Only the snapshot confirms it.
 - Both calls require an active room. Guest and solo visits have no room. Each callback gets the current visit as a second argument when using `attachOogaGame`. A custom loop can keep the latest snapshot passed to `roomChanged`.
 
 Use these for cooperative scenery. A participant may request any slot. The service cannot verify location, weapon contact, damage, purchases or rewards. Keep such decisions in a trusted game service. No voice, inventory writes, chat or arbitrary event data travel through this channel.

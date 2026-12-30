@@ -141,7 +141,11 @@ class Home {
     this.pool.homes.delete(this.index);
     this.pending = null;
     if (this.link?.readyState === 1) this.link.close(1000);
-    for (const key of this.clients.keys()) this.drop(key);
+    for (const socket of this.clients.values()) {
+      socket.readyState = 3;
+      this.pool.host.live.room.lost(socket);
+    }
+    this.clients.clear();
   }
   drop(key, code, reason) {
     const socket = this.clients.get(key);

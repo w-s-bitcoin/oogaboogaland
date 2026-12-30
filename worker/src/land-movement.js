@@ -133,7 +133,7 @@ export class LandMotion {
   }
 
   end(room, ws) {
-    room.leave(ws);
+    room.lost(ws);
     ws.close(4012, "Movement unavailable");
   }
 

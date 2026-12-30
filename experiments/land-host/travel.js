@@ -20,7 +20,7 @@ function askLandVisit(BL,visit,open,cancel) {
     const response=await fetch((accountOnly ? "/api/land-travel/" : previewSlot+"/_travel/")+op,{
       method:"POST",credentials:accountOnly ? "same-origin" : "omit",redirect:"error",
       headers:{"Content-Type":"application/json"},body:JSON.stringify({...destination,...data}),signal});
-    if (!response.ok) throw new Error("Visit declined");
+    if (!response.ok) throw Object.assign(new Error("Visit declined"),{status:response.status});
     return response.json();
   }
   async function grant(op,revision,signal) {
@@ -79,7 +79,7 @@ function askLandVisit(BL,visit,open,cancel) {
           const current=BL.characters.get(handle);
           if (!current || current.filtered || current.withdrawn || BL.characters.visibility?.blocked(handle) ||
               accountOnly && (account!==BL.net.state.me?.id || BL.net.ownCharacter()?.handle!==handle))
-            throw new Error("Visitor changed");
+            throw Object.assign(new Error("Visitor changed"),{status:403});
           const revision=current.baked ? BL.lifehash.hash(JSON.stringify(current.baked)) : null;
           return release.roomURL ? post("room-identity",{challenge,revision,audience:release.roomURL},signal) :
             grant("room-request",revision,signal);

@@ -4,6 +4,13 @@ import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
 const script=path=>readFileSync(new URL(path,import.meta.url),"utf8");
 
+test("regression: the local starter can reach masked host candidates without multicast",()=>{
+  const loopback=runInNewContext(script("live-fixture.js")+"\nstarterLoopbackSDP");
+  const host="a=candidate:1 1 udp 12345 browser.local 56231 typ host generation 0";
+  const rest="\r\na=candidate:2 1 udp 12345 127.0.0.1 56232 typ host\r\na=mid:video\r\n";
+  assert.equal(loopback(host+rest),host.replace("browser.local","127.0.0.1")+rest);
+});
+
 test("rule: a private frame withdraws the feed and releases a late WebGL snapshot",async()=>{
   let snap, draws=0, released=0, stops=0;
   const host={document:{hidden:false},performance:{now:()=>100},

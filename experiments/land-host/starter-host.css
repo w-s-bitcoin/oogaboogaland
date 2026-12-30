@@ -31,6 +31,39 @@ aside section > div, #player-card label { width:100%; text-align:center; justify
 #land-mic[aria-pressed=true] { background:#abe9d7; color:#112736; }
 #land-duel-status > div { display:grid; grid-template-columns:50px 1fr 60px; margin:6px 0; align-items:center; }
 meter { width:100%; height:18px; }
+#stream { position:fixed; bottom:22px; left:18px; width:min(324px,38vw); box-sizing:border-box;
+  padding:14px; border:1px solid #ffffff38; border-radius:20px; background:#112736f5; font-size:14px;
+  max-height:calc(100dvh - 210px); overflow:auto; }
+#stream:has(.hc-screen:not([hidden])) { width:min(460px,44vw); }
+#stream header, .hc-live-controls, #stream form { display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
+#stream header { justify-content:space-between; }
+#stream p { margin:8px 0; font-size:13px; line-height:1.4; overflow-wrap:anywhere; }
+#stream label { display:grid; gap:4px; flex:1; min-width:110px; font-size:12px; color:#abe9d7; }
+#stream input[name=title] { box-sizing:border-box; width:100%; min-width:0;
+  color:inherit; background:#102435; border:1px solid #ffffff52; border-radius:10px; padding:9px; min-height:44px; font:inherit; }
+#stream button { padding:9px 13px; min-height:44px; width:auto; margin:0; }
+#stream form { align-items:end; }
+#stream form button, #stream .foot-primary { color:#112736; background:#ffcf65; }
+#stream button:disabled { opacity:.58; cursor:default; }
+#stream-viewer, #stream-pause { margin-top:8px !important; }
+.hc-live-controls { margin-top:7px; }
+.hc-live-controls .help { flex:1; color:#abe9d7; }
+.hc-gameplay[data-live=true] .help::before { content:"●"; color:#ff8265; margin-right:6px; }
+#stream .hc-tool { width:44px; padding:10px; }
+.hc-tool svg { display:block; width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.7; }
+.hc-sound[aria-pressed=true] svg:last-child, .hc-sound[aria-pressed=false] svg:first-child, .hc-watch-note { display:none; }
+.hc-sound-level { width:26%; accent-color:#abe9d7; }
+.hc-screen { display:grid; place-items:center; background:#091c29; aspect-ratio:16/9; border-radius:12px; overflow:hidden; }
+.hc-screen > * { grid-area:1 / 1; }
+.hc-screen-note { text-align:center; padding:6px; }
+.hc-picture { width:100%; height:100%; object-fit:contain; min-height:0; }
+.hc-screen:fullscreen { width:100%; height:100%; }
+@media (max-width:1050px), (max-height:560px) {
+  #stream, #stream:has(.hc-screen:not([hidden])) { bottom:154px; left:10px; width:min(345px,calc(100vw - 20px));
+    max-height:calc(100dvh - 172px); padding:10px; }
+  #stream:not(:has(.hc-screen:not([hidden]))) { max-width:calc(45vw - 20px); }
+  #stream header small { font-size:9px; }
+}
 @media (max-width:720px) {
   aside { top:12px; right:12px; font-size:12px; max-width:55vw; }
   aside section { padding:6px; gap:4px; }

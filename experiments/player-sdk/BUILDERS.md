@@ -7,7 +7,7 @@ This unofficial pilot runs on the [personal fork](https://github.com/w-s-bitcoin
 Use Node 22 or later with npm. Get the starter archive and its SHA-256 checksum from the pilot maintainer. Check the digest against a trusted copy before running it. From the folder containing the archive, run
 
 ```sh
-npx --offline --yes ./create-obl-land-1.4.2.tgz sunspire
+npx --offline --yes ./create-obl-land-1.4.3.tgz sunspire
 ```
 
 Open the printed local URL. You should see a Guest Ooga on a floating island. Press **Enter** or choose **Walk to beacon**, then **Light beacon**. Change `beaconColor` in `sunspire/ooga/connected/game.js`, save and refresh. The archive includes the SDK, the pinned Three.js runtime and the local preview. No OBL checkout, account or internet connection is needed to play.
@@ -25,7 +25,7 @@ You own the scenery, puzzles, NPCs and local game rules. The SDK supplies visito
 With Node 22.13+ and Deno 2 on your PATH, start a fresh project or reopen an existing one.
 
 ```sh
-npx --offline --yes ./create-obl-land-1.4.2.tgz sunspire --multiplayer
+npx --offline --yes ./create-obl-land-1.4.3.tgz sunspire --multiplayer
 ```
 
 Open the two printed player links in separate tabs of the same browser. Choose **Join shared room** in each. Move one Ooga and watch the other tab. Light the beacon, then flash it. The room remembers the light for late arrivals and relays each flash once. Refresh either tab and rejoin while the other stays. The beacon resets once everyone leaves. **Visit solo** uses the test Ooga without a room. **Play as Guest** skips account travel.
@@ -37,7 +37,7 @@ New projects created with the flag declare `"multiplayer": true` in `land.json`.
 ### Try proximity voice and duels
 
 ```sh
-npx --offline --yes ./create-obl-land-1.4.2.tgz pine-crest --voice-test --duels
+npx --offline --yes ./create-obl-land-1.4.3.tgz pine-crest --voice-test --duels
 ```
 
 Each feature enables multiplayer. Repeat the flags when reopening. On creation the launcher adds the selected features to `land.json`. Existing projects keep their files and must declare [voice](#proximity-voice) or a `duelArena` before enabling them. Launching with `--multiplayer` alone keeps both off.
@@ -262,6 +262,16 @@ The chamber supplies **Join voice**, **Turn mic on**, **Mute mic** and **Leave v
 The [local preview](../land-host/README.md#test-nearby-voice) uses a small-room relay over the authenticated room socket. Each active speaker sends up to 25 frames per second of 16 kHz mono audio, about 16 kB/s before transport overhead for each receiving connection. Budget for fan-out. The pilot drops stale and backlogged frames. Production use needs measured capacity limits, moderation and network testing. A larger service can replace this relay behind the chamber without changing land code.
 
 ## Ooga Chat Go Live
+
+To rehearse with two players from a clean folder, run
+
+```sh
+npx --offline --yes ./create-obl-land-1.4.3.tgz sunlit-cove --stream
+```
+
+Join the shared room as Ember. Press **Open Tide’s window** and join as Tide in the same browser profile. Keep both windows visible. Choose **Go Live** as Ember and **Watch gameplay** as Tide. Move Ember, open a player card and compare the video with the world. The card stays private. Pause, resume, close the viewer and stop the stream. The players stay in the room. You can combine `--stream` with `--voice-test` and `--duels`.
+
+The local preview uses Ooga Chat’s capture and playback controls with test accounts and an in-browser WebRTC relay. The meadow provides video only. Nearby voice is separate. Reopening without `--stream` disables the preview, even for a declared land. Existing projects also need the following manifest and public-frame callback. Local access grants no hosting permissions.
 
 Starting with SDK 1.3, request `"gameplayBroadcast": true` alongside `"multiplayer": true` in `land.json`. Set your SDK minimum to `1.3.0` if you use these methods. The operator must approve this release for streaming, shared rooms and the OBL shell. Eligibility, Start, Watch, mute, Stop and resuming after a privacy pause belong to OBL.
 

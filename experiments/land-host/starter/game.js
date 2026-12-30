@@ -118,6 +118,9 @@
         else if (v.room.pulse(0)) flash();
       }
     },
+    // Only the meadow is drawn on this canvas. Keep menus in the DOM.
+    // Return false before drawing any private scene or loading screen.
+    gameplayPublic: v => v.room?.status === "joined",
     frame(dt) {
       time += dt;
       if (pulse > 0) {

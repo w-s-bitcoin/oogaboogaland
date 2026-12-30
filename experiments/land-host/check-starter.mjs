@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
+import { Script } from "node:vm";
 import { starterAssets } from "../player-sdk/installer-assets.mjs";
 import { localSites } from "../player-sdk/land-server.mjs";
 import { installLands, readLand } from "../player-sdk/release.mjs";
@@ -42,19 +43,31 @@ test("contract: the offline starter builds the same isolated game as the checkou
     assert.deepEqual(actual,expected); // Each filename commits to every byte of the installed HTML.
   }
   await t.test("contract: two local sessions travel once each and authorize the installed room",async t=>{
-    const {url,host,players}=await start(join(cwd,"two-islands"),undefined,false,{voiceTest:true,duels:true});
+    await assert.rejects(start(dir,undefined,false,{stream:true}),/Declare multiplayer and gameplayBroadcast/);
+    const demo=join(cwd,"two-islands");
+    const {url,host,players}=await start(demo,undefined,false,{voiceTest:true,duels:true,stream:true});
     t.after(()=>host.close());
     const {origin,pathname:path}=new URL(url);
     const guest=await fetch(url);
     assert.equal(guest.headers.get("set-cookie"),null);
     assert.ok(!(await guest.text()).includes("data-preview="));
+    const chat=await (await fetch(origin+"/guest.js")).text();
+    new Script(chat);
+    assert.ok(chat.includes("BL.chatGameplay.create") && chat.includes("landBroadcast("));
+    const plain=await start(demo,undefined,true);
+    t.after(()=>plain.host.close());
+    const withoutStream=await (await fetch(new URL("/guest.js",plain.url))).text();
+    assert.ok(!withoutStream.includes("BL.chatGameplay.create"),"reopening without --stream disables capture");
     const worklet=await fetch(origin+"/land-voice.js");
     assert.equal(worklet.status,200);
     assert.match(worklet.headers.get("content-type"),/^text\/javascript/);
     const accounts=[];
     for (const link of players) {
       const response=await fetch(link), html=await response.text();
-      const {handle,prefix,roomURL,voice,duels,tone}=JSON.parse(atob(html.match(/data-preview="([^"]+)"/)[1]));
+      const {handle,prefix,roomURL,voice,duels,tone,stream}=JSON.parse(atob(html.match(/data-preview="([^"]+)"/)[1]));
+      assert.equal(stream.viewer,accounts.length===1);
+      assert.equal(stream.host,"ember");
+      assert.equal(origin+stream.listener,players[1]);
       assert.match(response.headers.get("permissions-policy"),/microphone=\(\)/);
       assert.equal(tone,accounts.length ? 750 : 500);
       assert.equal(voice,true);

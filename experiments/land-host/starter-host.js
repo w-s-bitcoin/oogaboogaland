@@ -61,6 +61,7 @@ const landTestTone=landPreview?.tone || 0;
         if (shared) {
           const BL={characters:{get:()=>null}};
           if (info.voice || info.duels) starterPlayerPanel(visit);
+          if (info.stream) visit.previewChat=starterLive(visit,info.stream,controller.signal);
           disconnect=joinLandRoom(BL,visit,(signal,challenge)=>client.post("room-identity",
             {challenge,revision:null,audience:info.roomURL},signal));
         }
@@ -79,6 +80,9 @@ const landTestTone=landPreview?.tone || 0;
     panel.hidden=false;
     panel.querySelector("h1").textContent="Visit as "+info.handle;
     const note=panel.querySelector("p");
+    if (info.stream) note.textContent+=info.stream.viewer ?
+      " Watch "+info.stream.host+"’s gameplay in Ooga Chat on this machine." :
+      " Go Live shares the game canvas with the second player on this machine. Your menus, microphone and desktop stay out of the stream.";
     if (info.voice) note.textContent+=landTestTone ? " Voice test uses silent tones. Microphone access is disabled." :
       " Voice is optional. Join to listen, then turn on your mic to speak to nearby players.";
     if (info.duels) note.textContent+=" Select a nearby player to offer a duel on "+info.duels.name+". Both players must agree.";

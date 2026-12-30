@@ -100,6 +100,7 @@ function joinLandRoom(BL,visit,request) {
     visit.port.postMessage({op:"pose",id,data});
   }
   function clear() {
+    visit.previewChat?.reset();
     visit.broadcast?.dispose();
     visit.broadcast=null;
     if (voice) voice.reset();
@@ -238,6 +239,7 @@ function joinLandRoom(BL,visit,request) {
         send("joined",msg.self,msg.players.filter(p=>p.id===msg.self || peers.has(p.id)).map(({id,handle})=>({id,handle})),msg.slot,msg.flags);
         if (visit.release.stream && visit.shell && !roomURL && !visit.broadcast)
           visit.broadcast=landBroadcast(BL,visit);
+        visit.previewChat?.roster(seat,peers);
         duels?.roster();
         visit.rosterChanged?.(peers,voice,duels);
         if (greeting) visit.refreshLook();

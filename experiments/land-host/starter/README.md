@@ -15,6 +15,14 @@ With Node 22.13+ and Deno 2, run `LAND_COMMAND LAND_ID --multiplayer`. Open both
 
 The host signs in two disposable test accounts on this machine. **Visit solo** skips the room and **Play as Guest** skips authentication. No GitHub or live OBL connection is needed. The game receives a local arrival and public room events. Leave account handling, network calls and the pinned Three.js runtime to the host.
 
+## Stream to the second player
+
+Run `LAND_COMMAND LAND_ID --stream` with Node 22.13+ and Deno 2. Keep both windows visible in the same browser profile. From Ember's shared visit use **Open Tide’s window** and join the room there. In Ember's Ooga Chat panel choose a title and **Go Live**. In Tide's window press **Watch gameplay**. Walk Ember to the beacon to compare the two views.
+
+**Pause gameplay** or hiding Ember's page removes the picture. **Resume** restores it for anyone still watching. **Stop** ends gameplay while the shared room stays open. This preview uses local chat accounts and WebRTC. It never publishes to a public chat. The example has no game audio. Nearby voice, menus and the desktop are excluded.
+
+If the land already exists, set `"multiplayer": true` and `"gameplayBroadcast": true` in `land.json`. Check the `gameplayPublic` callback in `game.js` before sharing. Only return true when the entire canvas is public. Keep private views off that canvas and return false while loading or pausing. Omit `--stream` to disable the local preview. Live OBL hosting requires a separate review.
+
 ## Talk and duel
 
 Run `LAND_COMMAND LAND_ID --voice --duels` to enable both features. Either flag starts multiplayer. Repeat the flags when reopening the preview. The starter only writes the corresponding declarations when it creates a new land. For an existing land, add the fields you want to `land.json` and adapt the game's `duelChanged` callback to equip weapons during matches.

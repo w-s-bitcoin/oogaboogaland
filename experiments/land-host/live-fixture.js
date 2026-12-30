@@ -1,22 +1,30 @@
 // Two local tabs only. Use Ooga Chat's offline accounts and stage, replacing
 // the remote gameplay service with two real WebRTC connections in the host tab.
 // No TURN/STUN service, Cloudflare session, device input or account cookies.
-function landChatFixture(viewer) {
+// Both ends of the starter are in this browser. Chrome can advertise host
+// names that even its own receiver cannot resolve when multicast is unavailable.
+function starterLoopbackSDP(sdp) {
+  return sdp.replace(/^(a=candidate:\S+ \d+ udp \d+ )\S+\.local(?= \d+ typ host\b)/gim,
+    (_,prefix)=>prefix+"127.0.0.1");
+}
+function landChatFixture(viewer,preview) {
   return fixtures=>{
+    const local=sdp=>preview && location.hostname==="127.0.0.1" ? starterLoopbackSDP(sdp) : sdp;
     const adapter=fixtures.create({state:viewer ? "listener" : "contributor",chats:"on"});
-    const wire=new BroadcastChannel("obl-land-live-test");
+    const wire=new BroadcastChannel(preview?.channel || "obl-land-live-test");
     // Chrome needs an active playout sink to decode a received WebRTC
     // track for forwarding. Keep it silent to avoid a local echo.
     const sink=new Audio();
     sink.volume=0;
     let closed=false;
-    let input, output, entry, notify, offer, request, token;
+    let input, output, entry, notify, offer, request, token, cancelOffer;
     let gameplay={phase:"paused",muted:false};
     const sample="fixtureChatOak01";
     function update() {
       if (closed) return;
       notify?.();
       if (!viewer) wire.postMessage({entry,gameplay});
+      preview?.changed(entry,gameplay);
     }
     function stop() {
       sink.pause();
@@ -35,7 +43,9 @@ function landChatFixture(viewer) {
           if (pc.iceGatheringState==="complete") { clearTimeout(timer); resolve(); }
         };
       });
-      return pc.localDescription.toJSON();
+      const result=pc.localDescription.toJSON();
+      result.sdp=local(result.sdp);
+      return result;
     }
     const peer=()=>new RTCPeerConnection({bundlePolicy:"max-bundle",iceServers:[]});
     wire.onmessage=async({data})=>{
@@ -63,29 +73,41 @@ function landChatFixture(viewer) {
       }
     };
     if (viewer) wire.postMessage({list:true});
-    window.addEventListener("pagehide",()=>{
+    function dispose() {
+      if (closed) return;
+      window.removeEventListener("pagehide",dispose);
+      cancelOffer?.();
       if (viewer) wire.postMessage({request});
-      else stop();
+      else { entry=null; stop(); }
       closed=true;
       wire.close();
-    },{once:true});
+      adapter.dispose();
+    }
+    window.addEventListener("pagehide",dispose,{once:true});
     async function signal({action,sdp,muted,token:key}) {
       if (closed) return {};
       if (viewer) {
         if (action==="watch") {
+          cancelOffer?.();
           request=key;
           return new Promise((resolve,reject)=>{
-            const timeout=setTimeout(()=>{ offer=null; reject(Error("No local host")); },7000);
-            offer=sessionDescription=>{ clearTimeout(timeout); offer=null; resolve({sessionDescription}); };
+            const clear=()=>{ clearTimeout(timeout); offer=cancelOffer=null; };
+            cancelOffer=()=>{ clear(); reject(Error("No local host")); };
+            const timeout=setTimeout(cancelOffer,7000);
+            offer=sessionDescription=>{ clear(); resolve({sessionDescription}); };
             wire.postMessage({watch:key});
           });
         }
-        if (action==="answer") wire.postMessage({request:key,answer:{type:"answer",sdp}});
-        if (action==="close") wire.postMessage({request:key});
+        if (action==="answer") wire.postMessage({request:key,answer:{type:"answer",sdp:local(sdp)}});
+        if (action==="close") {
+          if (request===key) cancelOffer?.();
+          wire.postMessage({request:key});
+        }
       } else if (action==="publish") {
         input?.close();
         const pc=input=peer();
-        await pc.setRemoteDescription({type:"offer",sdp});
+        await pc.setRemoteDescription({type:"offer",sdp:local(sdp)});
+        if (closed || input!==pc) throw Error("Publication ended");
         const audio=pc.getReceivers().find(r=>r.track.kind==="audio");
         sink.srcObject=new MediaStream([audio.track]);
         sink.play().catch(()=>{ if (input===pc) stop(); });
@@ -104,10 +126,10 @@ function landChatFixture(viewer) {
     }
     // Keep the normal local voice fixture. Only the chat title, gameplay
     // status and picture/sound negotiation are shared between these tabs.
-    return {...adapter,
+    return {...adapter,dispose,
       async startChat(boot,body) {
         const answer=await adapter.startChat(boot,body);
-        if (!viewer && answer.chat?.zone==="live") {
+        if (!closed && !viewer && answer.chat?.zone==="live") {
           entry={...answer.chat,startedAt:Date.now(),host:{login:"sample-contributor",display:"sample-contributor"},
             speakers:1,listeners:0,open:false};
           gameplay={phase:"paused",muted:false};

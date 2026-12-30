@@ -40,6 +40,16 @@
       <div id="land-duel-actions"></div>
     </section>
   </aside>
+  <section id="stream" aria-label="Ooga Chat" hidden>
+    <header><strong>Ooga Chat</strong><small>Local preview</small></header>
+    <p id="stream-note" role="status"></p>
+    <form id="stream-start" hidden>
+      <label>Stream title<input name="title" maxlength="60" required autocomplete="off"></label>
+      <button class="menu-button" type="submit">Go Live</button>
+    </form>
+    <button id="stream-pause" class="menu-button" hidden>Pause gameplay</button>
+    <button id="stream-viewer" class="menu-button" hidden>Open Tide’s window</button>
+  </section>
   <script src="/guest.js"></script>
 </body>
 </html>

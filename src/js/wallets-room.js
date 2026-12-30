@@ -11,7 +11,12 @@
     const root=S.createNode({visible:false}),solids=[],fixtures=[],collision=BL.solidProps.create(),step=.02;
     const prop=(parent,kind,x,y,z,variant=0,yaw=0)=>{const node=BL.walletsModels.prop(parent,kind,x,y,z,variant,yaw);if(SOLID_PROPS.has(kind))collision.add(node);return node;};
     const C={wall:"#efe6d4",trim:"#2f6aa0",wood:"#694b34",cream:"#fff4df",red:"#c8352a",gold:"#f2c14e",ink:"#17191c",pink:"#ff4fd8"};
-    const label=(p,t,x,y,z,size=.3,c=C.cream)=>{const n=BL.dsbModels.sign(p,t,x,y,z,size,c);n.depthBias=-.2;return n;};
+    const wallLabels=[];
+    const label=(p,t,x,y,z,size=.3,c=C.cream)=>{
+      const n=BL.dsbModels.sign(p,t,x,y,z,size,c);n.depthBias=-.2;
+      if(p===root)wallLabels.push(n);
+      return n;
+    };
     const solid=(x,z,w,d)=>solids.push([x-w/2,x+w/2,z-d/2,z+d/2]);
     const plant=(x,z)=>{const n=S.createNode({geometry:BL.dressing.withoutRulers("planter"),position:{x,y:0,z}});S.addChild(root,n);collision.add(n);solid(x,z,.7,.7);fixtures.push({node:n,floor:0,kind:"plant"});};
     // A wall piece facing into the room: `yaw` turns its +z face off the wall, `tilt` rolls it askew.
@@ -171,6 +176,20 @@
     prop(root,"post",4.6,0,-5.8);solid(4.6,-5.8,.34,.34);
     for(const [y,sag] of [[.92,.02],[.6,-.03]]){const t=prop(root,"tape",5.72,y,-5.8);t.scale.x=2.24;t.rotation.z=sag;}
     plant(-2.8,7.2);plant(2.8,7.2);plant(-6.3,5.8);
+    // Batch the fixed wall lettering, keeping the flickering neon and prop labels independent.
+    const fixed=wallLabels.filter(n=>n!==neonWord),letters=BL.models.merge(...fixed.map(n=>n.geometry));
+    const v=letters.verts,point=new Float64Array(3);
+    let offset=0;
+    for(const n of fixed){
+      S.updateLocal(n);
+      const end=offset+n.geometry.verts.length;
+      for(;offset<end;offset+=3){
+        BL.math.mat4.transformPoint(point,n.local,v[offset],v[offset+1],v[offset+2]);
+        v[offset]=point[0];v[offset+1]=point[1];v[offset+2]=point[2];
+      }
+      S.removeChild(root,n);
+    }
+    const signs=S.createNode({geometry:letters});signs.depthBias=-.2;S.addChild(root,signs);
     const zone=BL.dsbMenuZones.zone,menuZones=[zone("machine","Free wallets",0,-5.6,1.6,1.1,3)];
     const reviews={
       "wallets-entrance":{position:{x:0,y:0,z:5.6},yaw:0,pitch:.08,dist:3},

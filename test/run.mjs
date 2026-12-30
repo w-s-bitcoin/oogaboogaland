@@ -62600,7 +62600,7 @@ const walletsChecks = BL => {
   record("Wallets overlay: with no device out it returns before touching the canvas",idle===0&&busy>0,JSON.stringify({idle,busy}));
   // Active cues keep sounding across tab changes; mute and an empty scene still suspend the context.
   const calls=[],saved={AudioContext:globalThis.AudioContext,add:document.addEventListener,remove:document.removeEventListener,hidden:document.hidden};let heard=null,unheard=null,mute=false;
-  const param=()=>({value:0,cancelScheduledValues(){},setValueAtTime(){},exponentialRampToValueAtTime(){}}),node=extra=>({connect(){},start(){},...extra});
+  const param=()=>({value:0,cancelScheduledValues(){},setValueAtTime(){},exponentialRampToValueAtTime(){}}),node=extra=>({connect(){},disconnect(){},start(){},...extra});
   globalThis.AudioContext=class{constructor(){this.state="running";this.currentTime=0;this.sampleRate=8000;this.destination={};}createGain(){return node({gain:param()});}createOscillator(){return node({frequency:param()});}
     createBuffer(c,l){return {getChannelData:()=>new Float32Array(l)};}createBufferSource(){return node({});}createBiquadFilter(){return node({frequency:param()});}
     resume(){this.state="running";calls.push("resume");return Promise.resolve();}suspend(){this.state="suspended";calls.push("suspend");return Promise.resolve();}close(){calls.push("close");return Promise.resolve();}};

@@ -700,9 +700,12 @@ for (const land of lands) test("contract: " + land + " private operations at cap
     assert.equal(history.events.filter(e => e.action === "alerts").length, 1);
     assert.doesNotMatch(JSON.stringify(history), /account:|test73|adopted:|Sun|Rain/);
     const players = [];
-    // Keep all full package reads and the refusal in one real minute window.
-    if (source && !host.native && Date.now() % 60000 > 45000)
-      await new Promise(resolve => setTimeout(resolve, 60010 - Date.now() % 60000));
+    // Start near the minute boundary. The same window must also cover filling
+    // the room, verifying the backup and moving all players before the refusal.
+    if (source && !host.native) {
+      const elapsed = Date.now() % 60000;
+      if (elapsed > 10000) await new Promise(resolve => setTimeout(resolve, 60010 - elapsed));
+    }
     try {
       const response = await host.asset();
       assert.equal(response.status, 200);

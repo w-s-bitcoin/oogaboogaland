@@ -2,7 +2,7 @@
 // network, auth, account, world feed or saves. The host supplies the terrain.
 import { readFileSync } from "node:fs";
 import { writeCharacters } from "../../scripts/characters.mjs";
-import { archives } from "./versions.mjs";
+import { archives, sdkVersion, primaryCombat } from "./versions.mjs";
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 // Share the same resolver across classic scripts and the standalone module.
@@ -115,6 +115,8 @@ export function assemble(guest) {
     return line;
   });
   return [
+    "const oogaSDKVersion="+JSON.stringify(sdkVersion)+";",
+    "const oogaPrimaryCombat="+primaryCombat+";",
     versionSource, "function createOogaSDK(THREE, host) {", '"use strict"; host ||= globalThis;',
     "if (!"+JSON.stringify(Object.keys(archives).map(v=>v.split(".")[1]))+".includes(THREE?.REVISION)) "+
       'throw new Error("Unsupported Three.js revision. Use '+Object.keys(archives).join(" or ")+' with one shared instance.");',

@@ -2,6 +2,8 @@
 
 This unofficial pilot keeps a player's URL, sign-in, room connection, consent and return controls on the OBL chamber origin. A separate server delivers one reviewed game file per land hostname. The [builder guide](../player-sdk/BUILDERS.md) describes the four source files and optional assets. [Breakwater](https://github.com/w-s-bitcoin/breakwater) lives in its own repository and uses this same installer.
 
+For automatic rebuilds, per-land compatibility holds and rollback, see [Versioned SDK releases](ROLLOUT.md).
+
 ## Two-player room preview
 
 Use a connected package with `"multiplayer": true` in `land.json`. Earlier pinned examples are solo. With the SDK and package built and Deno 2 on PATH, run this from the fork.

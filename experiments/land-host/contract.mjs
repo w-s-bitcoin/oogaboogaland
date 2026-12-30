@@ -14,10 +14,12 @@ import { installLands, readLand, validateLand } from "../player-sdk/release.mjs"
 import { landHandler, landOrigin, localSites } from "../player-sdk/land-server.mjs";
 import { assemble, modules } from "../player-sdk/assemble.mjs";
 import { createBodyVersions, characterVersions } from "../player-sdk/character-versions.mjs";
-import { createOogaSDK, attachOogaGame, watchOoga, oogaView, adoptOogaView } from "../../untracked/breakwater/ooga-three-1.mjs";
-import { checkVersion, defaultThree } from "../player-sdk/versions.mjs";
+import { checkVersion, defaultThree, sdkVersion, primaryCombat } from "../player-sdk/versions.mjs";
 
 const args=process.argv.slice(2), version=checkVersion(args.find(s=>s.startsWith("--three="))?.slice(8) ?? defaultThree);
+const adapter=args.includes("--candidate") ? "../../untracked/land-rollouts/candidate/" : "../../untracked/breakwater/";
+const {oogaSDKVersion,createOogaSDK,attachOogaGame,watchOoga,oogaView,adoptOogaView}=await import(adapter+"ooga-three-1.mjs");
+assert.equal(oogaSDKVersion,sdkVersion);
 // Exercise the second runtime even in a checkout that only bundles Breakwater.
 if (version!==defaultThree) loadThree(fileURLToPath(new URL("../../untracked/breakwater/",import.meta.url)),version);
 const file=version===defaultThree ? "three.cjs" : "three-"+version+".cjs";
@@ -136,6 +138,8 @@ const straw = sdk => ({item:"bitcoin-bill-straw",version:sdk.hats.find(h=>h.id==
 {
   const guest={handle:"Tidewalker",github:"tidewalker"};
   const win=host(), sdk=createOogaSDK(THREE,win);
+  assert.equal(sdk.version,sdkVersion);
+  assert.equal(sdk.primaryCombat,primaryCombat);
   const a=sdk.open(bundled,{...options(),jetpack:true,appearance:{pets:pets("original"),movements}});
   const b=createOogaSDK(THREE,host()).open(null,{...options(),defaultOoga:guest,spawn:{x:2,z:5},appearance:{pets:pets("bearded-dragon",85)}});
   const players=[a,b].map(p=>({id:p.handle,handle:p.handle}));
@@ -1509,14 +1513,22 @@ console.log("Listen-only voice, mic denial, cancellation and late permission cle
 // listing cannot supply a path, URL or additional capability to the host.
 {
   const manifest={protocol:1,id:"coast",name:"Coast",description:"Take a walk",repository:"owner/coast",
+    sdk:{min:sdkVersion,before:(Number(sdkVersion.split(".")[0])+1)+".0.0"},
     bodies:{oldest:"hero-1",newest:"hero-1",older:"upgrade",newer:"previous"}};
   assert.equal(validateLand(manifest).id,"coast");
-  const {bodies,...legacy}=manifest;
+  const {bodies,sdk:declared,...legacy}=manifest;
   assert.equal(validateLand(legacy).id,"coast");
   for (const invalid of [null,{},[],{...bodies,newest:"hero-2"},{...bodies,oldest:"hero-0"},
     {...bodies,older:"previous"},{...bodies,newer:"upgrade"},{...bodies,script:"local"}])
     assert.throws(()=>validateLand({...manifest,bodies:invalid}),/body range/);
   assert.equal(validateLand({...manifest,three:version}).three,version);
+  const sdk={min:"1.0.0",before:"2.0.0"};
+  assert.equal(validateLand({...manifest,sdk}).sdk,sdk);
+  assert.equal(validateLand({...manifest,primaryCombat}).primaryCombat,primaryCombat);
+  assert.throws(()=>validateLand({...manifest,primaryCombat:0}),/Invalid land.json/);
+  assert.throws(()=>installLands(null,[{manifest:{...manifest,primaryCombat:primaryCombat+1}}],""),/primary combat/);
+  for (const invalid of [null,"1.x",{}, {...sdk,min:"01.0.0"},{...sdk,before:sdk.min},{...sdk,latest:true}])
+    assert.throws(()=>validateLand({...manifest,sdk:invalid}),/SDK/);
   assert.equal(validateLand({...manifest,multiplayer:true}).multiplayer,true);
   assert.equal(validateLand({...manifest,multiplayer:true,proximityVoice:true}).proximityVoice,true);
   assert.throws(()=>validateLand({...manifest,proximityVoice:true}),/Invalid land.json/);

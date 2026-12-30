@@ -293,7 +293,7 @@ function bananaPile(level) {
   }
   return {object,core,level,radius:layout.footprint,update,dispose};
 }
-const sdk = Object.freeze({ apiVersion:1, maxBytes:reader.LIMITS.bytes, open, attachmentPoints, bananaPile,
+const sdk = Object.freeze({ version:oogaSDKVersion, primaryCombat:oogaPrimaryCombat, apiVersion:1, maxBytes:reader.LIMITS.bytes, open, attachmentPoints, bananaPile,
   bodies:characterVersions.defaults, resolve:characterVersions.resolve,
   hats:hats.items, pets:catalog.PET_SPECIES, items:catalog.slotItems, checkEquipment, parseOutfits,
   inspect(bytes) { return decode(bytes).character.handle; },

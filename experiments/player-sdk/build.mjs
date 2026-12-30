@@ -17,7 +17,7 @@ export function writeSDK(out,guest) {
   writeFileSync(resolve(out,"ooga-controls.html"),markup.html);
   writeFileSync(resolve(out,"ooga-controls.css"),markup.css+"\n"+aimStyles());
   writeFileSync(resolve(out,"ooga-three-1.mjs"),sdk+
-    "\nexport { characterVersions, createOogaSDK, connectOogaLand, attachOogaGame, watchOoga, oogaView, adoptOogaView };\n");
+    "\nexport { oogaSDKVersion, characterVersions, createOogaSDK, connectOogaLand, attachOogaGame, watchOoga, oogaView, adoptOogaView };\n");
   return sdk;
 }
 

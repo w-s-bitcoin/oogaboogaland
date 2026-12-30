@@ -291,7 +291,18 @@ The adapter sends a random challenge for each connection. The chamber returns an
 
 ### Adopt future SDK changes
 
-The pilot packages the SDK into the installed game file. Pin the checkout commit used by the installer and the server adapter. `protocol: 1` identifies the integration contract. The `three` field selects the renderer version. Neither selects an SDK release.
+The pilot packages the SDK into the installed game file. Pin the checkout commit used by the installer and the server adapter. `protocol: 1` identifies the integration contract. The `three` field selects the renderer version. The [release controller](../land-host/ROLLOUT.md) checks SDK compatibility independently. Inspect `sdk.version` and `sdk.primaryCombat` on the object returned by `createOogaSDK`.
+
+Protocol 1 packages without an SDK range accept stable 1.x releases. To specify an inclusive minimum and exclusive upper bound, add these optional fields to `land.json`.
+
+```json
+{
+  "sdk": { "min": "1.0.0", "before": "2.0.0" },
+  "primaryCombat": 1
+}
+```
+
+Use `primaryCombat` if the feel of a shared attack matters to the game. A custom sword in the local primary slot can still use shared swing timing. With the pin above, a camera fix using combat revision 1 can ship automatically. A release requiring revision 2 holds the existing build until the builder accepts the change or a compatible release is available. Omit the pin to follow the shared combat revision. A game controlling every part of an attack can disable visitor weapons and implement its own animation, timing and adjudication. The standard hosted duel arena requires visitor weapons.
 
 For example, the [SDK assembly](assemble.mjs) includes OBL's pilot and crew. A compatible primary swing animation change reaches every land using that shared motion when its operator rebuilds and deploys the installed file. OBL can reuse the owner's reviewed source package for hosted games. A builder serving their own files chooses when to rebuild. A running tab keeps its existing code. Publishing a change to OBL alone leaves earlier installations untouched.
 

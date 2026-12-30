@@ -7,7 +7,7 @@ import { Script } from "node:vm";
 import { controls } from "./build.mjs";
 import { validLandArena } from "../../worker/src/land-wire.js";
 import { characterVersions } from "./character-versions.mjs";
-import { checkVersion, defaultThree } from "./versions.mjs";
+import { checkVersion, defaultThree, sdkRange, requireSDK, requireCombat } from "./versions.mjs";
 import { aimMarkup, aimStyles, equipmentMarkup } from "./assemble.mjs";
 import { landOrigin } from "./land-server.mjs";
 
@@ -21,14 +21,17 @@ export function validateLand(row) {
   const versioned=row && Object.hasOwn(row,"three"), named=row && Object.hasOwn(row,"slug");
   const bodies=row && Object.hasOwn(row,"bodies"), multiplayer=row && Object.hasOwn(row,"multiplayer");
   const arena=row && Object.hasOwn(row,"duelArena"), voice=row && Object.hasOwn(row,"proximityVoice");
-  if (!row || Object.keys(row).length!==5+Number(versioned)+Number(named)+Number(bodies)+Number(multiplayer)+Number(arena)+Number(voice) ||
+  const sdk=row && Object.hasOwn(row,"sdk"), combat=row && Object.hasOwn(row,"primaryCombat");
+  if (!row || Object.keys(row).length!==5+Number(versioned)+Number(named)+Number(bodies)+Number(multiplayer)+Number(arena)+Number(voice)+Number(sdk)+Number(combat) ||
+      (combat && (!Number.isSafeInteger(row.primaryCombat) || row.primaryCombat<1)) ||
       (voice && (row.multiplayer!==true || row.proximityVoice!==true)) ||
       (arena && (row.multiplayer!==true || !validLandArena(row.duelArena))) ||
       (multiplayer && typeof row.multiplayer!=="boolean") || row.protocol!==1 ||
       !slug(row.id) || row.id.startsWith("world-") || (named && !slug(row.slug)) ||
       !text(row.name,64) || !text(row.description,240) ||
       !text(row.repository,140) || !/^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9._-]*$/i.test(row.repository))
-    throw new Error("Invalid land.json. Expected protocol 1, id, name, description and repository, with optional slug, three, bodies, multiplayer, proximityVoice and duelArena.");
+    throw new Error("Invalid land.json. Expected protocol 1, id, name, description and repository, with optional slug, sdk, primaryCombat, three, bodies, multiplayer, proximityVoice and duelArena.");
+  if (sdk) sdkRange(row.sdk);
   if (versioned) checkVersion(row.three);
   if (bodies) characterVersions.declare(row.bodies);
   return row;
@@ -90,6 +93,8 @@ export function installLands(out,lands,runtime,sites=null) {
   const ids=new Set(), slugs=new Set();
   for (const {manifest} of lands) {
     const {id,slug=id}=validateLand(manifest);
+    requireSDK(manifest.sdk);
+    requireCombat(manifest.primaryCombat);
     if (ids.has(id)) throw new Error("Duplicate land: "+id);
     if (slugs.has(slug)) throw new Error("Duplicate land slug: "+slug);
     ids.add(id);

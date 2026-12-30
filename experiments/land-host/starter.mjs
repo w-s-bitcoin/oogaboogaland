@@ -15,7 +15,7 @@ import { installLands, readLand, validateLand } from "../player-sdk/release.mjs"
 import { defaultThree, sdkVersion } from "../player-sdk/versions.mjs";
 
 // The CLI can change without repinning games to a different SDK.
-export const starterVersion="1.4.3";
+export const starterVersion="1.5.0";
 // Keep the same trusted capture, chat controls and offline media adapter as the chamber.
 export const streamScripts=["src/js/shown.js","src/js/chat-hosts.js","src/ooga-chat/ooga-chat-config.js",
   "src/ooga-chat/ooga-chat-fixtures.js","experiments/land-host/live-fixture.js",
@@ -23,6 +23,7 @@ export const streamScripts=["src/js/shown.js","src/js/chat-hosts.js","src/ooga-c
   "src/js/gameplay-capture.js","src/js/chat-gameplay.js"];
 const command=packaged ? "npx --offline --yes ./create-obl-land-"+starterVersion+".tgz" : "npm run land --";
 const help=command+" sunspire [--multiplayer] [--voice | --voice-test] [--duels] [--stream] [--port=8170]\n"+
+  command+" sunspire --release=v1.0.0 --commit=<40-character SHA> --out=./release\n"+
   "Use --multiplayer for two local accounts and a verified room (Node 22.13+ and Deno 2).\n"+
   "--voice, --voice-test (silent tones), --duels and --stream (local Ooga Chat Go Live) each enable multiplayer.\nA bare name creates a folder "+
   (packaged ? "in the current directory." : "beside the SDK checkout.")+" You can also give a folder path. Run again to reopen.";
@@ -191,13 +192,19 @@ if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[
   try {
     const {values,positionals}=parseArgs({allowPositionals:true,options:{
       port:{type:"string"},help:{type:"boolean"},multiplayer:{type:"boolean"},
+      release:{type:"string"},commit:{type:"string"},out:{type:"string"},
       voice:{type:"boolean"},"voice-test":{type:"boolean"},duels:{type:"boolean"},stream:{type:"boolean"}}});
     if (values.help) console.log(help);
     else {
       const [target]=positionals;
       if (positionals.length!==1 || !target) throw Error(help);
       const dir=resolve(!packaged && target===basename(target) ? ".." : ".",target);
-      await start(dir,values.port===undefined ? undefined : Number(values.port),values.multiplayer,
+      if (["release","commit","out"].some(k=>k in values)) {
+        const {submission}=await import("../player-sdk/package.mjs");
+        const request=submission(join(dir,"ooga","connected"),values.release,values.commit,values.out);
+        console.log("Attach obl-land.json.gz to",request.repository,request.tag,
+          "and send submission.json to the reviewer. SHA-256",request.sha256);
+      } else await start(dir,values.port===undefined ? undefined : Number(values.port),values.multiplayer,
         {voice:values.voice,voiceTest:values["voice-test"],duels:values.duels,stream:values.stream});
     }
   } catch (error) {

@@ -10,6 +10,8 @@ The personal fork builds one service per land. OBL retains control of the gatewa
 
 ## Provisioning
 
+Managed account catalogs with reviewed land packages use the [builder approval and metering procedure](ONBOARDING.md). Their services start closed until the operator applies the matching monthly grant. Unreviewed local developer previews use the separate loopback travel path.
+
 For Valhodl and DSB Land follow the [native deployment](../native-lands/DEPLOY.md) and [state transfer](../native-lands/STATE.md) guides. Keep the stable namespaces and venue names. The operator report's `routed` field indicates whether Core has selected that game binding. The original game still owns play before cutover.
 
 For Breakwater, start with a fresh reviewed account build and generate a service outside the served directories. Use a fresh output path each time.

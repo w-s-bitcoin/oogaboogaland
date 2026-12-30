@@ -6,7 +6,7 @@ import { interval, warnings } from "./health.js";
 
 export { warnings };
 const keep = 64;
-const actions = new Set(["limits", "monthly", "stop", "drain", "resume", "revoke"]);
+const actions = new Set(["limits", "monthly", "stop", "drain", "resume", "revoke", "hosting"]);
 const desk = env => env.DESK.getByName(env.STAGE + "/" + env.LAND);
 const scope = env => ({ stage: env.STAGE, land: env.LAND });
 const summary = ({ id, release, at, expires, digest }) => ({ id, release, at, expires, digest });
@@ -48,16 +48,17 @@ export class Desk extends DurableObject {
   }
   async edit(input) {
     checkTarget(this.env, input);
-    const { action, version, limits, month, spentMicros, measuredAt } = input;
+    const { action, version, limits, month, spentMicros, measuredAt, reviewId, ceiling } = input;
     const ref = target(input);
     if (!actions.has(action) && action !== "spend") throw Error("Invalid action");
     const event = { ...ref, action, id: crypto.randomUUID() };
     await this.record({ ...event, result: "requested" });
     try {
-      const row = await read(this.env.OPS.command({ ...ref, action, version, limits, month, spentMicros, measuredAt }));
+      const row = await read(this.env.OPS.command({ ...ref, action, version, limits, month, spentMicros, measuredAt, reviewId, ceiling }));
       if (row.land !== ref.land || row.release !== ref.release) throw Error("Mismatched venue");
       await this.record({ ...event, result: "applied", revision: row.revision, mode: row.mode,
         ...(action === "revoke" ? { version } : {}),
+        ...(action === "hosting" ? { reviewId, month, ceiling } : {}),
         ...(action === "limits" || action === "monthly" ? { limits: row[action] } : {}) });
       return { ...row, stage: ref.stage };
     } catch {

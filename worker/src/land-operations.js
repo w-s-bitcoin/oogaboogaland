@@ -38,8 +38,10 @@ export function ceilings(land, native, managedSeats = 8) {
 }
 
 export class Budget {
-  constructor(land, version, native, saved, now = Date.now(), managedSeats) {
+  constructor(land, version, native, saved, now = Date.now(), managedSeats, reviewId) {
     if (!SHA.test(version)) throw Error("Expected immutable release");
+    if (reviewId !== undefined && (native || !SHA.test(reviewId))) throw Error("Invalid builder review");
+    this.reviewId = reviewId;
     this.land = land;
     this.version = version;
     this.max = ceilings(land, native, managedSeats);
@@ -76,19 +78,32 @@ export class Budget {
     }
     return this.state.window;
   }
-  blocked(version = this.version) {
+  // Hosted builders need a current approval for these exact bytes. Ordinary
+  // meter updates, a restart or an emergency resume cannot renew the grant.
+  hostingBlocked(now) {
+    if (!this.reviewId) return false;
+    const { hosting, period } = this.state;
+    return hosting?.reviewId !== this.reviewId || hosting.version !== this.version ||
+      hosting.month !== period.month || now >= period.end || now >= hosting.until ||
+      period.spentMicros >= hosting.ceiling;
+  }
+  blocked(version = this.version, now = Date.now()) {
     const { period: p, monthly: caps } = this.state;
-    return this.state.mode === "stop" || !!p.exhausted || p.spentMicros >= caps.spentMicros ||
+    return this.hostingBlocked(now) || this.state.mode === "stop" || !!p.exhausted || p.spentMicros >= caps.spentMicros ||
       this.state.revoked.includes(this.version) || this.state.revoked.includes(version);
   }
   status(players, voice, now = Date.now()) {
     const w = this.current(now);
     const { period: p, monthly: caps } = this.state;
     const period = { ...p, messages: p.messages - this.messageCredit, wireBytes: p.wireBytes - this.byteCredit };
+    const monthly = { ...caps };
+    if (this.reviewId && this.state.hosting?.reviewId === this.reviewId)
+      monthly.spentMicros = Math.min(monthly.spentMicros ?? Infinity, this.state.hosting.ceiling);
     return { land: this.land, release: this.version, revision: this.state.revision,
       mode: this.state.mode, revoked: this.state.revoked.slice(), limits: { ...this.limits },
-      monthly: { ...caps }, period,
-      available: !this.blocked(), admitting: !this.blocked() && !stale(this.state, now) && this.state.mode === "open" && w.until <= now &&
+      monthly, period,
+      ...(this.reviewId ? { reviewId: this.reviewId, hostingBlocked: this.hostingBlocked(now) } : {}),
+      available: !this.blocked(this.version, now), admitting: !this.blocked(this.version, now) && !stale(this.state, now) && this.state.mode === "open" && w.until <= now &&
         players < this.limits.seats && w.joins < this.limits.joins && !(p.joins >= caps.joins),
       players, voice, usage: { ...w }, denied: this.denied, errors: this.errors, dropped: this.dropped, reason: this.reason };
   }
@@ -110,13 +125,19 @@ export class Budget {
       p.wireBytes -= this.byteCredit;
       p.exhausted = p.messages >= next.monthly.messages ? "messages" :
         p.wireBytes >= next.monthly.wireBytes ? "wireBytes" : "";
-    } else if (action === "spend") {
+    } else if (action === "spend" || action === "hosting") {
       if (command.month !== next.period.month || !count(command.spentMicros) || !count(command.measuredAt) ||
           command.measuredAt > now || now - command.measuredAt > 15 * 60000 ||
           command.measuredAt < (next.period.reportedAt || 0) || period(command.measuredAt).month !== command.month ||
           command.spentMicros < next.period.spentMicros) throw Error("Invalid cumulative spend");
       next.period.spentMicros = command.spentMicros;
       next.period.reportedAt = command.measuredAt;
+      if (action === "hosting") {
+        const { reviewId, ceiling, month, measuredAt } = command;
+        if (!this.reviewId || reviewId !== this.reviewId || !count(ceiling) || !ceiling ||
+            next.revoked.includes(release)) throw Error("Invalid hosting grant");
+        next.hosting = { reviewId, version: release, month, ceiling, until: measuredAt + 15 * 60000 };
+      }
     } else if (action === "limits") {
       if (!limits || !Object.keys(limits).length) throw Error("Missing limits");
       for (const [key, value] of Object.entries(limits)) {
@@ -134,6 +155,7 @@ export class Budget {
       next.mode = "open";
     } else if (action === "drain" || action === "stop") {
       if (action === "drain" && state.mode === "stop") throw Error("Stopped land");
+      if (action === "stop") delete next.hosting;
       next.mode = action;
     } else throw Error("Unknown land command");
     if (action !== "spend") next.revision++;
@@ -155,7 +177,7 @@ export class Budget {
     const w = this.current(now);
     const { period: p, monthly: caps } = this.state;
     let status = 0;
-    if (this.blocked(version)) status = 410;
+    if (this.blocked(version, now)) status = 410;
     else if (kind === "probe") return 204;
     else if (this.state.mode === "drain" || stale(this.state, now)) status = 503;
     else if (w.until > now) status = 429;
@@ -182,10 +204,10 @@ export class Budget {
     const p = this.roll(now);
     const second = Math.floor(now / 1000);
     if (second !== this.second) { this.messages = this.wire = 0; this.second = second; }
-    if (this.blocked() || (bytes === null ? ++this.messages > this.limits.messages :
+    if (this.blocked(this.version, now) || (bytes === null ? ++this.messages > this.limits.messages :
       (this.wire += bytes) > this.limits.wireBytes)) {
       this.dropped++;
-      if (!this.blocked()) this.overload(bytes === null ? "messages" : "wireBytes", now);
+      if (!this.blocked(this.version, now)) this.overload(bytes === null ? "messages" : "wireBytes", now);
       return false;
     }
     const inbound = bytes === null, key = inbound ? "messages" : "wireBytes";
@@ -220,7 +242,8 @@ export const guarded = (Host, land, release, native) => class extends Host {
   }
   async loadLandPolicy() {
     const capacity = native ? undefined : this.homes?.scale.seats;
-    this.budget = new Budget(land, release, native, await this.ctx.storage.get(KEY), Date.now(), capacity);
+    this.budget = new Budget(land, release, native, await this.ctx.storage.get(KEY), Date.now(), capacity,
+      native ? undefined : this.env.LAND_BUILDER);
   }
   disconnectLand() {
     if (native) {
@@ -315,7 +338,9 @@ export const guarded = (Host, land, release, native) => class extends Host {
     if (!this.budget.blocked()) ws.close(4012, "Land overloaded");
   }
   allowPacket(bytes) {
-    const allowed = this.budget.packet(bytes, Date.now());
+    const now = Date.now();
+    const allowed = this.budget.packet(bytes, now);
+    if (!allowed && this.budget.hostingBlocked(now)) queueMicrotask(() => this.disconnectLand());
     if (this.budget.changed) {
       this.saveBudget();
       // A send can be in the middle of broadcasting the roster.

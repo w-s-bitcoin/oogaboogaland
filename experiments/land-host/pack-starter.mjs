@@ -18,7 +18,7 @@ const files=[
   "LICENSE",bin,"experiments/land-host/starter-host.html","experiments/land-host/starter-host.js",
   "experiments/land-host/starter-host.css","experiments/land-host/starter/README.md",
   "experiments/land-host/starter/game.js","experiments/land-host/starter/body.html","experiments/land-host/starter/style.css",
-  sdk+"release.mjs",sdk+"versions.mjs",sdk+"land-server.mjs",sdk+"character-versions.mjs",
+  sdk+"release.mjs",sdk+"package.mjs",sdk+"versions.mjs",sdk+"land-server.mjs",sdk+"character-versions.mjs",
   "experiments/land-host/starter-travel.mjs","experiments/land-host/operator-preview.mjs",
   "experiments/land-host/starter-panel.js","experiments/land-host/voice-panel.js",
   "experiments/land-host/duel-panel.js",sdk+"land-voice.js",...streamScripts,
@@ -71,6 +71,7 @@ function stagePackage(dir) {
     "Add --voice and --duels when creating a land to enable nearby voice and duels. "+
     "Use --voice-test for silent audio tests without microphone access. "+
     "Add --stream to try Ooga Chat Go Live in two visible windows on this machine.\n\n"+
+    "See your generated README for the --release command and submission instructions.\n\n"+
     "Includes SDK "+sdkVersion+" and Three.js "+defaultThree+". See LICENSE and THREE-LICENSE.txt.\n");
   return expected;
 }

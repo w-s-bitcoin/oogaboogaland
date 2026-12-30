@@ -1,7 +1,7 @@
 // Produce an operator-owned service from the exact Web release. No deploy,
 // uploading, owner commands or credentials. Put the output outside play/.
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { landHeaders, landOrigin } from "../player-sdk/land-server.mjs";
@@ -28,16 +28,19 @@ export function buildManaged(target, id, stage, dir, platform = "room-v1", seats
   const version = row && releaseDigest(row);
   if (!version || row.origin !== landOrigin(sites, id)) throw Error("Missing pinned land");
   const three = checkVersion(row.three);
-  if (stage !== "local") {
+  let reviewId;
+  if (stage !== "local" || existsSync(join(target, "catalog.json"))) {
     const catalog = read(join(target, "catalog.json"));
     const approved = catalog.releases.filter(r => r.id === id);
     const [release] = approved;
-    if (!sites.chamber.startsWith("https://") || sites.chamber !== catalog.chamber ||
+    if ((stage !== "local" && !sites.chamber.startsWith("https://")) || sites.chamber !== catalog.chamber ||
         approved.length !== 1 || release.managed !== true || release.roomURL || !release.reviewId ||
         !release.repository || release.file !== row.file || release.origin !== row.origin)
       throw Error("Reviewed account catalog required");
-    if (elastic && (release.rooms !== true || release.roster !== elastic ||
-        !/^[a-f0-9]{40}$/.test(release.commit) || !/^[a-f0-9]{64}$/.test(release.reviewId)))
+    if (!/^[a-f0-9]{64}$/.test(release.reviewId) || !/^[a-f0-9]{40}$/.test(release.commit))
+      throw Error("Expected an immutable builder review");
+    reviewId = release.reviewId;
+    if (elastic && (release.rooms !== true || release.roster !== elastic))
       throw Error("Expected a reviewed room and matching chamber roster");
   }
   const body = readFileSync(join(games, row.file));
@@ -83,10 +86,12 @@ export function buildManaged(target, id, stage, dir, platform = "room-v1", seats
     limits: { cpu_ms: 50 },
     r2_buckets: [{ binding: "PACKAGE", bucket_name: name }],
     services: [{ binding: "LAND_SESSIONS", service: "oogaboogaland-" + stage, entrypoint: "LandSessions" }],
-    ...(distributed ? { vars: { LAND_MULTIPLAYER: platform, ...(elastic ? { LAND_SEATS: String(seats) } : {}) } } : {}),
+    ...(distributed || reviewId ? { vars: { ...(reviewId ? { LAND_BUILDER: reviewId } : {}),
+      ...(distributed ? { LAND_MULTIPLAYER: platform } : {}), ...(elastic ? { LAND_SEATS: String(seats) } : {}) } } : {}),
     durable_objects: { bindings }, migrations
   });
   const receipt = { id, stage, version, platform, three, file: row.file, bytes: body.length, origin: row.origin,
+    ...(reviewId ? { reviewId } : {}),
     ...(elastic ? { seats } : {}),
     binding: { name: roomBinding(id), class_name: "ManagedRoom", script_name: name } };
   write("receipt.json", receipt);

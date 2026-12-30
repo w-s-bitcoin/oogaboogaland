@@ -35,7 +35,7 @@ export async function inspectLand(options,request=fetch) {
 
 // Only operator code supplies the format and verifier. Native updates have a distinct
 // asset name and must also match the blobs at the tagged commit.
-export async function inspectRelease({appId,slug,jwt,repository,ownerId,tag,repositoryId,latest},request,filename,verify) {
+export async function inspectRelease({appId,slug,jwt,repository,ownerId,tag,repositoryId,installationId,latest},request,filename,verify) {
   check(positive(ownerId) && positive(appId) && typeof repository==="string" &&
     /^[a-z\d][a-z\d-]{0,38}\/[a-z\d][a-z\d._-]{0,99}$/i.test(repository),"Expected owner/repo and numeric IDs");
   check(!tag || (positive(repositoryId) && /^[a-z\d][a-z\d._-]{0,99}$/i.test(tag)),
@@ -65,6 +65,7 @@ export async function inspectRelease({appId,slug,jwt,repository,ownerId,tag,repo
     install.repository_selection==="selected" && readOnly(install.permissions) &&
     install.account?.type==="User" && install.account.id===ownerId && install.account.login===owner,
     "Expected a selected-repository installation by this personal owner");
+  if (installationId !== undefined) check(install.id===installationId,"Installation changed since onboarding");
   const access=await api("/app/installations/"+install.id+"/access_tokens",jwt,{
     repositories:[name],permissions:{contents:"read"}
   });
@@ -76,12 +77,13 @@ export async function inspectRelease({appId,slug,jwt,repository,ownerId,tag,repo
     repo.owner?.id===ownerId && repo.full_name===repository && repo.private===false &&
     !repo.disabled && !repo.archived,"Expected one active public repository belonging to the builder");
   const builder={appId,installationId:install.id,ownerId,repositoryId:repo.id,repository};
+  if (repositoryId !== undefined) check(repositoryId===repo.id,"Repository changed since onboarding");
   if (!tag && !latest) {
     const latest=await get(base+"/releases?per_page=10");
     return {builder,releases:latest.filter(row=>!row.draft && row.published_at).map(row=>row.tag_name)};
   }
 
-  check(repositoryId===repo.id,"Repository changed since onboarding");
+  check(repositoryId===repo.id,"Supply the onboarded repository ID");
   const release=await get(base+(latest ? "/releases/latest" : "/releases/tags/"+tag));
   if (latest) {
     check(!tag && release.prerelease===false && typeof release.tag_name==="string" &&

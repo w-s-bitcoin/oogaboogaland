@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { Script } from "node:vm";
 import { fileURLToPath } from "node:url";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { parseLand, readLand } from "./release.mjs";
@@ -15,6 +16,7 @@ export const commitId=value=>typeof value==="string" && /^[a-f0-9]{40}$/.test(va
 export function packLand(dir,commit) {
   if (!commitId(commit)) throw new Error("Supply the full source commit SHA");
   const {manifest,body,script,style,assets}=readLand(dir);
+  new Script(script,{filename:resolve(dir,"game.js")});
   const files={"land.json":JSON.stringify(manifest),"body.html":body,"game.js":script,"style.css":style};
   const hashes=Object.create(null);
   for (const {name,bytes} of assets) {
@@ -25,6 +27,20 @@ export function packLand(dir,commit) {
   const data=gzipSync(JSON.stringify({format:1,commit,files}));
   if (data.length>maxDownload) throw new Error("Land release exceeds the download limit");
   return data;
+}
+
+// Builder-side handoff. The operator fetches the bytes independently from GitHub.
+export function submission(dir,tag,commit,out) {
+  if (!out || typeof tag!=="string" || !/^[a-z\d][a-z\d._-]{0,99}$/i.test(tag) || !commitId(commit))
+    throw Error("Supply --release=<tag>, --commit=<full SHA> and --out=<fresh directory>.");
+  const data=packLand(dir,commit);
+  const {id:land,repository}=unpackLand(data,commit).manifest;
+  if (/^your-handle\//i.test(repository)) throw Error("Set your GitHub repository in land.json first.");
+  const request={land,repository,tag,commit,sha256:digest(data)};
+  mkdirSync(out);
+  writeFileSync(resolve(out,assetFile),data,{flag:"wx"});
+  writeFileSync(resolve(out,"submission.json"),JSON.stringify(request,null,2)+"\n",{flag:"wx"});
+  return request;
 }
 
 export function unpackLand(data,commit) {

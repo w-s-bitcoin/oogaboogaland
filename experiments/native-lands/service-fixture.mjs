@@ -14,6 +14,8 @@ const { Miniflare, convertV4MiniflareOptions } = createRequire(join(root, "worke
 export function serviceFixture({ tmp, dir, target, receipt, config, bundle, operations, operatorDir = tmp,
   streamPackage = operations, crowd, after }) {
   const native = !!receipt.manifest;
+  const enrolled = !!config.vars?.LAND_BUILDER;
+  if (enrolled && !operations) throw Error("Builder fixtures require the account and management bindings");
   const land = native ? receipt.manifest.land : receipt.id;
   const version = native ? receipt.manifest.version : receipt.version;
   const elastic = rosterSize(receipt.platform);
@@ -29,7 +31,8 @@ export function serviceFixture({ tmp, dir, target, receipt, config, bundle, oper
     'import { rehearsal } from "./experiments/native-lands/state-fixture.js";',
     crowd ? 'import { crowdFixture } from "./experiments/native-lands/crowd-fixture.js";' : "",
     'export class ' + kind + ' extends ' + (native ? "rehearsal(Base)" : crowd ? "crowdFixture(Base)" : "Base") + ' {',
-    '  constructor(ctx,env) { super(ctx,{ ...env, DSB_ADMISSION:{ admit:(id,hash)=>hash==="test" }, LAND_SESSIONS:{ check:rows=>rows.length<=8 ? rows.map(()=>true) : [] } }); }',
+    enrolled ? '  async refreshLooks() { await this.live.alarm(); }' :
+      '  constructor(ctx,env) { super(ctx,{ ...env, DSB_ADMISSION:{ admit:(id,hash)=>hash==="test" }, LAND_SESSIONS:{ check:rows=>rows.length<=8 ? rows.map(()=>true) : [] } }); }',
     // Do not keep nested RPC return handles alive in Node between Worker swaps.
     '  async report() { return JSON.stringify(await this.operate({action:"status"})); }',
     '  async attempt(cmd) { try { return JSON.stringify(await this.operate(cmd)); } catch(e) { return JSON.stringify({error:e.message}); } }',
@@ -82,7 +85,8 @@ export function serviceFixture({ tmp, dir, target, receipt, config, bundle, oper
         name: config.name, compatibilityDate: config.compatibility_date,
         ...(native ? { assets: { ...config.assets, directory: join(dir, "public"),
           routerConfig: { has_user_worker: true } } } : { r2Buckets: ["PACKAGE"] }),
-        ...(distributed ? { bindings: config.vars } : {}),
+        ...(config.vars ? { bindings: config.vars } : {}),
+        ...(enrolled ? { serviceBindings: { LAND_SESSIONS: { name: "local-control", entrypoint: "LandSessions" } } } : {}),
         durableObjects: Object.fromEntries(config.durable_objects.bindings.map(row =>
           [row.name, { className: row.class_name, useSQLite: true }])), modulesRoot: root,
         modules: [mod("local-check.js", entry), mod("service.js", bundle), mod("experiments/native-lands/state-fixture.js"),
@@ -111,6 +115,7 @@ export function serviceFixture({ tmp, dir, target, receipt, config, bundle, oper
       const asset = (url = route, method = "GET") => streamPackage && !native && method === "GET" && url === route ?
         fetch(new URL("/fixture-package", origin)) : service.fetch(url, { method, headers: { "Sec-Fetch-Dest": "iframe" } });
       return { native, version, route, land, game, status, change, playerURL, joinPlayer, upload, asset, stop, start,
+        ...(enrolled ? { accounts: await mf.getD1Database("DB", "local-control") } : {}),
         operations: lab && await lab.connect(mf),
         health: () => native ? asset("https://native.internal/" + version + "/health").then(r => r.status) :
           game.reserve("probe", version) };
@@ -201,4 +206,39 @@ export async function stopped({ ws, link, exits, kind, id }) {
     assert.equal(link.refused, "land offline");
     assert.deepEqual(exits, [kind]);
   }
+}
+
+// Short full-room sample. Measure accepted game messages and actual fan-out,
+// without a browser per socket or a connection to a live media provider.
+export async function traffic(host, players) {
+  const { land } = host;
+  const pose = Array(31).fill(0), silence = new Uint8Array(641);
+  if (!host.native) for (const player of players)
+    player.ws.send(JSON.stringify({ voice: "talk", radius: 6, peers: players.filter(p => p !== player).map(p => p.seat) }));
+  const before = (await host.operations.report()).status.period;
+  const start = performance.now();
+  for (let tick = 0; tick < 80; tick++) {
+    for (const { ws, id } of players) {
+      if (!host.native) {
+        pose[0] = (id % 8) * .25;
+        pose[2] = tick / 80;
+        ws.send(JSON.stringify(pose));
+        ws.send(silence);
+      } else if (land === "valhodl" && tick % 4 === 0) {
+        ws.send(JSON.stringify({ t: "pos", x: id % 5, y: 0, z: tick / 10 }));
+      } else if (land === "dsb" && tick % 20 === 0) {
+        ws.send(JSON.stringify({ t: "zone", zone: "dsb-outside" }));
+      }
+    }
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  const elapsed = performance.now() - start;
+  const { period, players: count, dropped, errors, voice } = (await host.operations.report()).status;
+  assert.equal(count, players.length);
+  if (!host.native) assert.equal(voice, count);
+  assert.equal(dropped, 0);
+  assert.equal(errors, 0);
+  const messages = period.messages - before.messages, bytes = period.wireBytes - before.wireBytes;
+  assert.ok(messages >= count * 4 && bytes > 0);
+  return { land, players: count, elapsedMs: Math.round(elapsed), messages, bytes, drops: dropped };
 }

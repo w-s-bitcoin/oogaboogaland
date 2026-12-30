@@ -5,13 +5,14 @@ import { join, relative } from "node:path";
 import { compile } from "../native-lands/artifact.mjs";
 import { root, write } from "../native-lands/source.mjs";
 import { buildOperator } from "./build.mjs";
+import { roomBinding } from "../../worker/src/land-binding.js";
 
 export function operatorLab(tmp, land, venue, game, mod) {
   const dir = join(tmp, "operations"), core = join(tmp, "control");
   const config = buildOperator(land, "local", dir);
   const name = config.name, compatibilityDate = config.compatibility_date;
   const source = compile(join(dir, "wrangler.json"), dir);
-  write(core, "service.js", "export { LandOperations, LandSnapshots } from " +
+  write(core, "service.js", "export { LandOperations, LandSnapshots, LandSessions } from " +
     JSON.stringify(relative(core, join(root, "experiments/native-lands/bindings.js"))) +
     ";\nexport default { fetch() { return new Response(null, { status: 404 }); } };\n");
   write(core, "wrangler.json", { name: "local-control", compatibility_date: compatibilityDate, main: "service.js" });
@@ -32,12 +33,13 @@ export function operatorLab(tmp, land, venue, game, mod) {
     'export default { fetch() { return new Response(null, { status: 404 }); } };'
   ].join("\n");
   const key = randomBytes(32).toString("base64");
-  const native = land !== "breakwater";
+  const native = land === "valhodl" || land === "dsb";
   const workers = [{
     name: "local-control", compatibilityDate, modulesRoot: root, modules: [mod("control.js", control)],
     bindings: { LAND_OPS_STAGE: "local", ...(native ? { [land.toUpperCase() + "_CUTOVER"]: venue } :
       { LAND_TRAVEL: "1", LAND_TRAVEL_CATALOG: { releases: [{ id: land, managed: true }] } }) },
-    durableObjects: { [native ? land.toUpperCase() + "_GAMES" : "LAND_BREAKWATER_ROOM"]: game }
+    d1Databases: ["DB"],
+    durableObjects: { [native ? land.toUpperCase() + "_GAMES" : roomBinding(land)]: game }
   }, {
     name, compatibilityDate, modulesRoot: root, modules: [mod("operator.js", source)],
     bindings: { ...config.vars, BACKUP_KEYS: JSON.stringify({ active: "pilot", keys: { pilot: key } }) },

@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import { root, write } from "../native-lands/source.mjs";
 
 export function buildOperator(land, stage, dir) {
-  if (!["local", "staging", "production"].includes(stage) || !["breakwater", "valhodl", "dsb"].includes(land))
+  if (!["local", "staging", "production"].includes(stage) || typeof land !== "string" ||
+      !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(land) || land.length > 48 || land.startsWith("world-"))
     throw Error("Choose an operator land and environment");
   if (existsSync(dir)) throw Error("Use a fresh operator directory");
   const name = "obl-ops-" + stage + "-" + land, service = "oogaboogaland-" + stage;
@@ -14,7 +15,7 @@ export function buildOperator(land, stage, dir) {
   write(dir, "service.js", "export * from " + src + ";\nexport { default } from " + src + ";\n");
   const props = { stage, land };
   const services = [{ binding: "OPS", service, entrypoint: "LandOperations", props }];
-  if (land !== "breakwater") services.push({ binding: "SNAPSHOTS", service, entrypoint: "LandSnapshots", props });
+  if (land === "valhodl" || land === "dsb") services.push({ binding: "SNAPSHOTS", service, entrypoint: "LandSnapshots", props });
   const config = {
     name, main: "./service.js", compatibility_date: "2026-10-02", workers_dev: false, preview_urls: false,
     limits: { cpu_ms: 100 }, vars: { LAND: land, STAGE: stage }, services,

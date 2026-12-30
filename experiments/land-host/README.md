@@ -102,6 +102,8 @@ The offline `--bifrost` option is a static developer preview under `untracked/br
 
 ## Onboard a builder with OBL Lands
 
+For the complete invitation, review, subscription and withdrawal flow, use the [onboarding guide](ONBOARDING.md). The commands below inspect an installation and stage a preview. They do not approve a hosted release.
+
 The operator can import a published GitHub release on demand. The [builder](../player-sdk/BUILDERS.md#publish-a-pilot-package) supplies the package. Only the operator needs the App credentials. A local folder preview still works without GitHub.
 
 1. [Register a separate GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app) named **OBL Lands** for the pilot owner. Choose **Only on this account** for Breakwater. Grant repository **Contents → Read-only** and the required read access to metadata. Leave every other permission off. Disable webhooks and user authorization. This pilot checks for releases when the operator runs the command. Supporting installers outside the pilot account requires a separate decision about public availability.
@@ -127,7 +129,7 @@ node experiments/land-host/build.mjs --travel --port=8166 --reviewed='<review-id
 
 Open [Breakwater](http://127.0.0.1:8166/x/breakwater), approve entry, check the controls and return to ₿IFRÖST. The [review loader](review.mjs) rechecks both files before assembly. A reviewed build uses `untracked/breakwater/reviewed/isolated/`. Simulated review records work only with local travel. Run `node --test experiments/land-host/onboarding.test.mjs` for the offline GitHub contract.
 
-No GitHub event changes the running catalog. To roll back, restart with a previous approved review ID. To withdraw a land, stop its preview and omit it from the next build. Uninstalling the App prevents future imports once GitHub removes access. It does not withdraw a local copy or stop a running preview.
+No GitHub event changes the running catalog. To roll back a local preview, restart with a previous approved review ID. Uninstalling the App prevents future imports and hosted renewals once GitHub removes access. Local copies remain. For immediate hosted withdrawal use the [private operator procedure](ONBOARDING.md#withdraw-a-release).
 
 ## Test account travel
 

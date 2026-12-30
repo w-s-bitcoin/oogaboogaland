@@ -9,6 +9,16 @@ From the folder where you ran the starter, run `LAND_COMMAND LAND_ID` to reopen 
 - `style.css` styles the land and fits the HUD to the available space.
 - `land.json` describes the package. Replace `your-handle` with the repository owner and check the repository name before requesting a review.
 
+## Submit a release
+
+For an invited builder, install the read-only **OBL Lands** App on just your land repository. Set the exact repository in `land.json`, commit your work and build from that clean commit. Run this beside the starter archive with your full land commit SHA and a new tag.
+
+```sh
+LAND_COMMAND LAND_ID --release=v1.0.0 --commit="$SOURCE_COMMIT" --out=./LAND_ID-v1
+```
+
+This only writes files. When ready, attach `obl-land.json.gz` to the GitHub release at that tag and send `submission.json` to the operator. A reviewer checks the source and approves each requested feature. A new tag always needs another review. Players and listeners join free. OBL-managed hosting is a builder subscription. Local previews and self-hosting do not require that subscription.
+
 ## Try two players
 
 With Node 22.13+ and Deno 2, run `LAND_COMMAND LAND_ID --multiplayer`. Open both player links and choose **Join shared room**. Walk to the beacon and light it in one tab. Watch it light up in the other. Flash it or rejoin while the other player stays. The first light lasts until the room empties. A flash only reaches current players. After changing the game, refresh both tabs.

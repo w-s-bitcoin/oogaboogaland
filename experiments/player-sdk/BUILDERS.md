@@ -7,7 +7,7 @@ This unofficial pilot runs on the [personal fork](https://github.com/w-s-bitcoin
 Use Node 22 or later with npm. Get the starter archive and its SHA-256 checksum from the pilot maintainer. Check the digest against a trusted copy before running it. From the folder containing the archive, run
 
 ```sh
-npx --offline --yes ./create-obl-land-1.4.3.tgz sunspire
+npx --offline --yes ./create-obl-land-1.5.0.tgz sunspire
 ```
 
 Open the printed local URL. You should see a Guest Ooga on a floating island. Press **Enter** or choose **Walk to beacon**, then **Light beacon**. Change `beaconColor` in `sunspire/ooga/connected/game.js`, save and refresh. The archive includes the SDK, the pinned Three.js runtime and the local preview. No OBL checkout, account or internet connection is needed to play.
@@ -25,7 +25,7 @@ You own the scenery, puzzles, NPCs and local game rules. The SDK supplies visito
 With Node 22.13+ and Deno 2 on your PATH, start a fresh project or reopen an existing one.
 
 ```sh
-npx --offline --yes ./create-obl-land-1.4.3.tgz sunspire --multiplayer
+npx --offline --yes ./create-obl-land-1.5.0.tgz sunspire --multiplayer
 ```
 
 Open the two printed player links in separate tabs of the same browser. Choose **Join shared room** in each. Move one Ooga and watch the other tab. Light the beacon, then flash it. The room remembers the light for late arrivals and relays each flash once. Refresh either tab and rejoin while the other stays. The beacon resets once everyone leaves. **Visit solo** uses the test Ooga without a room. **Play as Guest** skips account travel.
@@ -37,7 +37,7 @@ New projects created with the flag declare `"multiplayer": true` in `land.json`.
 ### Try proximity voice and duels
 
 ```sh
-npx --offline --yes ./create-obl-land-1.4.3.tgz pine-crest --voice-test --duels
+npx --offline --yes ./create-obl-land-1.5.0.tgz pine-crest --voice-test --duels
 ```
 
 Each feature enables multiplayer. Repeat the flags when reopening. On creation the launcher adds the selected features to `land.json`. Existing projects keep their files and must declare [voice](#proximity-voice) or a `duelArena` before enabling them. Launching with `--multiplayer` alone keeps both off.
@@ -266,7 +266,7 @@ The [local preview](../land-host/README.md#test-nearby-voice) uses a small-room 
 To rehearse with two players from a clean folder, run
 
 ```sh
-npx --offline --yes ./create-obl-land-1.4.3.tgz sunlit-cove --stream
+npx --offline --yes ./create-obl-land-1.5.0.tgz sunlit-cove --stream
 ```
 
 Join the shared room as Ember. Press **Open Tide’s window** and join as Tide in the same browser profile. Keep both windows visible. Choose **Go Live** as Ember and **Watch gameplay** as Tide. Move Ember, open a player card and compare the video with the world. The card stays private. Pause, resume, close the viewer and stop the stream. The players stay in the room. You can combine `--stream` with `--voice-test` and `--duels`.
@@ -447,17 +447,19 @@ Choosing **Visit** adds a browser history entry. Back returns to the directory o
 
 ## Publish a pilot package
 
-Local development works without a GitHub App. For the Breakwater pilot, the repository owner selects the public land repository when installing **OBL Lands**. This separate App reads repository contents and metadata. The pilot is limited to the App owner's account. Other builders can test with local folders now.
+Local development works without a GitHub App. For hosting, request an invitation for your land ID and public personal repository. The live pilot currently uses the App owner's account. Once installers are enabled for your account, select just your land repository in **OBL Lands**. This separate App reads contents and metadata. Never share a key or a token.
 
 1. Build your connected directory from a clean source commit in your own environment. Set `land.json`'s `repository` to the exact GitHub owner and repository name. Check that the directory contains only your game files and licensed assets. Keep player profiles, private keys, test data and standalone fitting rooms out.
-2. From the SDK checkout, set `SOURCE_COMMIT` to the full commit SHA in the **land repository**. Run the packager with a fresh output directory.
+2. Set `SOURCE_COMMIT` to the full commit SHA in the **land repository**. From the directory containing the verified archive, supply a project with an `ooga/connected` directory and a fresh output directory.
 
 ```sh
-node experiments/player-sdk/package.mjs ../breakwater-build/ooga/connected "$SOURCE_COMMIT" ../breakwater-release
+npx --offline --yes ./create-obl-land-1.5.0.tgz sunspire --release=v0.1.0-pilot.1 --commit="$SOURCE_COMMIT" --out=./sunspire-release
 ```
 
 3. With your own GitHub account, create a release tagged at that same commit. Use a simple tag such as `v0.1.0-pilot.1`. Attach `obl-land.json.gz` and include any required attribution. For a public test choose **Set as a pre-release**. Publish only when ready to share the package publicly. A [draft](https://docs.github.com/en/rest/releases/releases#list-releases) is invisible to this read-only App.
-4. Send the operator the repository, tag and printed SHA-256 for [review](../land-host/README.md#review-a-release). The operator checks your release and tests it in the isolated preview. Publishing a tag leaves the running game unchanged. Use a fresh tag for each update.
+4. Send only `submission.json` from that output directory for [review](../land-host/ONBOARDING.md). The operator checks your release independently and approves each capability. Publishing a tag leaves the running game unchanged. Use a fresh tag for each update.
+
+The pilot charges the hosting builder a fixed subscription. Players and listeners join free. Local development and self-hosted rooms need no hosting subscription. A hosted land can stop accepting visits if its included budget runs out. The pilot never bills overages.
 
 ## Review and release
 

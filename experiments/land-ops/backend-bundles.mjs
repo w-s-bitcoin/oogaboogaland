@@ -21,7 +21,7 @@ export function backendSource(checkout) {
   return hash([
     ...["worker/src", "worker/crowd", "src/js"].map(path => checksum(join(checkout, path))),
     fileHash(checkout, "experiments/native-lands/state.js"),
-    ...["land-host/managed.mjs", "native-lands/build.mjs", "land-ops/build.mjs",
+    ...["land-host/managed.mjs", "native-lands/build.mjs", "native-lands/bindings.js", "land-ops/build.mjs",
       "land-ops/health.js", "land-ops/operator.js", "land-ops/vault.js"].map(path => fileHash(root, "experiments/" + path))
   ]);
 }

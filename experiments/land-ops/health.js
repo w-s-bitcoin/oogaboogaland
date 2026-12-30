@@ -5,6 +5,7 @@ export function warnings(row, now, previous) {
   if (!row.release) return ["unreachable"];
   const codes = [];
   if (!row.routed) codes.push("unrouted");
+  if (row.hostingBlocked) codes.push("hosting-unavailable");
   if (row.mode !== "open") codes.push(row.mode);
   if (row.revoked.includes(row.release)) codes.push("revoked");
   if (row.usage.until > now) codes.push("overload");

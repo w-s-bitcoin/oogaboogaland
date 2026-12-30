@@ -699,6 +699,10 @@ For a listener who explicitly opens the island, the two tabs exchange the room c
 
 ### Unofficial independent land pilot on the personal fork
 
+The [builder rehearsal](../experiments/land-host/ONBOARDING.md) uses simulated invitations and receipts. The private operator directory keeps the land and repository names, GitHub owner, repository, App and installation numbers, release artifacts and decisions, and the payment month, amount, spending ceiling and a hash of the settlement reference. These records remain until the operator removes the rehearsal directory. No payment method or individual player bill is stored. Set a retention and deletion policy before accepting live builders.
+
+For enrolled rooms, Core checks the account and reads its public hat, size, wardrobe and pet visibility at entry and during the existing session checks. The room keeps that selection with the active connection, substitutes it in the public appearance seen by peers and discards it on departure. Private presets and billing records stay outside the game.
+
 The [local scaling rehearsal](../experiments/land-host/OPERATIONS.md#automatic-scaling-per-land) uses separate private socket homes per service. The chamber signals its supported roster size. A home keeps a temporary connection key and relays room messages and permitted voice frames in memory. The coordinator receives the session check information. The homes receive no session hash or login credentials. Closing a link drops its connection mapping. Operator scaling reports contain only aggregate counts.
 
 In the [local distributed movement rehearsal](../experiments/land-host/OPERATIONS.md#distributed-movement-in-breakwater) each land has a private directory and movement owners. They use the fixture account number, a random connection identifier, assignment generation and expiry. The current pose and sequence can be saved for recovery and handoff. They receive no login session hash, voice audio or player profile. A disconnect requests removal. An unrenewed assignment stops authorizing movement after 45 seconds and expiry cleanup removes its rows. These records stay out of the game frame and operations backups.

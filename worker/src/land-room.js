@@ -220,7 +220,17 @@ export class LandRoster {
     if (last.lookNext > now + 1000) return false;
     last.lookNext = Math.max(now, last.lookNext || 0) + 250;
     last.raw = data;
+    if (seat.gear) Object.assign(value, seat.gear);
     return this.broadcast(ws, last, { type: "profile", id, digest: seat.digest || null, appearance: value });
+  }
+  refreshGear(ws, seat, gear) {
+    if (JSON.stringify(seat.gear) === JSON.stringify(gear)) return;
+    seat.gear = gear;
+    ws.serializeAttachment?.(seat);
+    const last = this.latest.get(ws);
+    if (!last?.raw) return;
+    const appearance = Object.assign(JSON.parse(last.raw), gear);
+    this.broadcast(ws, last, { type: "profile", id: seat.id, digest: seat.digest || null, appearance });
   }
   // Only confirmed positions enter the duel, proximity and late-join caches.
   pose(ws, seat, value, now) {
@@ -260,16 +270,22 @@ export class LandRoster {
 
 // The public Worker validates the visit before forwarding a private upgrade.
 // Socket attachments live only as long as a connection. There is no history.
-export async function checkLandSessions(db, seats) {
+export async function checkLandSessions(db, seats, decode) {
   if (!Array.isArray(seats) || !seats.length || seats.length > LIMIT || seats.some(({ owner, session }) =>
     !Number.isSafeInteger(owner) || owner < 1 || typeof session !== "string" || !session || session.length > 128))
     throw Error("Invalid seat check");
   const results = await db.batch(seats.map(seat => db.prepare(
-    `SELECT 1 FROM sessions s JOIN players p ON p.id = s.player_id
+    `SELECT ${decode ? "e.item, e.version, e.size, e.revision, e.declined, e.wardrobe, e.pet_trip" : "1"}
+     FROM sessions s JOIN players p ON p.id = s.player_id
+     ${decode ? "LEFT JOIN player_equipment e ON e.player_id = p.id" : ""}
      WHERE s.token_hash = ?1 AND p.id = ?2 AND s.expires_at > unixepoch() AND p.banned_at IS NULL
      AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = p.id)`
   ).bind(seat.session, seat.owner)));
-  return results.map(row => !!row.results.length);
+  return results.map(({ results }) => {
+    if (!results.length) return false;
+    if (!decode) return true;
+    try { return decode(results[0]); } catch { return false; }
+  });
 }
 
 export class LandRoom {
@@ -284,7 +300,8 @@ export class LandRoom {
       if (seat && ws.readyState === 1) {
         // The elastic coordinator never owns a browser socket. A direct
         // attachment here belongs to a previous, eight-slot deployment.
-        if (version && (operations?.homes || seat.version !== version || !!seat.motion !== !!operations?.motion)) {
+        if (version && (operations?.homes || seat.version !== version || !!seat.motion !== !!operations?.motion ||
+            !!env.LAND_BUILDER !== !!seat.gear)) {
           if (seat.motion) operations?.motion?.release(seat.motion);
           ws.serializeAttachment(null);
           ws.close(4013, "Release changed");
@@ -318,8 +335,21 @@ export class LandRoom {
     if (String(combat.version) !== revision || this.room.seats.size && !this.compatible(arena, voice, combat))
       return new Response(null, { status: 403 });
     const who = { owner, handle, session, digest: request.headers.get("x-land-digest") };
+    if (this.env.LAND_BUILDER) return this.verifyGear(who, arena, voice, combat);
+    return this.admit(who, arena, voice, combat);
+  }
+  async verifyGear(who, arena, voice, combat) {
+    const { owner, session } = who;
+    const checked = await this.env.LAND_SESSIONS.looks([{ owner, session }]);
+    who.gear = checked[0];
+    checked[Symbol.dispose]?.();
+    if (!who.gear?.equipment || this.operations.budget.blocked() ||
+        this.operations.budget.state.mode !== "open") return new Response(null, { status: 403 });
+    return this.admit(who, arena, voice, combat);
+  }
+  admit(who, arena, voice, combat) {
     if (this.operations?.motion) {
-      const enter = connection => this.operations.motion.join(owner, motion => {
+      const enter = connection => this.operations.motion.join(who.owner, motion => {
         if (this.operations.budget.blocked() || this.operations.budget.state.mode !== "open" ||
             connection && connection.server.readyState !== 1) return new Response(null, { status: 503 });
         return this.accept({ ...who, motion }, arena, voice, combat, connection);
@@ -370,6 +400,7 @@ export class LandRoom {
     return this.ctx.storage.setAlarm(Date.now() + (this.operations?.motion ? 20000 : 30000));
   }
   async alarm() {
+    if (this.operations?.budget.hostingBlocked(Date.now())) return this.operations.disconnectLand();
     this.room.sweep(Date.now());
     const live = [...this.room.seats];
     if (!live.length) return;
@@ -381,7 +412,8 @@ export class LandRoom {
         results = [];
         for (let i = 0; i < seats.length; i += LIMIT) {
           const batch = seats.slice(i, i + LIMIT);
-          const checked = await this.env.LAND_SESSIONS.check(batch);
+          const checked = this.env.LAND_BUILDER ? await this.env.LAND_SESSIONS.looks(batch) :
+            await this.env.LAND_SESSIONS.check(batch);
           if (!Array.isArray(checked) || checked.length !== batch.length) throw Error("Missing session verdict");
           results.push(...checked);
           checked[Symbol.dispose]?.();
@@ -392,8 +424,13 @@ export class LandRoom {
         results = [];
       }
     } else results = await checkLandSessions(this.env.DB, seats);
-    for (const [i, [ws]] of live.entries()) {
-      if (results[i] === true) continue;
+    for (const [i, [ws, seat]] of live.entries()) {
+      if (this.room.seats.get(ws) !== seat) continue;
+      if (this.env.LAND_BUILDER && results[i]?.equipment) {
+        this.room.refreshGear(ws, seat, results[i]);
+        continue;
+      }
+      if (!this.env.LAND_BUILDER && results[i] === true) continue;
       this.room.leave(ws);
       ws.close(4004, "Visit ended");
     }

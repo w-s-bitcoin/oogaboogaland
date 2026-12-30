@@ -5,16 +5,16 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { starterVersion } from "./starter.mjs";
 
-export async function installStarter(cwd) {
+export async function installStarter(cwd, source=fileURLToPath(new URL("../../untracked/land-starter/dist/",import.meta.url))) {
   const archive="create-obl-land-"+starterVersion+".tgz";
-  const src=new URL("../../untracked/land-starter/dist/"+archive,import.meta.url);
+  const src=join(source,archive);
   const file=join(cwd,archive);
   copyFileSync(src,file);
   const digest=createHash("sha256").update(readFileSync(file)).digest("hex");
-  assert.equal(readFileSync(new URL(src.href+".sha256"),"utf8"),digest+"  "+archive+"\n");
+  assert.equal(readFileSync(src+".sha256","utf8"),digest+"  "+archive+"\n");
   writeFileSync(join(cwd,"package.json"),'{"private":true}');
   execFileSync("npm",["install","--offline","--cache",join(cwd,"cache"),"--ignore-scripts",
     "--no-audit","--no-fund","--no-update-notifier","--no-save","./"+archive],{cwd});

@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assetFile, digest, maxDownload, unpackLand } from "../player-sdk/package.mjs";
 
-const reviews=fileURLToPath(new URL("../../untracked/land-reviews/",import.meta.url));
+export const reviews=fileURLToPath(new URL("../../untracked/land-reviews/",import.meta.url));
 const idPattern=/^[a-f0-9]{64}$/;
 export function stageReview({receipt,data},root=reviews) {
   const text=JSON.stringify(receipt,null,2)+"\n", id=digest(text), dir=resolve(root,id);

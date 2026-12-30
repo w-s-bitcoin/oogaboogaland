@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 import { buildManaged } from "../land-host/managed.mjs";
-import { enter, event, serviceFixture, stopped } from "./service-fixture.mjs";
+import { enter, event, serviceFixture, stopped, traffic } from "./service-fixture.mjs";
 import { busyMonth, reading } from "../land-ops/meter.mjs";
 import { zeroUsage } from "../../scripts/phase-budget.mjs";
 import { digest } from "../player-sdk/package.mjs";
@@ -455,41 +455,6 @@ test("rule: elastic Breakwater retires idle homes and consolidates movement with
     for (const p of [a,...more]) p.ws.close();
     await waitFor(h, 0, 0, 0);
   });
-
-// Short full-room sample. Measure accepted game messages and actual fan-out,
-// without a browser per socket or a connection to a live media provider.
-async function traffic(host, players) {
-  const { land } = host;
-  const pose = Array(31).fill(0), silence = new Uint8Array(641);
-  if (!host.native) for (const player of players)
-    player.ws.send(JSON.stringify({ voice: "talk", radius: 6, peers: players.filter(p => p !== player).map(p => p.seat) }));
-  const before = (await host.operations.report()).status.period;
-  const start = performance.now();
-  for (let tick = 0; tick < 80; tick++) {
-    for (const { ws, id } of players) {
-      if (land === "breakwater") {
-        pose[0] = (id % 8) * .25;
-        pose[2] = tick / 80;
-        ws.send(JSON.stringify(pose));
-        ws.send(silence);
-      } else if (land === "valhodl" && tick % 4 === 0) {
-        ws.send(JSON.stringify({ t: "pos", x: id % 5, y: 0, z: tick / 10 }));
-      } else if (land === "dsb" && tick % 20 === 0) {
-        ws.send(JSON.stringify({ t: "zone", zone: "dsb-outside" }));
-      }
-    }
-    await new Promise(resolve => setTimeout(resolve, 50));
-  }
-  const elapsed = performance.now() - start;
-  const { period, players: count, dropped, errors, voice } = (await host.operations.report()).status;
-  assert.equal(count, players.length);
-  if (!host.native) assert.equal(voice, count);
-  assert.equal(dropped, 0);
-  assert.equal(errors, 0);
-  const messages = period.messages - before.messages, bytes = period.wireBytes - before.wireBytes;
-  assert.ok(messages >= count * 4 && bytes > 0);
-  return { land, players: count, elapsedMs: Math.round(elapsed), messages, bytes, drops: dropped };
-}
 
 for (const land of lands) test("contract: " + land + " private operations at capacity and encrypted recovery",
   { timeout: 120000 }, async t => {

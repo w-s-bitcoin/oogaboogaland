@@ -647,6 +647,7 @@
       get bolt() { return boltT >= 0; },
       get boltVariant() { return boltVariant; },
       get boltVariants() { return variants.length; },
+      boltGeometry: (i) => variants[i],
       get thunderPending() { return thunderAt >= 0; },
       get strikes() { return strikes; },
       get thunders() { return thunders; },

@@ -289,7 +289,7 @@
   // regular builder is also a source for the offline DSB route bake.
   const runCrossingBuild = async (steps, scope, signal, foreground) => {
     const tasks = BL.buildTasks;
-    if (!foreground || typeof globalThis.scheduler?.postTask === "function") return tasks.run(steps, scope, signal);
+    if (!foreground || typeof globalThis.scheduler?.postTask === "function") return tasks.run(steps, scope, signal, scenes[scope]?.collectsLoad);
     const { port1, port2 } = new MessageChannel();
     const advance = () => models.withScope(scope, () => steps.next());
     try {
@@ -311,6 +311,27 @@
     deepCrossingStatus.toggleAttribute("data-preparing", preparing);
     deepCrossingStatus.hidden = !text;
     deepCrossingText.textContent = text;
+  };
+  // A room change that holds black for longer than this names where it is going: a phone can take seconds to build a
+  // large room, and a plain black screen reads as a crash. A scene the routes do not name says only that it is loading.
+  const CROSSING_QUIET_MS = 500;
+  const crossingStatus = $("crossing-status"), crossingName = $("crossing-name");
+  let blackSince = 0;
+  const showCrossing = () => {
+    const t = transition, black = t && !t.failed && !t.lost && !cabinetView.held && deepCrossingStatus.hidden
+      && (t.instant ? !t.ready || t.entering : fade === 1);
+    if (!black) {
+      blackSince = 0;
+      if (!crossingStatus.hidden) crossingStatus.hidden = true;
+      return;
+    }
+    blackSince ||= performance.now();
+    if (!crossingStatus.hidden || performance.now() - blackSince < CROSSING_QUIET_MS) return;
+    const { next, place } = landing(t), { list, name } = window.BL.routes, of = list.filter((r) => r.path && r.scene === next.id);
+    const route = of.find((r) => (r.place ?? null) === place) || of.find((r) => !r.place);
+    crossingName.textContent = route ? route.title : next === scenes.hub ? name : "";
+    crossingName.hidden = !crossingName.textContent;
+    crossingStatus.hidden = false;
   };
   const go = (id, place = null, instant = false) => {
     if (cabinetView?.route(id, place)) return true;
@@ -527,7 +548,7 @@
   const heldEvent = (e) => {
     if (!inputHeld || e.target.closest && e.target.closest("#reload-notice, .cabinet-exit")) return;
     if (e.type === "keydown" && e.key === "Escape" && cabinetView.active) cabinetView.route("arcade");
-    if (e.type !== "touchstart" && e.type !== "touchmove") e.preventDefault();
+    if (e.cancelable && e.type !== "touchstart" && e.type !== "touchmove") e.preventDefault();
     e.stopImmediatePropagation();
   };
   for (const type of HELD_EVENTS) window.addEventListener(type, heldEvent, { capture: true, passive: type === "touchstart" || type === "touchmove" });
@@ -544,7 +565,8 @@
     // a way out, with honest wording: an entry error says nothing about whether the deployment changed.
     active = null;
     window.BL.net.leaveCabinet();
-    if (t) t.entering = t.building = true;
+    if (t) t.entering = t.building = t.lost = true;
+    showCrossing();
     if (!deepCrossingStatus.hidden) showDeepCrossing("");
     visitController?.abort();
     holdInput(true);
@@ -673,7 +695,11 @@
       t.failed = error; t.ready = true; t.building = false; return true;
     }
     if (next === scenes.hub && parked.size) steps = restoreHub(steps);
-    runCrossingBuild(steps, next.id, t.controller.signal, deepRebuild).then(() => {
+    // Instant crossings can enter on the next step. Only a scene that asked
+    // for collection needs another promise between the build and that step.
+    const built = runCrossingBuild(steps, next.id, t.controller.signal, deepRebuild);
+    const ready = next.collectsLoad ? built.then(() => BL.buildTasks.settle()) : built;
+    ready.then(() => {
       t.ready = true;
       t.entering = t.building = false;
     }, error => {
@@ -873,6 +899,7 @@
       if (arrival.active) arrival.stop();
       stepTransition(dt);
     }
+    showCrossing();
     if (pulse.epoch !== -Infinity) pulse.sample(net.serverNow(), !transition && !arrival.active &&
       (active?.id === "hub" || active?.id === "factory" || active?.id === "poker" ||
        (active?.id === "dsb" && active.renderOpts?.blockSky === pulse)));
@@ -1338,7 +1365,7 @@
     if (first === scenes.hub && first.landscapeSteps) {
       try {
         mark("landscape-start");
-        await BL.buildTasks.run(first.landscapeSteps(ctx, !!terrainFill), first.id, bootBuildController.signal);
+        await BL.buildTasks.run(first.landscapeSteps(ctx, !!terrainFill), first.id, bootBuildController.signal, first.collectsLoad);
         mark("landscape-ready");
         builtLandscape = true;
       } catch (error) {
@@ -1384,7 +1411,7 @@
     if (first.buildSteps) {
       try {
         const steps = window.BL.buildTasks.measure(() => models.withScope(first.id, () => first.buildSteps({ ...ctx, place, builtLandscape, signal: bootBuildController.signal })));
-        await window.BL.buildTasks.run(steps, first.id, bootBuildController.signal);
+        await window.BL.buildTasks.run(steps, first.id, bootBuildController.signal, first.collectsLoad);
         if (terrainFill && first === scenes.hub) {
           // The Worker has been building since before the landscape, so what is left of its build is shorter than
           // starting the same island again here. A failure answers at once; only a stalled Worker costs the whole wait,
@@ -1397,7 +1424,7 @@
           if (stored && !destroyed) await BL.terrainCache.prepare(terrainOptions, first.id, terrainController.signal);
           BL.terrainCache.discard?.();
           if (!BL.terrain.hasIsland(terrainOptions)) {
-            await BL.buildTasks.run(BL.terrain.islandSteps(terrainOptions), first.id, bootBuildController.signal);
+            await BL.buildTasks.run(BL.terrain.islandSteps(terrainOptions), first.id, bootBuildController.signal, first.collectsLoad);
           }
         }
       } catch (error) {
@@ -1409,6 +1436,10 @@
         place = null;
         window.BL.hud.toast("That place could not be opened · here is the island");
       }
+      if (destroyed) { models.release(first.id, []); return; }
+    }
+    if (first.collectsLoad) {
+      await window.BL.buildTasks.settle();
       if (destroyed) { models.release(first.id, []); return; }
     }
     let uploadCPU = 0;
@@ -1424,7 +1455,7 @@
         if (step.done && !first.prepareEntryGeometrySteps) finish();
         else {
           active = null;
-          if (!step.done) await BL.buildTasks.run(steps, first.id, bootBuildController.signal);
+          if (!step.done) await BL.buildTasks.run(steps, first.id, bootBuildController.signal, first.collectsLoad);
           const beforeUpload = BL.buildTasks.cpu;
           const uploads = (function* () {
             yield;
@@ -1432,7 +1463,7 @@
             yield* renderer.prepareSteps(first.root, first.renderOpts?.meshRigs === true, slice, first.renderOpts?.crowdBatches);
             if (first.prepareEntryGeometrySteps) yield* first.prepareEntryGeometrySteps(slice);
           })();
-          await BL.buildTasks.run(uploads, first.id, bootBuildController.signal);
+          await BL.buildTasks.run(uploads, first.id, bootBuildController.signal, first.collectsLoad);
           uploadCPU = BL.buildTasks.cpu - beforeUpload;
           finish();
         }
@@ -1456,7 +1487,7 @@
           if (first.id === "lab") yield;
           yield* renderer.prepareSteps(first.root, activeMeshRigs, { until: performance.now() + window.BL.buildTasks.SLICE_MS / 2 }, first.renderOpts?.crowdBatches);
         })();
-        await window.BL.buildTasks.run(uploads, first.id, bootBuildController.signal);
+        await window.BL.buildTasks.run(uploads, first.id, bootBuildController.signal, first.collectsLoad);
         holdInput(false);
       } catch (error) {
         if (destroyed) { models.release(first.id, []); return; }

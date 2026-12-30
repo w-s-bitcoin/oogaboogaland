@@ -9,6 +9,7 @@
 
   const beaconColor = 0xffb332;
   const objective = document.getElementById("objective");
+  const company = document.getElementById("company");
   const path = [{x:0, z:-2.5}];
   const world = new THREE.Group();
   scene.add(world);
@@ -23,7 +24,16 @@
   const {crystal, ring, light} = makeIsland();
 
   // Change this interaction to give your land its own objective.
-  let lit = false, time = 0;
+  let lit = false, landed = false, time = 0, pulse = 0;
+  function setBeacon(on) {
+    lit = on;
+    light.intensity = on ? 28 : 0;
+    crystal.material.emissive.setHex(on ? beaconColor : 0);
+    objective.textContent = on ? "Beacon lit" : "Light the beacon";
+  }
+  function flash() {
+    pulse = .6;
+  }
   const near = v => Math.hypot(v.position.x, v.position.z + 4) < 2.4;
   attachOogaGame(THREE, {
     scene, camera, renderer,
@@ -32,6 +42,10 @@
     groundAt: () => 0,
     walkable: (x0,z0,x,z) => Math.hypot(x,z) < 10.8 && Math.hypot(x,z+4) > 1.1,
     ready(v) {
+      if (v.arrival?.handle) {
+        company.hidden = false;
+        company.textContent = v.arrival.handle + " · Solo";
+      }
       // A fresh sandbox can start with focus on the document until the first gesture.
       // The SDK already handles Enter on the canvas. Leave focused buttons alone.
       document.addEventListener("keydown", e => {
@@ -39,19 +53,48 @@
             !e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey && v.actions.interact()) e.preventDefault();
       }, {signal:v.signal});
     },
+    roomChanged(room, v) {
+      company.hidden = false;
+      if (room.status !== "joined") {
+        company.textContent = v.arrival.handle + " · " + room.status;
+        return;
+      }
+      const others = room.players.filter(p => p.id !== room.self);
+      company.textContent = v.arrival.handle + " · " + (others.length === 1 ? "With " + others[0].handle :
+        room.players.length + " in room");
+      // Pick a spawn once. Roster updates and reconnects never teleport the player.
+      if (!landed) {
+        landed = true;
+        const x = room.slot % 2 ? 1.3 : -1.3;
+        const z = 5 - (room.slot >> 1) % 4 * 1.6;
+        v.player.pilot.navigate({position:{x,y:0,z},yaw:0,keepView:true});
+        v.player.step(0);
+        path[0].x = x * .65;
+      }
+      // A shared beacon stays on until the room empties. Late arrivals see it too.
+      setBeacon(!!(room.flags & 1));
+    },
+    roomPulse(event) {
+      if (event.key === 0 && lit) flash();
+    },
     action: {
-      label: v => near(v) ? (lit ? "Dim beacon" : "Light beacon") : v.walking ? "Stop" : "Walk to beacon",
+      label: v => near(v) ? (lit ? (v.room ? "Flash beacon" : "Dim beacon") : "Light beacon") :
+        v.walking ? "Stop" : "Walk to beacon",
       run(v) {
         if (!near(v)) return v.walking ? v.stop() : v.walk(path);
         v.stop();
-        lit = !lit;
-        light.intensity = lit ? 28 : 0;
-        crystal.material.emissive.setHex(lit ? beaconColor : 0);
-        objective.textContent = lit ? "Beacon lit" : "Light the beacon";
+        if (!v.room) setBeacon(!lit);
+        else if (!lit) v.room.activate(0);
+        else if (v.room.pulse(0)) flash();
       }
     },
     frame(dt) {
       time += dt;
+      if (pulse > 0) {
+        pulse = Math.max(0, pulse - dt);
+        light.intensity = lit ? 28 + pulse * 140 : 0;
+        ring.scale.setScalar(1.08 + pulse * .8);
+      }
       crystal.rotation.y += dt * (lit ? 2 : .6);
       crystal.position.y = 1.95 + .12 * Math.sin(time * 2);
       ring.rotation.y = .5 * Math.sin(time) + (lit ? time : 0);

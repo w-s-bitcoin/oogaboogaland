@@ -1,5 +1,25 @@
 // The trusted chamber owns the choice and both requests. The game does not
 // exist yet and never receives the verifier or the one-time code.
+function landTravelClient(destination,prefix,credentials,controller) {
+  function base64(bytes) {
+    return btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+  }
+  async function post(op,data,signal=controller.signal) {
+    const response=await fetch(prefix+op,{
+      method:"POST",credentials,redirect:"error",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify({...destination,...data}),signal});
+    if (!response.ok) throw Object.assign(new Error("Visit declined"),{status:response.status});
+    return response.json();
+  }
+  async function grant(op,revision,signal) {
+    const verifier=base64(crypto.getRandomValues(new Uint8Array(32)));
+    const challenge=base64(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))));
+    const {code}=await post(op,{revision,challenge},signal);
+    return {code,verifier};
+  }
+  return {post,grant};
+}
+
 function askLandVisit(BL,visit,open,cancel) {
   const el=id=>document.getElementById(id);
   const box=el("land-consent"), mine=el("land-mine"), guest=el("land-guest"), note=el("land-notice");
@@ -13,22 +33,8 @@ function askLandVisit(BL,visit,open,cancel) {
     (!accountOnly || (account && BL.net.ownCharacter()?.handle===handle)) &&
     row && BL.characters.get(handle)===row && (accountOnly || row.baked || row.generated) && !row.filtered && !row.withdrawn &&
     !BL.characters.visibility?.blocked(handle);
-  function base64(bytes) {
-    return btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
-  }
-  async function post(op,data,signal=controller.signal) {
-    const response=await fetch((accountOnly ? "/api/land-travel/" : previewSlot+"/_travel/")+op,{
-      method:"POST",credentials:accountOnly ? "same-origin" : "omit",redirect:"error",
-      headers:{"Content-Type":"application/json"},body:JSON.stringify({...destination,...data}),signal});
-    if (!response.ok) throw Object.assign(new Error("Visit declined"),{status:response.status});
-    return response.json();
-  }
-  async function grant(op,revision,signal) {
-    const verifier=base64(crypto.getRandomValues(new Uint8Array(32)));
-    const challenge=base64(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))));
-    const {code}=await post(op,{revision,challenge},signal);
-    return {code,verifier};
-  }
+  const {post,grant}=landTravelClient(destination,accountOnly ? "/api/land-travel/" : previewSlot+"/_travel/",
+    accountOnly ? "same-origin" : "omit",controller);
   const shared=el("land-shared");
   el("land-links").hidden=!release.shell;
   const linkTest=el("land-check-link");

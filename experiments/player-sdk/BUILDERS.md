@@ -7,18 +7,32 @@ This unofficial pilot runs on the [personal fork](https://github.com/w-s-bitcoin
 Use Node 22 or later with npm. Get the starter archive and its SHA-256 checksum from the pilot maintainer. Check the digest against a trusted copy before running it. From the folder containing the archive, run
 
 ```sh
-npx --offline --yes ./create-obl-land-1.4.0.tgz sunspire
+npx --offline --yes ./create-obl-land-1.4.1.tgz sunspire
 ```
 
 Open the printed local URL. You should see a Guest Ooga on a floating island. Press **Enter** or choose **Walk to beacon**, then **Light beacon**. Change `beaconColor` in `sunspire/ooga/connected/game.js`, save and refresh. The archive includes the SDK, the pinned Three.js runtime and the local preview. No OBL checkout, account or internet connection is needed to play.
 
 The command creates a separate folder beside the archive when run as shown. Run it again to reopen your land without overwriting edits. You can pass a folder path instead, including an empty directory or an existing land with an `ooga/connected/` package. Use a lower-case name like `misty-cove` for new folders. Ctrl+C stops both local servers. Each preview finds two free consecutive loopback ports. Append `--port=8180` to choose a fixed pair.
 
-The generated [game](../land-host/starter/game.js) gives you a scene, terrain limits, a local interaction and the SDK camera and controls. Keep the four files in `ooga/connected/`. Replace `your-handle` in `land.json` with your repository owner before sharing. The starter only runs a local guest visit. To try your character and the real chamber flow, use the [local installer](#try-the-listing-locally) with `--land=/path/to/sunspire/ooga/connected`.
+The generated [game](../land-host/starter/game.js) gives you a scene, terrain limits, a beacon interaction and the SDK camera and controls. Keep the four files in `ooga/connected/`. Replace `your-handle` in `land.json` with your repository owner before sharing. To try your own character and the full chamber flow, use the [local installer](#try-the-listing-locally) with `--land=/path/to/sunspire/ooga/connected`.
 
-Already working in the SDK checkout? Run `npm run land -- sunspire` there to create a sibling folder beside the checkout. This builds the runtime from source and needs tar and access to npm on first use.
+Already working in the SDK checkout? Run `npm run land -- sunspire` there to create a sibling folder beside the checkout. This builds the runtime from source and needs tar and access to npm on first use. For the checkout's `--multiplayer` mode, run `npm run build:worker-data` once to prepare the Worker modules. The standalone archive already includes an empty fixture catalog.
 
 You own the scenery, puzzles, NPCs and local game rules. The SDK supplies visitor movement, camera, controls and appearance. For shared outcomes such as who wins a race, use a supported server rule or run your own room service. A connected game cannot install arbitrary code in the OBL backend.
+
+## Try two local players
+
+With Node 22.13+ and Deno 2 on your PATH, start a fresh project or reopen an existing one.
+
+```sh
+npx --offline --yes ./create-obl-land-1.4.1.tgz sunspire --multiplayer
+```
+
+Open the two printed player links in separate tabs of the same browser. Choose **Join shared room** in each. Move one Ooga and watch the other tab. Light the beacon, then flash it. The room remembers the light for late arrivals and relays each flash once. Refresh either tab and rejoin while the other stays. The beacon resets once everyone leaves. **Visit solo** uses the test Ooga without a room. **Play as Guest** skips account travel.
+
+The launcher creates two temporary accounts in memory. The host uses the OBL travel handler to exchange a one-time grant. The separate WebSocket room verifies a signed proof for each connection and asks for renewals. Only the host handles session cookies and proofs. The game receives `arrival.mode === "local"` and public SDK updates. Anyone on this machine can open the test links. Keep this fixture on loopback. It never signs in to GitHub or connects to live OBL.
+
+New projects created with the flag declare `"multiplayer": true` in `land.json`. For an existing project with no declaration the flag enables a local trial only. Explicit `false` disables it. File edits that change the installed release start a fresh room. Refresh both tabs to rejoin. Hosted rooms still require operator approval.
 
 ## Start with an existing game
 

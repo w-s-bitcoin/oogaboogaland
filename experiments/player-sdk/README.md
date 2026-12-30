@@ -2,7 +2,7 @@
 
 [Create a playable land](BUILDERS.md#create-a-playable-land) · [Play Breakwater through ₿IFRÖST](../land-host/README.md) · [Connect another land](BUILDERS.md#start-with-an-existing-game)
 
-Run `npx --offline --yes ./create-obl-land-1.4.0.tgz sunspire` beside the starter archive to create and play a local Guest project. From this checkout, `npm run land -- sunspire` builds from source and creates a sibling project. Change the example's `game.js`, save and refresh.
+Run `npx --offline --yes ./create-obl-land-1.4.1.tgz sunspire` beside the starter archive to create and play a local Guest project. Add `--multiplayer` for [two local accounts](BUILDERS.md#try-two-local-players). From this checkout, `npm run land -- sunspire` builds from source and creates a sibling project. Change the example's `game.js`, save and refresh.
 
 This unofficial pilot uses OBL’s pilot, controls, crew, pet movement, camera, character validator, body renewal, wardrobe, hat fitting, personal motions and auras. The host installs reviewed local packages. Solo play remains the default. [Test a shared room](../land-host/README.md#two-player-room-preview) with two local visitors.
 
@@ -10,7 +10,7 @@ This unofficial pilot uses OBL’s pilot, controls, crew, pet movement, camera, 
 
 On the maintainer's machine, run `npm run land:pack` with Node 22, npm, tar and internet access. The packer checks the Three.js pin against npm and GitHub advisories, verifies the archive and stages an explicit file list. It writes a private npm tarball and a SHA-256 checksum in `untracked/land-starter/dist/`. It never publishes them.
 
-Run `npm run land:check` after packing. It installs the local archive offline with a fresh npm cache and compares the installed land with a source build for each supported combat profile. Distribute the tested archive with a trusted digest. Rebuild and redistribute after SDK or Three.js updates. An existing offline archive keeps its original versions.
+Run `npm run land:check` with Node 22.13+ and Deno 2 after packing. It installs the local archive offline with a fresh npm cache, compares each combat profile against a source build and checks travel for two fixture accounts. The starter has its own version so a CLI change can ship with the same SDK. Bump `starterVersion` before distributing changed bytes and provide a trusted digest. An existing offline archive keeps its original versions.
 
 ## Play the demo
 

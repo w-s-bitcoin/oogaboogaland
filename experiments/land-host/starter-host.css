@@ -1,4 +1,15 @@
-body { margin:0; background:#11283a; color:#fff6cf; font:600 16px system-ui,sans-serif; }
+body { margin:0; min-height:100dvh; display:grid; place-items:center;
+  background:radial-gradient(ellipse at top,#21576b,transparent 72%),#102435;
+  color:#fff6cf; font:600 16px system-ui,sans-serif; }
 iframe { position:fixed; inset:0; width:100%; height:100%; border:0; }
+iframe:not([src]) { display:none; }
 [role=status] { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); padding:18px 24px;
   background:#11283a; border-radius:16px; text-align:center; }
+main { background:#112736; border:1px solid #ffffff26; border-radius:22px; width:min(400px,80vw); padding:24px; }
+small { color:#ffcf65; text-transform:uppercase; letter-spacing:.12em; font-size:11px; }
+h1 { font:700 32px Georgia,serif; margin:12px 0; }
+p { color:#cae3e4; line-height:1.5; }
+button { cursor:pointer; display:block; width:100%; padding:13px; margin-top:10px; border:0;
+  border-radius:24px; background:#234858; color:inherit; font:inherit; }
+#join { background:#ffcf65; color:#112736; }
+button:focus-visible { outline:3px solid #fff; outline-offset:2px; }

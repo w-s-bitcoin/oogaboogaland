@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { aimMarkup, aimStyles, controls, equipmentMarkup, starterAssets } from "../player-sdk/installer-assets.mjs";
 import { requireThreeClear } from "../player-sdk/three-maintenance.mjs";
 import { defaultThree, sdkVersion } from "../player-sdk/versions.mjs";
+import { starterVersion } from "./starter.mjs";
 
 const root=fileURLToPath(new URL("../../",import.meta.url));
 const out=join(root,"untracked/land-starter/dist");
@@ -18,7 +19,13 @@ const files=[
   "experiments/land-host/starter-host.css","experiments/land-host/starter/README.md",
   "experiments/land-host/starter/game.js","experiments/land-host/starter/body.html","experiments/land-host/starter/style.css",
   sdk+"release.mjs",sdk+"versions.mjs",sdk+"land-server.mjs",sdk+"character-versions.mjs",
-  "worker/src/land-wire.js","worker/src/land-combat.js","src/js/duel-rules.js"
+  "experiments/land-host/starter-travel.mjs","experiments/land-host/operator-preview.mjs",
+  "experiments/land-host/travel.js","experiments/land-host/room-client.js",sdk+"room-server.mjs",
+  "worker/migrations/0001_init.sql","worker/migrations/0058_land_travel.sql",
+  ...["land-wire","land-combat","land-room","land-duels","land-identity","land-travel","land-binding",
+    "interaction-book","appearance-revisions","cookies","crypto","db","http","open-joining",
+    "contributor-access","contributor-policy"].map(name=>"worker/src/"+name+".js"),
+  "src/js/duel-rules.js","src/js/voice-blend.js","src/js/profile-policy.js","src/js/contributor-identities.js"
 ];
 const sha256=bytes=>createHash("sha256").update(bytes).digest("hex");
 
@@ -31,6 +38,8 @@ function stagePackage(dir) {
     return path;
   }
   for (const file of files) copyFileSync(join(root,file),target(file));
+  // The offline account fixture owns no real contributor records.
+  writeFileSync(target("worker/src/characters.gen.json"),"[]\n");
   copyFileSync(join(root,sdk,"packed-assets.mjs"),target(sdk+"installer-assets.mjs"));
   chmodSync(join(dir,bin),0o755);
   const {three,adapters,member}=starterAssets();
@@ -47,14 +56,16 @@ function stagePackage(dir) {
   }));
   writeFileSync(target("THREE-LICENSE.txt"),member("LICENSE"));
   writeFileSync(target("package.json"),JSON.stringify({
-    name,version:sdkVersion,private:true,type:"module",license:"SEE LICENSE IN LICENSE",
+    name,version:starterVersion,private:true,type:"module",license:"SEE LICENSE IN LICENSE",
     description:"Create and preview an unofficial OBL land offline",bin:{[name]:bin},engines:{node:">=22"}
   },null,2)+"\n");
   writeFileSync(target("README.md"),"# Create an OBL land\n\n"+
     "Use Node 22 or later with npm. Run this in the folder containing the archive.\n\n"+
-    "    npx --offline --yes ./"+name+"-"+sdkVersion+".tgz sunspire\n\n"+
+    "    npx --offline --yes ./"+name+"-"+starterVersion+".tgz sunspire\n\n"+
     "Open the printed URL to play as Guest. Edit sunspire/ooga/connected/game.js and refresh. "+
     "Ctrl+C stops the preview. Repeat the command to reopen your land.\n\n"+
+    "Append --multiplayer with Node 22.13+ and Deno 2 to try two local test accounts. "+
+    "Open both player links and join the shared room. No live sign-in is involved.\n\n"+
     "Includes SDK "+sdkVersion+" and Three.js "+defaultThree+". See LICENSE and THREE-LICENSE.txt.\n");
   return expected;
 }
@@ -65,7 +76,7 @@ const stage=mkdtempSync(join(tmpdir(),"obl-pack-"));
 try {
   const expected=stagePackage(stage);
   const [packed]=JSON.parse(execFileSync("npm",["pack","--offline","--ignore-scripts","--json"],{cwd:stage,encoding:"utf8"}));
-  if (packed.filename!==name+"-"+sdkVersion+".tgz" ||
+  if (packed.filename!==name+"-"+starterVersion+".tgz" ||
       packed.files.some(({path})=>!expected.delete(path)) || expected.size)
     throw Error("Review unexpected starter archive contents.");
   const bytes=readFileSync(join(stage,packed.filename));

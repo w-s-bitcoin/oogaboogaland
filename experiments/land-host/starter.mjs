@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Create or reopen a separate builder project. The preview only sees a Guest.
+// Create or reopen a separate builder project. Only local visitors can enter.
 // Serve installed bytes on a second loopback origin, never the project directory.
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,12 +14,15 @@ import { localSites, landHandler } from "../player-sdk/land-server.mjs";
 import { installLands, readLand, validateLand } from "../player-sdk/release.mjs";
 import { defaultThree, sdkVersion } from "../player-sdk/versions.mjs";
 
-const command=packaged ? "npx --offline --yes ./create-obl-land-"+sdkVersion+".tgz" : "npm run land --";
-const help=command+" sunspire [--port=8170]\nA bare name creates a folder "+
+// The CLI can change without repinning games to a different SDK.
+export const starterVersion="1.4.1";
+const command=packaged ? "npx --offline --yes ./create-obl-land-"+starterVersion+".tgz" : "npm run land --";
+const help=command+" sunspire [--multiplayer] [--port=8170]\n"+
+  "Add --multiplayer for two local accounts and a verified room (Node 22.13+ and Deno 2).\nA bare name creates a folder "+
   (packaged ? "in the current directory." : "beside the SDK checkout.")+" You can also give a folder path. Run again to reopen.";
 const read=name=>readFileSync(new URL(name,import.meta.url),"utf8");
 
-export function project(dir) {
+export function project(dir,multiplayer=false) {
   const connected=join(dir,"ooga","connected");
   if (existsSync(dir)) {
     if (!lstatSync(dir).isDirectory()) throw Error("Choose a project directory.");
@@ -36,7 +39,7 @@ export function project(dir) {
     throw Error("Use a short lower-case land name like sunspire or misty-cove (up to 48 characters, no world- prefix).");
   const name=id.split("-").map(word=>word[0].toUpperCase()+word.slice(1)).join(" ");
   const manifest=validateLand({protocol:1,id,name,description:"Light a beacon on a floating island above the clouds.",
-    repository:"your-handle/"+id});
+    repository:"your-handle/"+id,...(multiplayer ? {multiplayer:true} : {})});
   const files={"land.json":JSON.stringify(manifest,null,2)+"\n","body.html":read("starter/body.html").replaceAll("LAND_NAME",name),
     "style.css":read("starter/style.css"),"game.js":read("starter/game.js")};
   mkdirSync(connected,{recursive:true});
@@ -55,7 +58,7 @@ function preview(connected,sites,runtime) {
     const src=origin+"/"+file;
     // Only validated routes and the installer-generated filename enter the parent.
     const html=read("starter-host.html").replace("FRAME_URL",src).replace("LAND_ID",id);
-    return {html,src,path:"/x/"+slug,serve:landHandler(dir,{sites,releases})};
+    return {html,src,release:releases[0],path:"/x/"+slug,serve:landHandler(dir,{sites,releases})};
   } catch (error) {
     // Give the author a line in their file rather than in the combined SDK.
     if (error instanceof SyntaxError) new Script(pkg.script,{filename:join(connected,"game.js")});
@@ -87,57 +90,89 @@ export async function listenPair(requested) {
   }
 }
 
-export async function start(dir,port) {
+export async function start(dir,port,multiplayer=false) {
   const started=performance.now();
   const {host,games,sites}=await listenPair(port);
-  try { return serveProject(dir,host,games,sites,started); }
+  try { return await serveProject(dir,host,games,sites,started,multiplayer); }
   catch (error) { host.close(); throw error; }
 }
 
-function serveProject(dir,host,games,sites,started) {
+async function serveProject(dir,host,games,sites,started,multiplayer) {
   const address=new URL(sites.chamber).host;
-  const {connected,created}=project(dir);
+  const {connected,created}=project(dir,multiplayer);
   console.log(created ? "Created" : "Reopening",dir);
   console.log("Preparing SDK",sdkVersion,"and Three.js",defaultThree);
   const {three,adapters}=starterAssets();
   const build=()=>preview(connected,sites,(_,combat)=>three+"\n;\n"+adapters.get(combat));
   let current=build();
+  const travel=multiplayer && await (await import("./starter-travel.mjs")).starterTravel(host,sites.chamber);
+  if (travel) await travel.install(current.release);
+  // All account and room traffic belongs to the parent. The sandbox only
+  // sees the normal SDK visitor and public snapshots over its MessagePort.
+  const scripts=travel ? [read("../../worker/src/land-wire.js").replaceAll("export ",""),
+    read("travel.js"),read("room-client.js"),read("starter-host.js")].join("\n;\n") : read("starter-host.js");
+  let refreshing;
+  async function refresh() {
+    const next=build();
+    if (travel) await travel.install(next.release);
+    current=next;
+  }
   games.on("request",(req,res)=>current.serve(req,res));
-  host.on("request",(req,res)=>{
+  host.on("request",async(req,res)=>{
     const send=(status,body,type="text/plain")=>{
       res.writeHead(status,{"Content-Type":type+"; charset=utf-8","Cache-Control":"no-store",
         "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
         "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; "+
+          (travel ? "connect-src 'self' "+travel.roomURL+"; " : "")+
           "base-uri 'none'; frame-ancestors 'none'; frame-src "+current.src});
       res.end(body);
     };
-    if (req.headers.host!==address || req.method!=="GET") return send(403,"Forbidden");
-    if (req.url==="/guest.js") return send(200,read("starter-host.js"),"text/javascript");
+    if (req.headers.host!==address) return send(403,"Forbidden");
+    if (travel && req.method==="POST") return travel.post(req,send);
+    if (req.method!=="GET") return send(403,"Forbidden");
+    if (req.url==="/guest.js") return send(200,scripts,"text/javascript");
     if (req.url==="/guest.css") return send(200,read("starter-host.css"),"text/css");
-    if (req.url!=="/" && req.url!==current.path) return send(404,"No such preview");
-    try { current=build(); }
+    const user=travel && travel.users.find(u=>req.url===u.path+current.path);
+    if (!user && req.url!=="/" && req.url!==current.path) return send(404,"No such preview");
+    try {
+      refreshing??=refresh().finally(()=>{refreshing=null;});
+      await refreshing;
+    }
     catch (error) {
       const message=diagnostic(error);
       console.error(message);
       return send(422,message+"\n\nFix the project and refresh this page.");
     }
-    send(200,current.html,"text/html");
+    let html=current.html;
+    if (user) {
+      res.setHeader("Set-Cookie",user.cookie);
+      const info={handle:user.login,prefix:user.prefix,roomURL:travel.roomURL,path:current.path};
+      html=html.replace("<body>",'<body data-preview="'+Buffer.from(JSON.stringify(info)).toString("base64")+'">');
+    }
+    send(200,html,"text/html");
   });
   const url=sites.chamber+current.path;
   console.log("\n  Unofficial local preview  "+url+"\n  Edit "+join(connected,"game.js")+
     "\n  Ready in "+((performance.now()-started)/1000).toFixed(1)+"s. Save and refresh to play. Ctrl+C stops both servers.\n");
-  return {url,host};
+  const players=travel ? travel.users.map(user=>sites.chamber+user.path+current.path) : [];
+  if (travel) {
+    console.log("Local test accounts only. Open both links and choose Join shared room.");
+    for (const [i,link] of players.entries()) console.log("  "+travel.users[i].login+"  "+link);
+    if (!current.release.multiplayer) console.log("Preview only. Set multiplayer to true in land.json to request hosted rooms.");
+  }
+  return {url,host,players};
 }
 
 if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1])===fileURLToPath(import.meta.url)) {
   try {
-    const {values,positionals}=parseArgs({allowPositionals:true,options:{port:{type:"string"},help:{type:"boolean"}}});
+    const {values,positionals}=parseArgs({allowPositionals:true,options:{
+      port:{type:"string"},help:{type:"boolean"},multiplayer:{type:"boolean"}}});
     if (values.help) console.log(help);
     else {
       const [target]=positionals;
       if (positionals.length!==1 || !target) throw Error(help);
       const dir=resolve(!packaged && target===basename(target) ? ".." : ".",target);
-      await start(dir,values.port===undefined ? undefined : Number(values.port));
+      await start(dir,values.port===undefined ? undefined : Number(values.port),values.multiplayer);
     }
   } catch (error) {
     console.error(diagnostic(error));

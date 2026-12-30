@@ -9,4 +9,10 @@ From the folder where you ran the starter, run `LAND_COMMAND LAND_ID` to reopen 
 - `style.css` styles the land and fits the HUD to the available space.
 - `land.json` describes the package. Replace `your-handle` with the repository owner and check the repository name before requesting a review.
 
-The preview uses the SDK's Guest Ooga. It needs no sign-in, live server or account data. The installer supplies the pinned Three.js runtime. Leave out extra scripts and network calls. See the [builder guide](https://github.com/w-s-bitcoin/oogaboogaland/blob/codex/three-land/experiments/player-sdk/BUILDERS.md) to try your land through ₿IFRÖST or add optional features. Publishing is separate.
+## Try two players
+
+With Node 22.13+ and Deno 2, run `LAND_COMMAND LAND_ID --multiplayer`. Open both player links and choose **Join shared room**. Walk to the beacon and light it in one tab. Watch it light up in the other. Flash it or rejoin while the other player stays. The first light lasts until the room empties. A flash only reaches current players. After changing the game, refresh both tabs.
+
+The host signs in two disposable test accounts on this machine. **Visit solo** skips the room and **Play as Guest** skips authentication. No GitHub or live OBL connection is needed. The game receives a local arrival and public room events. Leave account handling, network calls and the pinned Three.js runtime to the host.
+
+Set `"multiplayer": true` in `land.json` to request a hosted room. See the [builder guide](https://github.com/w-s-bitcoin/oogaboogaland/blob/codex/three-land/experiments/player-sdk/BUILDERS.md) for ₿IFRÖST and optional features. Publishing is separate.

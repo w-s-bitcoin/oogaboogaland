@@ -10,12 +10,12 @@ import { pathToFileURL } from "node:url";
 import { starterAssets } from "../player-sdk/installer-assets.mjs";
 import { localSites } from "../player-sdk/land-server.mjs";
 import { installLands, readLand } from "../player-sdk/release.mjs";
-import { sdkVersion } from "../player-sdk/versions.mjs";
+import { starterVersion } from "./starter.mjs";
 
 test("contract: the offline starter builds the same isolated game as the checkout for each combat pin",async t=>{
   const cwd=mkdtempSync(join(tmpdir(),"obl-builder-"));
   t.after(()=>rmSync(cwd,{recursive:true,force:true}));
-  const archive="create-obl-land-"+sdkVersion+".tgz";
+  const archive="create-obl-land-"+starterVersion+".tgz";
   const src=new URL("../../untracked/land-starter/dist/"+archive,import.meta.url);
   const file=join(cwd,archive);
   copyFileSync(src,file);
@@ -26,7 +26,7 @@ test("contract: the offline starter builds the same isolated game as the checkou
     "--no-audit","--no-fund","--no-save","./"+archive],{cwd});
   const root=join(cwd,"node_modules/create-obl-land");
   const load=path=>import(pathToFileURL(join(root,"experiments",path)));
-  const {project}=await load("land-host/starter.mjs");
+  const {project,start}=await load("land-host/starter.mjs");
   const packed=await load("player-sdk/installer-assets.mjs");
   const installer=await load("player-sdk/release.mjs");
   const dir=join(cwd,"sky-harbor");
@@ -41,6 +41,49 @@ test("contract: the offline starter builds the same isolated game as the checkou
     const actual=installer.installLands(cwd,[land],runtime(offline),sites);
     assert.deepEqual(actual,expected); // Each filename commits to every byte of the installed HTML.
   }
+  await t.test("contract: two local sessions travel once each and authorize the installed room",async t=>{
+    const {url,host,players}=await start(join(cwd,"two-islands"),undefined,true);
+    t.after(()=>host.close());
+    const {origin,pathname:path}=new URL(url);
+    const guest=await fetch(url);
+    assert.equal(guest.headers.get("set-cookie"),null);
+    assert.ok(!(await guest.text()).includes("data-preview="));
+    const accounts=[];
+    for (const link of players) {
+      const response=await fetch(link), html=await response.text();
+      const {handle,prefix,roomURL}=JSON.parse(atob(html.match(/data-preview="([^"]+)"/)[1]));
+      const frame=new URL(html.match(/data-src="([^"]+)"/)[1]);
+      const destination={id:"two-islands",origin:frame.origin,file:frame.pathname.slice(1),path};
+      const cookie=response.headers.get("set-cookie").split(";")[0];
+      const post=(op,data,session=cookie)=>fetch(origin+prefix+op,{method:"POST",
+        headers:{origin,cookie:session,"content-type":"application/json"},body:JSON.stringify({...destination,...data})});
+      const verifier=crypto.getRandomValues(new Uint8Array(32));
+      const text=Buffer.from(verifier).toString("base64url");
+      const challenge=createHash("sha256").update(text).digest("base64url");
+      const request={challenge,revision:null};
+      assert.equal((await post("request",request,"")).status,403);
+      const grant=await post("request",request);
+      assert.equal(grant.status,200);
+      const {code}=await grant.json();
+      accounts.push({post,handle,grant:{code,verifier:text},identity:{...request,audience:roomURL}});
+    }
+    const [first,second]=accounts;
+    assert.notEqual(first.handle,second.handle);
+    assert.equal((await second.post("exchange",first.grant)).status,403);
+    const subjects=new Set();
+    for (const {post,handle,grant,identity} of accounts) {
+      assert.equal((await post("room-identity",identity)).status,403);
+      const who=await (await post("exchange",grant)).json();
+      assert.equal(who.mode,"account");
+      assert.equal(who.handle,handle);
+      subjects.add(who.subject);
+      assert.equal((await post("exchange",grant)).status,403);
+      const proof=await (await post("room-identity",identity)).json();
+      assert.equal(proof.type,"identity");
+      assert.equal(JSON.parse(proof.claim).subject,who.subject);
+    }
+    assert.equal(subjects.size,2);
+  });
   writeFileSync(join(root,"experiments/player-sdk/prebuilt/three.js"),"truncated");
   assert.throws(()=>packed.starterAssets(),/Damaged starter runtime/);
 });

@@ -4,6 +4,7 @@ header, #objective, #keys { position:absolute; pointer-events:none; margin:0; ba
 header { top:18px; left:18px; max-width:min(56cqw,390px); padding:12px 22px; border-radius:20px; }
 header span { text-transform:uppercase; letter-spacing:.2em; font-size:10px; color:var(--ooga-accent); }
 h1 { margin:1px 0 0; font:bold clamp(20px,3cqw,34px)/1.1 Georgia,serif; overflow-wrap:anywhere; }
+#company { margin:6px 0 0; color:#abe9d7; font-size:13px; overflow-wrap:anywhere; }
 #objective, #keys { left:50%; transform:translateX(-50%); border-radius:22px; padding:9px 18px; white-space:nowrap; }
 #objective { top:28px; }
 #objective::before { content:"✦"; margin-right:10px; color:var(--ooga-accent); }

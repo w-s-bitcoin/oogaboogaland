@@ -1,21 +1,23 @@
+#!/usr/bin/env node
 // Create or reopen a separate builder project. The preview only sees a Guest.
 // Serve installed bytes on a second loopback origin, never the project directory.
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { Script } from "node:vm";
-import { writeAdapters } from "../player-sdk/build.mjs";
+import { packaged, starterAssets } from "../player-sdk/installer-assets.mjs";
 import { localSites, landHandler } from "../player-sdk/land-server.mjs";
 import { installLands, readLand, validateLand } from "../player-sdk/release.mjs";
-import { loadThree } from "../player-sdk/runtime.mjs";
 import { defaultThree, sdkVersion } from "../player-sdk/versions.mjs";
 
-const help="npm run land -- sunspire [--port=8170]\nA bare name creates a sibling of the SDK checkout. You can also give a folder path. Run again to reopen.";
+const command=packaged ? "npx --offline --yes ./create-obl-land-"+sdkVersion+".tgz" : "npm run land --";
+const help=command+" sunspire [--port=8170]\nA bare name creates a folder "+
+  (packaged ? "in the current directory." : "beside the SDK checkout.")+" You can also give a folder path. Run again to reopen.";
 const read=name=>readFileSync(new URL(name,import.meta.url),"utf8");
-const cache=fileURLToPath(new URL("../../untracked/land-starter/",import.meta.url));
 
 export function project(dir) {
   const connected=join(dir,"ooga","connected");
@@ -39,13 +41,14 @@ export function project(dir) {
     "style.css":read("starter/style.css"),"game.js":read("starter/game.js")};
   mkdirSync(connected,{recursive:true});
   for (const [file,data] of Object.entries(files)) writeFileSync(join(connected,file),data,{flag:"wx"});
-  writeFileSync(join(dir,"README.md"),read("starter/README.md").replaceAll("LAND_NAME",name).replaceAll("LAND_ID",id),{flag:"wx"});
+  const guide=read("starter/README.md").replaceAll("LAND_NAME",name).replaceAll("LAND_ID",id).replaceAll("LAND_COMMAND",command);
+  writeFileSync(join(dir,"README.md"),guide,{flag:"wx"});
   return {connected,created:true};
 }
 
 function preview(connected,sites,runtime) {
   const pkg=readLand(connected);
-  const dir=mkdtempSync(join(cache,"preview-"));
+  const dir=mkdtempSync(join(tmpdir(),"obl-preview-"));
   try {
     const releases=installLands(dir,[pkg],runtime,sites);
     const [{id,slug=id,origin,file}]=releases;
@@ -95,9 +98,8 @@ function serveProject(dir,host,games,sites,started) {
   const address=new URL(sites.chamber).host;
   const {connected,created}=project(dir);
   console.log(created ? "Created" : "Reopening",dir);
-  mkdirSync(cache,{recursive:true});
   console.log("Preparing SDK",sdkVersion,"and Three.js",defaultThree);
-  const three=loadThree(cache).script, adapters=writeAdapters(cache);
+  const {three,adapters}=starterAssets();
   const build=()=>preview(connected,sites,(_,combat)=>three+"\n;\n"+adapters.get(combat));
   let current=build();
   games.on("request",(req,res)=>current.serve(req,res));
@@ -127,14 +129,14 @@ function serveProject(dir,host,games,sites,started) {
   return {url,host};
 }
 
-if (process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1])===fileURLToPath(import.meta.url)) {
   try {
     const {values,positionals}=parseArgs({allowPositionals:true,options:{port:{type:"string"},help:{type:"boolean"}}});
     if (values.help) console.log(help);
     else {
       const [target]=positionals;
       if (positionals.length!==1 || !target) throw Error(help);
-      const dir=resolve(target===basename(target) ? ".." : ".",target);
+      const dir=resolve(!packaged && target===basename(target) ? ".." : ".",target);
       await start(dir,values.port===undefined ? undefined : Number(values.port));
     }
   } catch (error) {

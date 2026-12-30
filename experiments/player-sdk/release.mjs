@@ -4,11 +4,10 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Script } from "node:vm";
-import { controls } from "./build.mjs";
+import { aimMarkup, aimStyles, controls, equipmentMarkup } from "./installer-assets.mjs";
 import { validLandArena } from "../../worker/src/land-wire.js";
 import { characterVersions } from "./character-versions.mjs";
 import { checkVersion, defaultThree, sdkRange, requireSDK, selectCombat } from "./versions.mjs";
-import { aimMarkup, aimStyles, equipmentMarkup } from "./assemble.mjs";
 import { landOrigin } from "./land-server.mjs";
 
 const hash=text=>"'sha256-"+createHash("sha256").update(text).digest("base64")+"'";

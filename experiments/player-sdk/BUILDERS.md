@@ -4,17 +4,19 @@ This unofficial pilot runs on the [personal fork](https://github.com/w-s-bitcoin
 
 ## Create a playable land
 
-From the root of the SDK checkout on `codex/three-land`, use Node 22, npm and tar. The first run needs access to npm for the pinned Three.js archive.
+Use Node 22 or later with npm. Get the starter archive and its SHA-256 checksum from the pilot maintainer. Check the digest against a trusted copy before running it. From the folder containing the archive, run
 
 ```sh
-npm run land -- sunspire
+npx --offline --yes ./create-obl-land-1.4.0.tgz sunspire
 ```
 
-Open the printed local URL. You should see a Guest Ooga on a floating island. Press **Enter** or choose **Walk to beacon**, then **Light beacon**. Try changing `beaconColor` in `../sunspire/ooga/connected/game.js`, save and refresh. No account or full OBL build is needed.
+Open the printed local URL. You should see a Guest Ooga on a floating island. Press **Enter** or choose **Walk to beacon**, then **Light beacon**. Change `beaconColor` in `sunspire/ooga/connected/game.js`, save and refresh. The archive includes the SDK, the pinned Three.js runtime and the local preview. No OBL checkout, account or internet connection is needed to play.
 
-The command creates a separate folder beside the SDK checkout. Run the same command again to reopen it without overwriting edits. You can pass a folder path instead, including an empty directory or an existing land with an `ooga/connected/` package. Use a lower-case name like `misty-cove` for new folders. Ctrl+C stops both local servers. Each preview finds two free consecutive loopback ports. To choose a fixed pair use `npm run land -- misty-cove --port=8180`.
+The command creates a separate folder beside the archive when run as shown. Run it again to reopen your land without overwriting edits. You can pass a folder path instead, including an empty directory or an existing land with an `ooga/connected/` package. Use a lower-case name like `misty-cove` for new folders. Ctrl+C stops both local servers. Each preview finds two free consecutive loopback ports. Append `--port=8180` to choose a fixed pair.
 
-The generated [game](../land-host/starter/game.js) gives you a scene, terrain limits, a local interaction and the SDK camera and controls. Keep the four files in `ooga/connected/`. Replace `your-handle` in `land.json` with your repository owner before sharing. The starter only runs a local guest visit. To try your character and the real chamber flow, use the [local installer](#try-the-listing-locally) with `--land=../sunspire/ooga/connected`.
+The generated [game](../land-host/starter/game.js) gives you a scene, terrain limits, a local interaction and the SDK camera and controls. Keep the four files in `ooga/connected/`. Replace `your-handle` in `land.json` with your repository owner before sharing. The starter only runs a local guest visit. To try your character and the real chamber flow, use the [local installer](#try-the-listing-locally) with `--land=/path/to/sunspire/ooga/connected`.
+
+Already working in the SDK checkout? Run `npm run land -- sunspire` there to create a sibling folder beside the checkout. This builds the runtime from source and needs tar and access to npm on first use.
 
 You own the scenery, puzzles, NPCs and local game rules. The SDK supplies visitor movement, camera, controls and appearance. For shared outcomes such as who wins a race, use a supported server rule or run your own room service. A connected game cannot install arbitrary code in the OBL backend.
 

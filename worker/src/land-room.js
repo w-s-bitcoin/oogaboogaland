@@ -66,13 +66,15 @@ export class LandRoster {
         seat.flags = this.flags;
         ws.serializeAttachment?.(seat);
       }
-      this.send(ws, JSON.stringify({ type: "roster", self: seat.id, slot: seat.slot, players, flags: this.flags }));
+      this.send(ws, JSON.stringify({ type: "roster", self: seat.id, slot: seat.slot, players, flags: this.flags,
+        poses: this.operations?.homes?.views ? 1 : undefined }));
     }
   }
   forget(ws) {
     const seat = this.seats.get(ws);
     if (!seat) return false;
     this.operations?.motion?.release(seat.motion);
+    this.operations?.homes?.views?.forget(ws, seat.slot);
     this.duels?.leave(ws);
     this.latest.delete(ws);
     return this.seats.delete(ws);
@@ -136,6 +138,10 @@ export class LandRoster {
     if (typeof data !== "string" || data.length > 8192) return false;
     let value;
     try { value = JSON.parse(data); } catch { return false; }
+    if (value?.poses === 1 && this.operations?.homes?.views && Object.keys(value).length === 1) {
+      this.operations.homes.views.enable(ws);
+      return true;
+    }
     if (value?.duel !== undefined) return !!this.duels && this.duels.request(ws, value, now);
     if (value?.voice !== undefined) return this.voiceControl(ws, seat, last, value, now);
     const { id } = seat;
@@ -188,8 +194,13 @@ export class LandRoster {
     let wire;
     try { wire = JSON.stringify(packet); } catch { return false; }
     last[type] = wire;
+    const views = type === "pose" && this.operations?.homes?.views;
+    if (views) {
+      views.offer(this, this.seats.get(ws), packet.data);
+      if (views.listeners.size === this.seats.size) return true;
+    }
     for (const other of this.seats.keys()) {
-      if (other === ws || (type === "pose" && other.bufferedAmount > 32768)) continue;
+      if (other === ws || (type === "pose" && (other.bufferedAmount > 32768 || views?.listeners?.has(other)))) continue;
       this.send(other, wire);
     }
     return true;

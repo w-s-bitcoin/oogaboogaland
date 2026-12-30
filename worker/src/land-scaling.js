@@ -6,12 +6,18 @@ import { landMaxSeats } from "./land-wire.js";
 
 export const homeSize = 8;
 export const target = Math.ceil(homeSize * SPLIT) - 1;
+// The wider roster is only for loopback load generators. It requires a
+// different handshake so the regular chamber can never enter that room.
+export function rosterSize(platform) {
+  return platform === "elastic-v1" ? landMaxSeats : platform === "crowd-local" ? 128 : 0;
+}
 export function landScale(env) {
-  if (env.LAND_MULTIPLAYER !== "elastic-v1") return null;
+  const roster = rosterSize(env.LAND_MULTIPLAYER);
+  if (!roster) return null;
   const seats = Number(env.LAND_SEATS);
-  if (!env.LAND_HOMES || !Number.isInteger(seats) || seats < 1 || seats > landMaxSeats)
+  if (!env.LAND_HOMES || !Number.isInteger(seats) || seats < 1 || seats > roster)
     throw Error("Invalid land scaling profile");
-  return { seats, count: Math.ceil(seats / homeSize), place: assign };
+  return { seats, roster, count: Math.ceil(seats / homeSize), place: assign };
 }
 
 function assign(pool, hints) {

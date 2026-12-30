@@ -6,18 +6,20 @@ import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { landHeaders, landOrigin } from "../player-sdk/land-server.mjs";
 import { releaseDigest, roomBinding } from "../../worker/src/land-binding.js";
-import { landMaxSeats } from "../../worker/src/land-wire.js";
+import { rosterSize } from "../../worker/src/land-scaling.js";
 
 const read = file => JSON.parse(readFileSync(file, "utf8"));
 export function buildManaged(target, id, stage, dir, platform = "room-v1", seats) {
   if (!["local","staging","production"].includes(stage)) throw Error("Invalid stage");
-  const elastic = platform === "elastic-v1";
+  const elastic = rosterSize(platform);
   const distributed = elastic || platform === "partitioned-v1";
   if (platform !== "room-v1" && (!distributed || stage !== "local")) throw Error("Unsupported multiplayer platform");
-  if (elastic ? !Number.isInteger(seats) || seats < 1 || seats > landMaxSeats : seats !== undefined)
-    throw Error("Expected an explicit seat limit for elastic-v1 only");
+  if (elastic ? !Number.isInteger(seats) || seats < 1 || seats > elastic : seats !== undefined)
+    throw Error("Expected a valid seat limit for automatic scaling only");
   const games = join(target, "games");
   const { sites, releases } = read(join(games, "releases.json"));
+  if (platform === "crowd-local" && new URL(sites.chamber).hostname !== "127.0.0.1")
+    throw Error("Expected a loopback chamber for crowd tests");
   const row = releases.find(r => r.id === id);
   const version = row && releaseDigest(row);
   if (!version || row.origin !== landOrigin(sites, id)) throw Error("Missing pinned land");

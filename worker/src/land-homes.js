@@ -3,6 +3,7 @@
 // Keys are monotonically assigned within a link, never recycled on leave.
 import { DurableObject } from "cloudflare:workers";
 import { homeSize, landScale } from "./land-scaling.js";
+import { LandViews } from "./land-views.js";
 import { landVoiceBytes } from "./land-wire.js";
 import { PROTOCOL } from "./land-room.js";
 
@@ -197,6 +198,7 @@ export class LandHomes {
     this.host = host;
     this.env = env;
     this.scale = landScale(env);
+    this.views = new LandViews(this.scale.seats);
   }
   open(accept) {
     const pool = Array.from({ length: this.scale.count }, (_, i) =>

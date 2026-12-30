@@ -58,6 +58,30 @@ The local test uses the installed Breakwater package, real loopback WebSockets, 
 
 This is a local trial. CPU, network and provider cost thresholds have not been calibrated. One coordinator still processes room traffic, and a dense crowd still increases recipient traffic. Before any wider rollout, measure sustained frame delivery, voice, owner RPC and storage costs, and exercise link failures and reconnect storms. The existing gateway counters alone cannot price the service. See the [backend promotion plan](ROLLOUT.md#one-multiplayer-implementation-independent-releases).
 
+### Movement in a crowd
+
+The account chamber can opt into [batched movement](ROLLOUT.md#compatibility-for-the-elastic-pilot) when the managed Worker offers it. The coordinator groups absolute positions over a short window. Each recipient has one view across all movement owners. The closest players get the highest rate. Crowds inside the near radius share a bounded set of full-rate positions. Movement farther away is sampled less often. A duel opponent takes priority even across a distance boundary.
+
+Only confirmed movement enters this view. The server still checks combat and voice range on every confirmed pose. A slower view retains the latest pending position and delivers it even if the sender stops. Leaving clears that seat's pending data before reuse. Each outgoing batch fits the chamber's packet limit and spends the recipient's wire allowance. Older chambers receive the original update stream.
+
+### Rehearse larger crowds in Breakwater
+
+Use the same installed host on loopback. Run the load generator alone so other tests do not compete for CPU.
+
+```sh
+BREAKWATER_HOST="$host" BREAKWATER_CROWD=1 node --test --test-concurrency=1 --test-name-pattern='Breakwater crowd' experiments/native-lands/isolation.test.mjs
+```
+
+Each size starts a fresh service, checks the installed package digest, admits synthetic players over WebSockets and refuses one extra connection. The baseline uses the ordinary elastic build. Larger groups use `crowd-local`, a backend rehearsal with its own roster handshake. The normal chamber cannot join it. The builder refuses this profile outside local builds or without a loopback chamber. No game scripts or browser renderers run in this test.
+
+Joins and voice opt-ins are paced separately. The same players move far apart and then gather on the pier. Each twelve-second sample targets 20 poses per second per player and two simultaneous talkers sending 40 ms synthetic frames. A pair challenges, accepts, swings and yields on the pier. The run checks shared state, distant silence, recipient identities, occupancy and clean shutdown.
+
+Compare `sent` at the clients, `submitted` at the movement queue, `replaced` while waiting for a writer, and `confirmed` when positions are ready to broadcast. `receivedHz` is the average rate each peer receives from each sender. `gap95` measures the 95th percentile time between updates from the same peer in milliseconds. A low transit time for delivered frames can conceal long gaps.
+
+The load generator opts into batches. Compare `neighborHz` for adjacent players with `oppositeHz` between the first and last players. That pair is far apart in the spread run and dueling in the pier run. Both counters measure poses inside batches. `batches` counts actual WebSocket messages carrying movement. Distance sampling deliberately lowers the all-peer average. Use the queue and confirmation counters to distinguish it from lost inputs.
+
+Read each `CROWD` diagnostic even when the contract passes. `hz` is the offered per-player rate. `deliveryPct` counts pose deliveries against all other players for each submitted pose. The latency percentiles in milliseconds and `minPeers` sample the first, middle and last clients. `audioPct` measures nearby deliveries against every eligible listener. `hit` records whether the opponent received a damage update. `wireMiBs` uses metered recipient bytes per second of offered load. `drops` counts budget refusals, so coalesced poses or a slow generator can reduce delivery with zero drops. The same machine runs the clients and services. These short samples cannot establish a production capacity or cost.
+
 ## Operator actions
 
 Use the [private operator Worker](../land-ops/README.md) for each land and environment. Only that Worker receives Core's scoped bindings. An operator tool can receive a read-only binding and, separately, management access to the same land. There is no public control URL. Keep all these bindings and credentials out of owner repositories, client code and land services.

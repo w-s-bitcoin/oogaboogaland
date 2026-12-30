@@ -13,6 +13,8 @@ import { zeroUsage } from "../../scripts/phase-budget.mjs";
 import { digest } from "../player-sdk/package.mjs";
 import { localSites, landOrigin } from "../player-sdk/land-server.mjs";
 import { Budget } from "../../worker/src/land-operations.js";
+import { rosterSize } from "../../worker/src/land-scaling.js";
+import { exerciseCrowd } from "./crowd.mjs";
 import { compile } from "./artifact.mjs";
 import { build } from "./build.mjs";
 import { root, read, spec, write } from "./source.mjs";
@@ -36,12 +38,12 @@ function fixture(tmp, id) {
   return tmp;
 }
 
-function prepare(t, land, operations = false, platform = "room-v1", seats) {
+function prepare(t, land, operations = false, platform = "room-v1", seats, crowd = false) {
   const tmp = temp(t), native = land === "valhodl" || land === "dsb";
   const dir = native ? build(land, "local", null, null, tmp) : join(tmp, "room");
   const target = !native && fixture(tmp, land);
   const receipt = native ? json(join(dir, "receipt.json")) : buildManaged(target, land, "local", dir, platform, seats);
-  const elastic = platform === "elastic-v1";
+  const elastic = rosterSize(platform);
   const distributed = !native && (elastic || platform === "partitioned-v1");
   if (elastic) assert.equal(receipt.seats, seats);
   if (!native) assert.equal(receipt.platform, platform);
@@ -61,7 +63,8 @@ function prepare(t, land, operations = false, platform = "room-v1", seats) {
     distributed ? 'export { LandDirectory, LandMovementOwner } from "./service.js";' : "",
     elastic ? 'export { LandSocketHome } from "./service.js";' : "",
     'import { rehearsal } from "./experiments/native-lands/state-fixture.js";',
-    'export class ' + kind + ' extends ' + (native ? "rehearsal(Base)" : "Base") + ' {',
+    crowd ? 'import { crowdFixture } from "./experiments/native-lands/crowd-fixture.js";' : "",
+    'export class ' + kind + ' extends ' + (native ? "rehearsal(Base)" : crowd ? "crowdFixture(Base)" : "Base") + ' {',
     '  constructor(ctx,env) { super(ctx,{ ...env, DSB_ADMISSION:{ admit:(id,hash)=>hash==="test" }, LAND_SESSIONS:{ check:rows=>rows.length<=8 ? rows.map(()=>true) : [] } }); }',
     '  async attempt(cmd) { try { return await this.operate(cmd); } catch(e) { return { error:e.message }; } }',
     ...(distributed ? [
@@ -85,7 +88,7 @@ function prepare(t, land, operations = false, platform = "room-v1", seats) {
     '    const fields = ' + (native ? '{"x-game-name":' + JSON.stringify(venue) + ',"x-player-id":id,"x-player-login":"test"+id,"x-player-contributor":"1","x-game-session":"test"}' :
       '{"x-land-owner":id,"x-land-handle":"test"+id,"x-land-session":"test","x-land-voice":"1","x-land-release":' + JSON.stringify(version) + '}') + ';',
     distributed ? '    fields["x-land-arena"]=JSON.stringify({name:"Pier",x:[-8,8],z:[-8,8],floor:0}); fields["x-land-combat"]="3";' : "",
-    elastic ? '    fields["x-land-roster"]="32";' : "",
+    elastic ? '    fields["x-land-roster"]=req.headers.get("x-fixture-roster") || "' + elastic + '";' : "",
     '    return env.' + binding + '.getByName(' + JSON.stringify(venue) + ').fetch("https://room.internal/join",{headers:{upgrade:"websocket",...fields}});',
     '  }',
     '  return new Response(null,{status:404});',
@@ -112,7 +115,7 @@ function prepare(t, land, operations = false, platform = "room-v1", seats) {
         durableObjects: Object.fromEntries(config.durable_objects.bindings.map(row =>
           [row.name, { className: row.class_name, useSQLite: true }])), modulesRoot: root,
         modules: [mod("local-check.js", entry), mod("service.js", bundle), mod("experiments/native-lands/state-fixture.js"),
-          mod("experiments/native-lands/state.js")]
+          mod("experiments/native-lands/state.js"), ...(crowd ? [mod("experiments/native-lands/crowd-fixture.js")] : [])]
       }, ...(lab ? lab.workers : [])]
     }));
     let disposed = false;
@@ -126,8 +129,9 @@ function prepare(t, land, operations = false, platform = "room-v1", seats) {
     // Observe real close frames at the loopback client. dispatchFetch gives a
     // synthetic WebSocketPair, useful for inspecting refused HTTP upgrades.
     const playerURL = id => "ws://" + origin.host + "/fixture-join?id=" + id;
-    const joinPlayer = id => mf.dispatchFetch("https://fixture.test/fixture-join?id=" + id,
-      { headers: { upgrade: "websocket", ...(native ? {} : { "sec-websocket-protocol": "obl.land.v1" }) } });
+    const joinPlayer = (id, roster) => mf.dispatchFetch("https://fixture.test/fixture-join?id=" + id,
+      { headers: { upgrade: "websocket", ...(roster ? { "x-fixture-roster": String(roster) } : {}),
+        ...(native ? {} : { "sec-websocket-protocol": "obl.land.v1" }) } });
     const status = () => game.operate({ action: "status" });
     const change = async (action, fields = {}) => game.attempt({ land, release: version,
       revision: (await status()).revision, action, ...fields });
@@ -555,6 +559,34 @@ test("contract: elastic Breakwater scales one shared world through four homes wi
     for (const p of quiet) p.ws.close();
     await waitFor(other, 0, 0, 0);
   });
+
+if (process.env.BREAKWATER_CROWD === "1") {
+  test("rule: Breakwater crowd limits stay local", t => {
+    const dir = temp(t);
+    const build = (stage, profile, n) => buildManaged(source, "breakwater", stage, dir, profile, n);
+    for (const stage of ["staging","production"])
+      assert.throws(() => build(stage, "crowd-local", 128), /Unsupported multiplayer/);
+    assert.throws(() => build("local", "elastic-v1", 33), /seat limit/);
+    assert.throws(() => build("local", "crowd-local", 129), /seat limit/);
+  });
+  for (const n of [32,48,64,96,128]) test("contract: Breakwater crowd " + n, { timeout: 120000 }, async t => {
+    assert.ok(source, "Set BREAKWATER_HOST to the installed local release");
+    const profile = n === 32 ? "elastic-v1" : "crowd-local";
+    const h = await prepare(t, "breakwater", false, profile, n, true)();
+    const sample = async method => (await h.game.fetch("https://fixture.internal/crowd", { method })).json();
+    h.status = () => sample("GET");
+    await h.upload();
+    const bytes = new Uint8Array(await (await h.asset()).arrayBuffer());
+    assert.equal(digest(bytes), h.version);
+    if (profile === "crowd-local") assert.equal((await h.joinPlayer(1, 32)).status, 409);
+    const players = await exerciseCrowd(t, h, n, enter, event);
+    const closing = Promise.all(players.map(stopped));
+    assert.equal((await sample("POST")).mode, "stop");
+    await closing;
+    await waitFor(h, 0, 0, 0);
+    assert.equal((await h.status()).remaining, 0, "all movement leases released");
+  });
+}
 
 test("rule: elastic Breakwater retires idle homes and consolidates movement without reconnecting",
   { timeout: 90000 }, async t => {

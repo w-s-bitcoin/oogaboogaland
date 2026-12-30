@@ -85,6 +85,12 @@ function joinLandRoom(BL,visit,request) {
     peers.get(id).loading?.abort();
     peers.delete(id);
   }
+  function receivePose(id,data) {
+    const peer=peers.get(id);
+    if (!peer || !validLandPose(data)) return;
+    if (voice) { peer.feet=data; peer.at=performance.now(); }
+    visit.port.postMessage({op:"pose",id,data});
+  }
   function clear() {
     visit.broadcast?.dispose();
     visit.broadcast=null;
@@ -128,7 +134,7 @@ function joinLandRoom(BL,visit,request) {
         if (visit.accountOnly) protocols.push("roster."+landMaxSeats);
         socket=new WebSocket(url,protocols);
       }
-      let last=0, nextProof=0, admitted=!roomURL;
+      let last=0, nextProof=0, admitted=!roomURL, batches=false;
       async function identify(challenge) {
         const now=performance.now();
         if (!roomURL || now<nextProof || typeof challenge!=="string" || !/^[\w-]{43}$/.test(challenge)) {
@@ -168,14 +174,16 @@ function joinLandRoom(BL,visit,request) {
             visit.port.postMessage({op:"pulse",id:msg.id,key:msg.key,value:msg.value});
           return;
         }
-        if (msg?.type==="pose" || msg?.type==="profile") {
+        if (msg?.type==="poses" && batches) {
+          if (!Array.isArray(msg.rows) || msg.rows.length>=landMaxSeats) { dropped(4004); return; }
+          for (const row of msg.rows)
+            if (Array.isArray(row) && row.length===2) receivePose(row[0],row[1]);
+          return;
+        }
+        if (msg?.type==="pose") { receivePose(msg.id,msg.data); return; }
+        if (msg?.type==="profile") {
           const peer=peers.get(msg.id);
-          if (!peer) return;
-          if (msg.type==="profile") profile(peer,msg);
-          else if (validLandPose(msg.data)) {
-            if (voice) { peer.feet=msg.data; peer.at=performance.now(); }
-            visit.port.postMessage({op:"pose",id:msg.id,data:msg.data});
-          }
+          if (peer) profile(peer,msg);
           return;
         }
         const limit=visit.accountOnly && !roomURL ? landMaxSeats : 8;
@@ -201,6 +209,12 @@ function joinLandRoom(BL,visit,request) {
         }
         joined=true;
         seat=msg.self;
+        // The first roster negotiates delivery per connection. Older
+        // services and self-hosted rooms keep the individual pose format.
+        if (!batches && visit.accountOnly && !roomURL && msg.poses===1) {
+          socket.send('{"poses":1}');
+          batches=true;
+        }
         if (voice) voice.roster(msg.players);
         activated|=msg.flags;
         next=0;

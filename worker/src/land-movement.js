@@ -4,7 +4,7 @@ import { PlatformDirectory } from "./movement-directory.js";
 import { PlatformOwner } from "./movement-owner.js";
 import { rpcValue } from "./socket-home.js";
 import { landCoordinates } from "./land-wire.js";
-import { landScale, target } from "./land-scaling.js";
+import { landScale, rosterSize, target } from "./land-scaling.js";
 
 const managed = Object.freeze({
   zone: "land",
@@ -12,7 +12,7 @@ const managed = Object.freeze({
   singleGateway: true,
   ownerName: n => "land-owner-" + n,
   scaling: landScale,
-  enabled: env => (env.LAND_MULTIPLAYER === "partitioned-v1" || env.LAND_MULTIPLAYER === "elastic-v1" && !!env.LAND_HOMES) &&
+  enabled: env => (env.LAND_MULTIPLAYER === "partitioned-v1" || !!rosterSize(env.LAND_MULTIPLAYER) && !!env.LAND_HOMES) &&
     !!env.MOVEMENT_OWNERS && !!env.LAND_DIRECTORY,
   position: p => landCoordinates(p.x, p.y, p.z, p.yaw)
 });

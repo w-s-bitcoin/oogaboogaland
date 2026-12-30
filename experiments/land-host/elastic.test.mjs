@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import { LandRoster } from "../../worker/src/land-room.js";
+import { LandViews } from "../../worker/src/land-views.js";
 
 const read = file => readFileSync(new URL(file, import.meta.url), "utf8");
 
@@ -61,6 +63,15 @@ test("contract: the Breakwater chamber accepts the expanded roster and mixes its
   const pose = Array(31).fill(0);
   visit.sendPose(pose);
   receive({ type: "pose", id: players[31].id, data: pose });
+  assert.equal(events.at(-1).id, players[31].id);
+  assert.ok(!sent.some(m => m.poses), "ordinary rooms get no new control messages");
+  receive({ ...roster, poses: 1 });
+  receive({ ...roster, poses: 1 });
+  assert.equal(sent.filter(m => m.poses === 1).length, 1);
+  const before = events.length;
+  receive({ type: "poses", rows: [[players[0].id, pose], [players[1].id, [1]],
+    [players[2].id, pose], [players[31].id, pose]] });
+  assert.deepEqual(events.slice(before).map(m => m.id), [players[2].id, players[31].id]);
   const frame = new Uint8Array(641).fill(220);
   frame[0] = 31;
   socket.onmessage({ data: frame.buffer });
@@ -72,6 +83,100 @@ test("contract: the Breakwater chamber accepts the expanded roster and mixes its
   samples.fill(0);
   mixer.process([[]], [[samples]]);
   assert.ok(samples.every(n => n === 0), "vacated voice slots clear buffered samples");
+  const count = events.length;
+  receive({ type: "poses", rows: [[players[31].id, pose]] });
+  assert.equal(events.length, count, "a late batch cannot resurrect a departed player");
   leave();
   assert.equal(socket.readyState, 3);
+});
+
+test("contract: mixed Breakwater chambers prioritize near players and duels and deliver a distant stop", t => {
+  const room = new LandRoster({ name: "Pier", x: [-30,30], z: [-30,30], floor: 0 });
+  const views = new LandViews(4);
+  t.after(() => views.clear());
+  const start = Date.now();
+  room.operations = { homes: { views, scale: { seats: 4 } }, permitSend: () => true };
+  function join(owner) {
+    const ws = { log: [], send(wire) { this.log.push(JSON.parse(wire)); } };
+    ws.seat = room.join(ws, { owner, handle: "test"+owner }, start);
+    return ws;
+  }
+  const a = join(1), near = join(2), rival = join(3), far = join(4);
+  const move = (p, x, ms) => {
+    const data = Array(31).fill(0);
+    data[0] = x;
+    room.message(p, JSON.stringify(data), start+ms);
+  };
+  const flush = ms => {
+    views.flush(room, start+ms);
+    return a.log.splice(0).flatMap(m => m.rows || []).map(([id,data]) => [id,data[0]]);
+  };
+  assert.equal(a.log.at(-1).poses, 1);
+  room.message(a, '{"poses":1}', start);
+  move(a, 0, 0);
+  move(near, 1, 0);
+  move(rival, 21, 0);
+  move(far, 110, 0);
+  assert.equal(flush(12).length, 3);
+  assert.equal(near.log.filter(m => m.type === "pose").length, 3, "older chamber still gets single poses");
+  assert.ok(!near.log.some(m => m.rows));
+  move(near, 2, 50);
+  move(rival, 22, 50);
+  move(far, 111, 50);
+  assert.deepEqual(flush(62), [[near.seat.id, 2]]);
+  room.message(a, JSON.stringify({ duel: "challenge", id: rival.seat.id }), start+70);
+  const invite = rival.log.at(-1);
+  assert.equal(invite.phase, "invited");
+  room.message(rival, JSON.stringify({ duel: "accept", id: invite.id }), start+71);
+  move(rival, 23, 100);
+  move(far, 112, 100);
+  assert.deepEqual(flush(112), [[rival.seat.id, 23]], "opponent promoted across distance bands");
+  assert.equal(views.due, start+512);
+  assert.deepEqual(flush(512), [[far.seat.id, 112]], "send the final position even when inputs stop");
+  assert.equal(views.due, Infinity);
+  move(far, 3, 550);
+  assert.deepEqual(flush(562), [[far.seat.id, 3]], "approaching avatar immediately returns to full rate");
+  move(far, 115, 600);
+  room.leave(far);
+  const replacement = join(5);
+  assert.equal(replacement.seat.slot, far.seat.slot);
+  move(replacement, 116, 650);
+  assert.deepEqual(flush(662), [[replacement.seat.id, 116]]);
+  room.leave(a);
+  assert.equal(views.listeners.size, 0);
+  assert.equal(views.due, Infinity);
+});
+
+test("rule: crowded views split long pet poses and keep an opponent ahead of closer bystanders", t => {
+  const views = new LandViews(128), now = Date.now(), packets = [];
+  t.after(() => views.clear());
+  const seats = Array.from({ length: 128 }, (_, slot) => ({ id: crypto.randomUUID(), slot }));
+  const ws = {}, listener = seats[0], rival = seats.at(-1);
+  listener.match = { peer: rival.id };
+  const room = { seats: new Map([[ws, listener]]), send(target, wire) {
+    assert.equal(target, ws);
+    assert.ok(wire.length <= 16384);
+    packets.push(JSON.parse(wire).rows);
+  } };
+  views.enable(ws);
+  const wave = ms => {
+    for (const seat of seats) {
+      const pose = Array(36).fill(0);
+      pose[0] = seat.slot / 17;
+      pose[3] = ms / 1000;
+      pose[31] = pose[0] + Math.PI;
+      pose[33] = Math.SQRT2;
+      views.offer(room, seat, pose);
+    }
+    views.flush(room, now + ms);
+    return new Set(packets.flat().map(([id]) => id));
+  };
+  assert.deepEqual(wave(0), new Set(seats.slice(1).map(s => s.id)));
+  assert.ok(packets.length > 1);
+  packets.length = 0;
+  const fast = wave(50);
+  assert.ok(fast.has(rival.id) && fast.has(seats[1].id));
+  assert.ok(!fast.has(seats.at(-2).id));
+  views.clear();
+  assert.equal(views.due, Infinity);
 });

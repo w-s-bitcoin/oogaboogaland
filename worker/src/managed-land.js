@@ -3,7 +3,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { LandRoom } from "./land-room.js";
 import { guarded } from "./land-operations.js";
-import { landMaxSeats } from "./land-wire.js";
 
 export function managedRoom(id, version, Motion, Homes) {
   class Room extends DurableObject {
@@ -20,6 +19,7 @@ export function managedRoom(id, version, Motion, Homes) {
       return n;
     }
     disconnectRoom() {
+      this.homes?.views.clear();
       for (const [ws, seat] of this.sockets) {
         this.motion?.release(seat.motion);
         ws.serializeAttachment?.(null);
@@ -29,7 +29,7 @@ export function managedRoom(id, version, Motion, Homes) {
     }
     fetch(request) {
       if (this.motion && this.ctx.id.name !== id) return denied(403);
-      if (this.homes && request.headers.get("x-land-roster") !== String(landMaxSeats)) return denied(409);
+      if (this.homes && request.headers.get("x-land-roster") !== String(this.homes.scale.roster)) return denied(409);
       if (request.headers.get("x-land-release") !== version) return denied(410);
       return this.live.fetch(request);
     }

@@ -16,6 +16,8 @@ Each `--rooms=<land-id>` approves one installed release. Account builds also req
 
 ## Play the example
 
+In a room-enabled Breakwater build, release a swing beside the bell. The second visitor should hear it and see who rang it. Open the roster to check the lighthouse and windmill. Activate one on each island, then leave and rejoin while the other tab stays connected. The two switches should still be on. No previous bell strike should replay. Leave both tabs and join again to check the fresh room. The [interaction guide](../player-sdk/BUILDERS.md#shared-interactions) covers the two delivery modes.
+
 Use Node 22, npm, tar, curl and Git. From the root of the `codex/three-land` checkout, prepare the host and the separate example. Skip the clone if you already have the matching checkout. Review the source before running any builder's own build command. The following example pins the tested revision.
 
 ```sh

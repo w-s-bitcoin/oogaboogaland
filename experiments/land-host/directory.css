@@ -1,7 +1,5 @@
 #land-visit { position:fixed; inset:0; margin:0; padding:0; border:0; width:100%; height:100%; max-width:none; max-height:none; background:var(--wood-dk); color:var(--ui-text); }
-#land-visit iframe,#land-loading { position:absolute; inset:0; display:block; width:100%; height:100%; border:0; }
-#land-loading { z-index:1; display:grid; place-items:center; background:#102535; font:24px Georgia,serif; }
-#land-loading[hidden] { display:none; }
+#land-visit iframe { position:absolute; inset:0; display:block; width:100%; height:100%; border:0; }
 #land-appearance {
   position:absolute; z-index:2; pointer-events:none; top:max(22px,env(safe-area-inset-top));
   right:calc(max(24px,env(safe-area-inset-right)) + 122px); width:max-content; max-width:35ch;

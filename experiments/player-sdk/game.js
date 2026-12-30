@@ -2,7 +2,7 @@
 // Use visit.step(dt) in the game's loop, or supply frame() to run one SDK-owned loop.
 function attachOogaGame(THREE, {
   scene, camera, renderer, canvas=renderer.domElement, resize, ready, changed, dispose,
-  frame, paused, action, ability, roomChanged, ...options
+  frame, paused, action, ability, roomChanged, roomPulse, ...options
 }, host=window) {
   if (!(scene instanceof THREE.Scene) || !(camera instanceof THREE.PerspectiveCamera))
     throw new Error("Use the supplied THREE instance for the scene and perspective camera");
@@ -122,6 +122,7 @@ function attachOogaGame(THREE, {
     },
     changed() { sync(0); changed?.(visit); controls(); },
     roomChanged(snapshot) { room=snapshot; roomChanged?.(room,visit); },
+    roomPulse(event) { roomPulse?.(event,visit); },
     dispose() {
       room=null;
       closed=true;

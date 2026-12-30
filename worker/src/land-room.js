@@ -1,6 +1,6 @@
 // One room per installed land release. Only the verified seat can name a
 // sender or a body. Poses describe the drawing, never an authoritative hit.
-import { validLandPose } from "./land-wire.js";
+import { validLandAction, validLandPose } from "./land-wire.js";
 const LIMIT = 8, IDLE = 90000;
 export const PROTOCOL = "obl.land.v1";
 export function roomProof(header) {
@@ -16,6 +16,7 @@ export class LandRoster {
   constructor() {
     this.seats = new Map();
     this.latest = new WeakMap();
+    this.flags = 0;
   }
   join(ws, who, now = Date.now()) {
     this.sweep(now);
@@ -32,7 +33,7 @@ export class LandRoster {
     const taken = new Set(Array.from(this.seats.values(), s => s.slot));
     let slot = 0;
     while (taken.has(slot)) slot++;
-    const seat = { ...who, slot, id: crypto.randomUUID(), seen: now };
+    const seat = { ...who, slot, id: crypto.randomUUID(), seen: now, flags: this.flags };
     this.seats.set(ws, seat);
     this.publish();
     // Late arrivals can see even a backgrounded tab. Never retain a history.
@@ -48,9 +49,15 @@ export class LandRoster {
     catch { ws.close(1011, "Send failed"); }
   }
   publish() {
+    if (!this.seats.size) { this.flags = 0; return; }
     const players = Array.from(this.seats.values(), ({ id, handle }) => ({ id, handle }));
     for (const [ws, seat] of this.seats) {
-      this.send(ws, JSON.stringify({ type: "roster", self: seat.id, slot: seat.slot, players }));
+      // A hibernating room can resume from any remaining connection.
+      if (seat.flags !== this.flags) {
+        seat.flags = this.flags;
+        ws.serializeAttachment?.(seat);
+      }
+      this.send(ws, JSON.stringify({ type: "roster", self: seat.id, slot: seat.slot, players, flags: this.flags }));
     }
   }
   leave(ws) {
@@ -78,6 +85,24 @@ export class LandRoster {
     if (!last) this.latest.set(ws, last = {});
     const { id } = seat;
     let type, packet;
+    if (validLandAction(value)) {
+      if (value.action === "activate") {
+        // Merge concurrent switches. At most one update per bit per room.
+        const flag = 1 << value.key;
+        if (!(this.flags & flag)) {
+          this.flags |= flag;
+          this.publish();
+        }
+      } else {
+        // The source already played the effect. Never replay it on join.
+        if (last.pulseNext > now) return true;
+        last.pulseNext = now + 100;
+        const wire = JSON.stringify({ type: "pulse", id, key: value.key, value: value.value });
+        for (const other of this.seats.keys())
+          if (other !== ws && !(other.bufferedAmount > 32768)) this.send(other, wire);
+      }
+      return true;
+    }
     if (validLandPose(value)) {
       // A little burst allowance for network jitter. Never queue old poses.
       if (last.next > now + 100) return true;
@@ -126,7 +151,10 @@ export class LandRoom {
     this.room = new LandRoster();
     for (const ws of ctx.getWebSockets()) {
       const seat = ws.deserializeAttachment();
-      if (seat && ws.readyState === 1) this.room.seats.set(ws, seat);
+      if (seat && ws.readyState === 1) {
+        this.room.seats.set(ws, seat);
+        this.room.flags |= seat.flags;
+      }
     }
   }
   fetch(request) {

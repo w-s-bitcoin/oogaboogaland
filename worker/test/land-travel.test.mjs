@@ -210,13 +210,48 @@ test("contract: only approved bodies and bounded poses follow a seat, including 
   assert.deepEqual(b.inbox.at(-1).players.map(p => p.id), [second.id]);
 });
 
+test("contract: only present peers hear pulses, switches survive until the last departure", () => {
+  const socket = () => ({ inbox: [], send(data) { this.inbox.push(JSON.parse(data)); },
+    serializeAttachment(seat) { this.saved = structuredClone(seat); }, close(code) { this.closed = code; } });
+  const room = new LandRoster(), a = socket(), b = socket(), c = socket();
+  const apple = room.join(a,{owner:1,handle:"Apple"},0);
+  room.join(b,{owner:2,handle:"Tidewalker"},0);
+  const pulse = JSON.stringify({action:"pulse",key:0,value:80});
+  room.message(a,pulse,100);
+  room.message(a,pulse,120);
+  assert.deepEqual(b.inbox.filter(m=>m.type==="pulse"),[{type:"pulse",id:apple.id,key:0,value:80}]);
+  assert.equal(a.inbox.at(-1).type,"roster");
+  const activate = key => JSON.stringify({action:"activate",key});
+  room.message(a,activate(0),130);
+  room.message(b,activate(1),130);
+  const n = a.inbox.length;
+  room.message(b,activate(0),140);
+  assert.equal(a.inbox.length,n);
+  for (const ws of [a,b]) {
+    assert.equal(ws.inbox.at(-1).flags,3);
+    assert.equal(ws.saved.flags,3);
+  }
+  room.join(c,{owner:3,handle:"Late"},150);
+  assert.equal(c.inbox.length,1);
+  assert.equal(c.inbox[0].flags,3);
+  room.message(a,JSON.stringify({action:"pulse",key:1,value:50,id:"other"}),300);
+  room.message(b,activate(16),310);
+  room.message(c,JSON.stringify({action:"pulse",key:0,value:101}),320);
+  for (const ws of [a,b,c]) assert.equal(ws.closed,4003);
+  const next = socket();
+  room.join(next,{owner:4,handle:"New"},400);
+  assert.equal(next.inbox[0].flags,0);
+});
+
 test("rule: a room wakes with live seats and drops revoked sessions", async () => {
-  const ws = { readyState: 1, deserializeAttachment: () => ({ owner: 1, session: "expired", seen: Date.now() }),
+  const ws = { readyState: 1, deserializeAttachment: () => ({ owner: 1, session: "expired", seen: Date.now(), flags:5 }),
     close(code) { this.closed = code; } };
   const ctx = { getWebSockets: () => [ws], storage: { setAlarm() {} } };
   const room = new LandRoom(ctx, { DB: { prepare: () => ({ bind() {} }), batch: async () => [{ results: [] }] } });
   assert.equal(room.room.seats.size,1);
+  assert.equal(room.room.flags,5);
   await room.alarm();
   assert.equal(ws.closed,4004);
   assert.equal(room.room.seats.size,0);
+  assert.equal(room.room.flags,0);
 });

@@ -17,8 +17,8 @@ export function buildDirectory(out,player,{pets,movements,second=false},releases
   const code=[versionSource,read("../player-sdk/crossing.js"),read("../player-sdk/land-routes.js"),
     read("../player-sdk/land-host.js"),travel ? read("../../worker/src/land-wire.js").replaceAll("export ","")+"\n"+
       read("room-client.js")+"\n"+read("travel.js") : "",accounts ? read("accounts.js") : read("directory.js")].join("\n");
-  const css=read("directory.css")+(travel ? read("travel.css") : "");
-  const markup=read("directory.html");
+  const css=read("directory.css")+read("../player-sdk/crossing.css")+(travel ? read("travel.css") : "");
+  const markup=read("directory.html").replace("<!-- CROSSING -->",read("../player-sdk/crossing.html"));
   const directory=accounts ? markup.slice(markup.indexOf('<script type="application/octet-stream" id="land-releases">')) :
     markup.replace("BODY_DATA",player.toString("base64")).replace("PROFILE_DATA",data({pets,movements,second}));
   const fixture=(travel ? read("travel.html") : "")+directory.replace("LAND_DATA",data(releases));

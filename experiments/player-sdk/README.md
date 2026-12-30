@@ -141,6 +141,10 @@ For a fresh SDK instance, mount the same validated body with `appearance: player
 
 Only the checkout's matching builders can refit clothing or supply reviewed rig actions. Visitor JSON never installs code. The native aura and particle systems drive dust, flames, gills, sigils and veils. Three.js projects the final matrices, emission, gloss and opacity into each land's lights. Its shading and post-processing differ from OBL’s renderer.
 
+## Shared scenery
+
+For [shared interactions](BUILDERS.md#shared-interactions), use room pulses for brief effects like a bell and room switches for cooperative changes like lighting a tower. These are cosmetic actions. The room supplies no access to another player's equipment, progression or account.
+
 ## Live updates in a hosted room
 
 The local entry point is `await player.revise(bytes, sequence, expectedDigest)`. Local file selection supplies a sequence and computes the canonical digest. A room integration must supply the expected digest from the trusted publication service. The adapter rejects mismatched owners, handles, digests, invalid bakes and stale deliveries. OBL's `characterLive.hosted` stages the replacement and the crew applies it on its next update. The player keeps moving. A changed set of parts can rebuild the body on the same root. Pending work expires when the visitor leaves.

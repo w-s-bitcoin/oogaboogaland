@@ -1,0 +1,49 @@
+#land-loading {
+  position:absolute; inset:0; z-index:1; overflow:hidden; isolation:isolate; color:#fff5da;
+  text-align:center; font:600 15px/1.35 var(--ui-font,system-ui,sans-serif);
+  background:radial-gradient(ellipse 70% 32% at 50% 63%,#ffe494 0%,#f99666 30%,transparent 90%),
+    linear-gradient(#061728,#0d3850 28%,#75668a 48%,#f69b78 63%,#071828 63%);
+}
+#land-loading[hidden] { display:none; }
+.crossing-sky { position:absolute; inset:0; pointer-events:none; }
+.crossing-sky svg { position:absolute; bottom:0; left:50%; transform:translateX(-50%); width:max(100%,126vh); height:60%; }
+.crossing-stars {
+  position:absolute; inset:0 0 57%; opacity:.7;
+  background:radial-gradient(1px 1px at 57% 78%,#fff 65%,transparent) 0 0/93px 117px,
+    radial-gradient(1.5px 1.5px at 32% 38%,#feecbb 50%,transparent) 0 0/185px 149px,
+    radial-gradient(1px 1px at 28% 58%,#b7fffd 60%,transparent) 0 0/137px 83px;
+  mask-image:linear-gradient(black,transparent);
+}
+.crossing-sun {
+  position:absolute; left:50%; top:62%; width:19vh; height:19vh; transform:translate(-50%,-50%); border-radius:50%;
+  background:linear-gradient(#fffde4,#ffdc7e); box-shadow:0 0 0 1.2vh #ffdf8033,0 0 0 3vh #ffdf8022,0 0 9vh #ffe497;
+}
+.crossing-heading,.crossing-progress { position:absolute; left:5%; right:5%; transform:translateY(-50%); }
+.crossing-heading { top:29%; text-shadow:0 3px 20px #0c233e66; }
+.crossing-heading span { display:flex; align-items:center; justify-content:center; gap:1.3em; font-size:clamp(11px,1.6vh,17px); color:#ffdc93; letter-spacing:.35em; }
+.crossing-heading span::before,.crossing-heading span::after { content:""; width:3.5em; height:1px; background:currentColor; opacity:.65; }
+#crossing-title { display:block; margin-top:.13em; font:bold min(12vw,12vh)/1.07 Georgia,serif; letter-spacing:-.055em; text-wrap:balance; overflow-wrap:anywhere; }
+#crossing-title[data-long] { font-size:min(5vw,6vh); }
+.crossing-progress { top:86%; font-size:clamp(13px,2vh,17px); text-shadow:0 2px 5px #071828; }
+.crossing-progress div { display:flex; gap:12px; justify-content:center; margin-bottom:1em; }
+.crossing-progress i { width:8px; height:8px; transform:rotate(45deg); background:#ffda85; }
+@media (prefers-reduced-motion:no-preference) {
+  .crossing-progress i { animation:crossing-pulse 1.6s ease-in-out infinite; }
+  .crossing-progress i:nth-child(2) { animation-delay:.2s; }
+  .crossing-progress i:nth-child(3) { animation-delay:.4s; }
+  .crossing-flock { animation:crossing-soar 12s ease-in-out infinite alternate; }
+  .crossing-beam { transform-origin:380px 50px; animation:crossing-sweep 5s ease-in-out infinite alternate; }
+  .crossing-glint { animation:crossing-ripple 2.8s ease-in-out infinite alternate; }
+}
+@keyframes crossing-pulse { 0%,60%,100% { opacity:.25; } 30% { opacity:1; transform:translateY(-4px) rotate(45deg); } }
+@keyframes crossing-soar { 50% { transform:translate(-46px,-24px); } to { transform:translate(-104px,-8px); } }
+@keyframes crossing-sweep { from { transform:rotate(10deg); opacity:.25; } to { transform:rotate(-12deg); opacity:.9; } }
+@keyframes crossing-ripple { from { opacity:.65; transform:translateX(-3px); } to { transform:translateX(3px); } }
+@media (max-aspect-ratio:1/1) {
+  .crossing-sky svg { width:185%; height:46%; bottom:8.3%; }
+  .crossing-sky { background:linear-gradient(transparent 91%,#071828 91%); }
+}
+@media (max-height:480px) {
+  .crossing-heading { top:30%; }
+  .crossing-progress div { margin-bottom:7px; }
+}

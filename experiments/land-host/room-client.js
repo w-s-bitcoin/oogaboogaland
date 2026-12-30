@@ -7,9 +7,9 @@ function joinLandRoom(BL,visit,request) {
   url.protocol=location.protocol==="https:" ? "wss:" : "ws:";
   let stopped=false, socket, timer, heartbeat, controller, attempts=0;
   const peers=new Map();
-  let digest, joined=false, next=0;
-  function send(status,self=null,players=[],slot) {
-    visit.port.postMessage({op:"room",status,self,players,slot});
+  let digest, joined=false, next=0, pulseNext=0, activated=0, seat=null;
+  function send(status,self=null,players=[],slot,flags=0) {
+    visit.port.postMessage({op:"room",status,self,players,slot,flags});
   }
   // Resolve only the release the chamber admitted. Never accept body bytes,
   // URLs, equipment or a sender ID from the game.
@@ -51,6 +51,19 @@ function joinLandRoom(BL,visit,request) {
     next=now+48;
     socket.send(JSON.stringify(data));
   };
+  visit.sendAction=(self,data)=>{
+    if (!joined || self!==seat || socket.readyState!==WebSocket.OPEN || socket.bufferedAmount>8192 ||
+        !validLandAction(data)) return;
+    if (data.action==="pulse") {
+      const now=performance.now();
+      if (now<pulseNext) return;
+      pulseNext=now+100;
+    } else {
+      if (activated & (1<<data.key)) return;
+      activated|=1<<data.key;
+    }
+    socket.send(JSON.stringify(data));
+  };
   visit.refreshLook=()=>{
     if (stopped || !joined) return;
     if (digest!==visit.publicDigest) {
@@ -65,6 +78,8 @@ function joinLandRoom(BL,visit,request) {
   }
   function clear() {
     joined=false;
+    seat=null;
+    activated=pulseNext=0;
     for (const key of peers.keys()) forget(key);
     clearTimeout(timer);
     clearInterval(heartbeat);
@@ -100,6 +115,11 @@ function joinLandRoom(BL,visit,request) {
         if (e.data==="pong") { last=Date.now(); return; }
         let msg;
         try { msg=JSON.parse(e.data); } catch { dropped(); return; }
+        if (msg?.type==="pulse") {
+          if (peers.has(msg.id) && landByte(msg.key,15) && landByte(msg.value,100))
+            visit.port.postMessage({op:"pulse",id:msg.id,key:msg.key,value:msg.value});
+          return;
+        }
         if (msg?.type==="pose" || msg?.type==="profile") {
           const peer=peers.get(msg.id);
           if (!peer) return;
@@ -107,7 +127,7 @@ function joinLandRoom(BL,visit,request) {
           else if (validLandPose(msg.data)) visit.port.postMessage({op:"pose",id:msg.id,data:msg.data});
           return;
         }
-        if (msg?.type!=="roster" || !Array.isArray(msg.players) || msg.players.length>8 ||
+        if (msg?.type!=="roster" || !landByte(msg.flags,65535) || !Array.isArray(msg.players) || msg.players.length>8 ||
             !msg.players.some(p=>p.id===msg.self && p.handle===visit.handle)) { dropped(); return; }
         if (!last) {
           clearTimeout(timer);
@@ -123,13 +143,15 @@ function joinLandRoom(BL,visit,request) {
           if (id!==msg.self && !peers.has(id) && !BL.characters.visibility?.blocked(handle)) peers.set(id,{handle});
         }
         joined=true;
+        seat=msg.self;
+        activated|=msg.flags;
         next=0;
-        send("joined",msg.self,msg.players.filter(p=>p.id===msg.self || peers.has(p.id)).map(({id,handle})=>({id,handle})),msg.slot);
+        send("joined",msg.self,msg.players.filter(p=>p.id===msg.self || peers.has(p.id)).map(({id,handle})=>({id,handle})),msg.slot,msg.flags);
         visit.refreshLook();
       };
     } catch { if (!signal.aborted) dropped(); }
   }
   send("joining");
   connect();
-  return ()=>{ stopped=true; clear(); visit.sendPose=visit.refreshLook=null; };
+  return ()=>{ stopped=true; clear(); visit.sendAction=visit.sendPose=visit.refreshLook=null; };
 }

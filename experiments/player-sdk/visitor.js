@@ -1,12 +1,14 @@
 // A land supplies its world, canvas and draw loop. The SDK owns the visit protocol.
 // A fresh sandbox receives one visitor and is destroyed on return.
-function connectOogaLand({open, resize, start, changed, roomChanged, dispose}, host=window) {
+function connectOogaLand({open, resize, start, changed, roomChanged, roomPulse, dispose}, host=window) {
   if (host.parent===host || host.origin!=="null") throw new Error("Open this land through ₿IFRÖST");
   const {port1:port,port2}=new MessageChannel();
   let rig, revision=0, pending=null, applying=false, closed=false, firstFrame;
+  let room=null;
   function close() {
     if (closed) return;
     closed=true;
+    room=null;
     pending=null;
     if (firstFrame!==undefined) host.cancelAnimationFrame(firstFrame);
     port.close();
@@ -30,14 +32,32 @@ function connectOogaLand({open, resize, start, changed, roomChanged, dispose}, h
     resize(m.width,m.height);
   }
   const sendPose=data=>port.postMessage({op:"pose",data});
+  function roster({status,self,slot,flags=0,players}) {
+    // A saved callback cannot send into a replacement seat or a later visit.
+    const send=data=>{
+      if (closed || !room || room.self!==self || room.status!=="joined" || !validLandAction(data)) return false;
+      if (data.action==="activate" && (room.flags & (1<<data.key))) return false;
+      port.postMessage({op:"action",self,data});
+      return true;
+    };
+    room=Object.freeze({status,self,slot,flags,players:Object.freeze(players.map(player=>Object.freeze(player))),
+      pulse:(key,value=100)=>send({action:"pulse",key,value}),
+      activate:key=>send({action:"activate",key})});
+    roomChanged?.(room);
+  }
   port.onmessage=async({data:m})=>{
     if (closed) return;
     try {
       if (m?.op==="leave") { leave(); return; }
       if (m?.op==="resize") { size(m); return; }
+      if (m?.op==="pulse") {
+        const player=room?.players.find(p=>p.id===m.id);
+        if (player && player.id!==room.self && room.status==="joined")
+          roomPulse?.({player,key:m.key,value:m.value});
+        return;
+      }
       if (m?.op==="room" || m?.op==="peer" || m?.op==="pose") {
-        if (m.op==="room" && rig && roomChanged) roomChanged(Object.freeze({status:m.status,self:m.self,slot:m.slot,
-          players:Object.freeze(m.players.map(player=>Object.freeze(player)))}));
+        if (m.op==="room" && rig) roster(m);
         rig?.receiveRoom?.(m,sendPose);
         return;
       }

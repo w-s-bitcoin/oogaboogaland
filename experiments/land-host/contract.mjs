@@ -1043,7 +1043,7 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
     assert.equal(target,origin);
     port=channel;
   }};
-  const pack=new THREE.Group(), effects=[];
+  const pack=new THREE.Group(), effects=[], pulses=[];
   const visit=attachOogaGame(THREE,{
     ...options(),scene,camera,renderer,paused:()=>paused,
     ability:{label:"Pulse",duration:.2,end(v,reason) {
@@ -1053,6 +1053,7 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
     }},
     action:{label:()=>"Talk",run(){ calls++; paused=true; }},
     ready:v=>{ other=v.player; v.attach("back",pack); },
+    roomPulse:({player,key,value},v)=>pulses.push([player.handle,key,value,v.room.flags]),
     dispose:()=>{ disposed=true; }
   },frame);
   async function send(message) {
@@ -1085,13 +1086,25 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
     assert.ok(!visit.actions.use());
     assert.equal(visit.walk([{x:1,z:1}]),false);
     assert.equal(visit.room,null);
-    const firstPose=await send({op:"room",status:"joined",self:"a",slot:1,players:[{id:"a",handle:"Visitor"},{id:"b",handle:"Tidewalker"}]});
+    const firstPose=await send({op:"room",status:"joined",self:"a",slot:1,flags:1,players:[{id:"a",handle:"Visitor"},{id:"b",handle:"Tidewalker"}]});
     assert.equal(firstPose.op,"pose");
     assert.ok(validLandPose(firstPose.data));
     assert.equal(visit.room.slot,1);
+    const joined=visit.room;
+    assert.equal(joined.activate(0),false);
+    assert.equal(joined.pulse(-1),false);
+    assert.equal(joined.pulse(0,101),false);
+    const actions=once(port,"message",{signal:AbortSignal.timeout(3000)});
+    assert.ok(joined.activate(1));
+    assert.deepEqual((await actions)[0],{op:"action",self:"a",data:{action:"activate",key:1}});
+    const bell=once(port,"message",{signal:AbortSignal.timeout(3000)});
+    assert.ok(joined.pulse(0,70));
+    assert.deepEqual((await bell)[0],{op:"action",self:"a",data:{action:"pulse",key:0,value:70}});
+    for (const id of ["a","gone","b"]) port.postMessage({op:"pulse",id,key:0,value:80});
     port.postMessage({op:"resize",width:390,height:844});
     assert.deepEqual(await send({op:"look",packet}),{op:"applied",sequence:2});
     assert.equal(visit.room.self,"a");
+    assert.deepEqual(pulses,[["Tidewalker",0,80,1]]);
     assert.equal(visit.room.players[1].handle,"Tidewalker");
     assert.ok(Object.isFrozen(visit.room.players[0]));
     port.postMessage({op:"room",status:"offline",self:null,players:[]});
@@ -1115,6 +1128,8 @@ console.log("Flames, gills, ground sigils, veil opacity and landing passed");
     assert.deepEqual(packet.appearance.pets,first.appearance.pets);
     assert.deepEqual(packet.appearance.movements,first.appearance.movements);
     assert.deepEqual(await send({op:"look",packet}),{op:"applied",sequence:3});
+    assert.equal(visit.room.status,"offline");
+    assert.equal(joined.pulse(0),false);
     assert.ok(!other.isDefault && other.cave.traits.baked);
     let rejected, choice;
     const second=watchOoga(source,row.handle,(p,c)=>{rejected=p;choice=c;},noop);
@@ -1299,14 +1314,15 @@ console.log("Land routes, chamber audio handoff, late sounds, timeout and saved 
 // later visit and a guest has neither character data nor a subscription.
 {
   const page=host(), child={}, dialog={append:noop,showModal:noop,close:noop};
+  const loading=element(), title=element(), stage=element();
   let approve, cancel, frame, frames=0, watched=0, stopped=0;
   const BL=page.BL={caveDirectory:{registry:{entries:[]}},characters:{get:()=>({})},
     hud:{toast:noop},sound:{holdOutput:()=>noop}};
   const pilot={player:{traits:{name:"Visitor"},weapon:{parked:{held:2}},pet:{drive:true}},
     viewState:()=>({view:"orbit"}),setActive:noop};
   const document={
-    getElementById:id=>id==="land-visit" ? dialog : element(),
-    createElement:()=>{frames++;frame={contentWindow:child,remove:noop};return frame;}
+    getElementById:id=>({"land-visit":dialog,"land-loading":loading,"crossing-title":title,"crossing-stage":stage})[id] || element(),
+    createElement:()=>{frames++;frame={contentWindow:child,remove:noop,focus(){ this.focused=true; }};return frame;}
   };
   const read=file=>readFileSync(new URL("../player-sdk/"+file+".js",import.meta.url),"utf8");
   runInNewContext([read("land-host"),"installOogaLands(window.BL,[release],[],'',ask);"].join("\n"),{
@@ -1328,6 +1344,9 @@ console.log("Land routes, chamber audio handoff, late sounds, timeout and saved 
   late({mode:"local",revision:"old"});
   assert.equal(frames,0);
   approve({mode:"guest",id:"coast"});
+  assert.equal(title.textContent,"Coast");
+  assert.equal(loading.hidden,false);
+  const preparing=stage.textContent;
   assert.equal(frame.src,"http://coast.localhost:8161/coast.html");
   assert.equal(frame.credentialless,true);
   assert.equal(frame.referrerPolicy,"no-referrer");
@@ -1335,6 +1354,10 @@ console.log("Land routes, chamber audio handoff, late sounds, timeout and saved 
   assert.match(frame.allow,/^autoplay; camera 'none'; microphone 'none'/);
   connect();
   assert.equal(watched,0);
+  assert.notEqual(stage.textContent,preparing);
+  port.onmessage({data:{op:"applied",sequence:2}});
+  assert.equal(loading.hidden,false);
+  assert.ok(!frame.focused);
   assert.deepEqual(sent,[{op:"look",entry:{view:{view:"orbit"},width:800,height:600,
     arrival:{mode:"guest",id:"coast"}},packet:{sequence:1,bytes:null,
     defaultOoga:{handle:"Guest",github:"guest"},appearance:{}}}]);
@@ -1343,6 +1366,17 @@ console.log("Land routes, chamber audio handoff, late sounds, timeout and saved 
   approve({mode:"local",revision:"old"});
   connect();
   assert.deepEqual([BL.landHost.away,sent.length,watched,stopped],[false,1,1,1]);
+  // An applied frame gets focus and participates in the return handshake.
+  enter();
+  approve({mode:"guest",id:"coast"});
+  connect();
+  port.onmessage({data:{op:"applied",sequence:1}});
+  assert.equal(loading.hidden,true);
+  assert.ok(frame.focused);
+  cancel();
+  assert.deepEqual(sent.at(-1),{op:"leave"});
+  port.onmessage({data:{op:"return"}});
+  assert.equal(BL.landHost.away,false);
 }
 console.log("Consent cancellation, guest privacy and revision change before transfer passed");
 

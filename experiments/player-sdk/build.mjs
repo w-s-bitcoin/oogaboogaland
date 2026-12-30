@@ -11,7 +11,8 @@ export function controls() {
 
 export function writeSDK(out,guest) {
   mkdirSync(out,{recursive:true});
-  const sdk=[assemble(guest),read("crossing.js"),read("visitor.js"),read("game.js")].join("\n");
+  const wire=read("../../worker/src/land-wire.js").replaceAll("export ","");
+  const sdk=[assemble(guest),read("crossing.js"),wire,read("visitor.js"),read("game.js")].join("\n");
   const markup=controls();
   writeFileSync(resolve(out,"ooga-controls.html"),markup.html);
   writeFileSync(resolve(out,"ooga-controls.css"),markup.css+"\n"+aimStyles());

@@ -10,6 +10,7 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
   });
   const dialog=document.getElementById("land-visit"), back=document.getElementById("land-back");
   const status=document.getElementById("land-loading");
+  const title=document.getElementById("crossing-title"), stage=document.getElementById("crossing-stage");
   const note=document.getElementById("land-appearance"), shelf={};
   const routes=landRoutes(BL,installed,start,leave,directory);
   let active=null;
@@ -107,7 +108,9 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
     v.frame=frame;
     v.releaseSound=BL.sound.holdOutput();
     v.timer=setTimeout(fail,30000);
-    status.textContent="Opening "+release.name+"…";
+    title.textContent=release.name;
+    title.toggleAttribute("data-long",release.name.length>14);
+    stage.textContent="Preparing the land…";
     status.hidden=false;
     try {
       dialog.append(frame);
@@ -119,6 +122,7 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
     if (!v?.frame || v.port || event.source!==v.frame.contentWindow || event.origin!=="null" ||
         event.data!=="ooga.land.1" || event.ports.length!==1) return;
     const port=v.port=event.ports[0];
+    stage.textContent="Getting your Ooga ready…";
     v.entry.width=innerWidth;
     v.entry.height=innerHeight;
     port.onmessage=({data:m})=>{
@@ -126,6 +130,7 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
       if (m?.op==="failed") { fail(); return; }
       if (m?.op==="return") { close(m.view); return; }
       if (m?.op==="pose") { v.sendPose?.(m.data); return; }
+      if (m?.op==="action") { v.sendAction?.(m.self,m.data); return; }
       if (m?.op!=="applied" || !v.latest || m.sequence!==v.latest) return;
       explain(v);
       v.refreshLook?.();
@@ -139,6 +144,7 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
     const arrival=v.entry.arrival;
     if (arrival?.mode==="guest") {
       // No equipment or publication subscriptions, even after live look changes.
+      stage.textContent="Drawing the first view…";
       v.latest=1;
       v.choice={kind:"current"};
       port.postMessage({op:"look",entry:v.entry,packet:{sequence:1,bytes:null,
@@ -154,6 +160,7 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
       v.publicLook=packet.appearance;
       if (packet.bytes!==undefined) v.publicDigest=packet.digest ?? null;
       v.choice=choice;
+      if (!v.ready) stage.textContent="Drawing the first view…";
       port.postMessage({op:"look",packet,entry:packet.sequence===1 ? v.entry : null});
     },()=>{
       close();

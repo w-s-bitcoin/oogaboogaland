@@ -32,7 +32,10 @@ Only a visitor choosing **Join the shared room** and **Visit as my Ooga** on an 
 release joins its roster. The chamber and game receive each participant's public handle,
 a random seat ID that changes on reconnect, public character and active appearance,
 position, facing, pose, equipment and weapon animation state, jetpack fuel and controlled
-pet pose. Other players do not receive account IDs, credentials, the land-specific subject
+pet pose. Other occupants can receive a short interaction code and strength with the sender's
+seat ID, for example when someone rings a bell. A shared set of switches stays on the live
+connections until everyone leaves, with no record of who activated them. Other players
+do not receive account IDs, credentials, the land-specific subject
 or the camera view. The Worker keeps a session hash, player ID, handle, character digest,
 seat and heartbeat on the active socket for authorization and expiry. The room holds
 the latest pose and look per connection in memory for late arrivals. There is no stored

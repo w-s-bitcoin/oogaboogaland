@@ -1,0 +1,48 @@
+<div id="land-loading" role="status" aria-atomic="true">
+  <div class="crossing-sky" aria-hidden="true">
+    <div class="crossing-stars"></div>
+    <div class="crossing-sun"></div>
+    <svg viewBox="0 0 1200 400" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="crossing-water" x2="0" y2="1">
+          <stop stop-color="#d38269"/><stop offset=".1" stop-color="#49657b"/><stop offset=".44" stop-color="#123954"/><stop offset="1" stop-color="#061423"/>
+        </linearGradient>
+        <linearGradient id="crossing-light">
+          <stop stop-color="#fff9c0" stop-opacity=".85"/><stop offset="1" stop-color="#fff3ab" stop-opacity="0"/>
+        </linearGradient>
+        <path id="crossing-pine" d="M0 0l-8 1 5-8-4 1 5-9-3 1 5-13 5 13-3-1 5 9-4-1 5 8z"/>
+        <path id="crossing-gull" d="M0 0q8-2 14 5 3-8 13-9-8 3-12 13Q8 1 0 0"/>
+      </defs>
+      <path fill="#765971" d="M0 152V92l68-12 80 38 130-14 68 9 26-8 47 12 13-1 45 17 41 3 37 14 100 1 36-13 14 1 45-16 79-6 37-23 45 10 43-24 73-10 67 34 106-15v63Z"/>
+      <path fill="#423e5d" d="M0 153V93l80-19 70 9 75 37 90-4 90 22 40-1 50 16H740l89-21 24-9 37 1 77-35 83-13 32-20 118-5v102Z"/>
+      <path fill="url(#crossing-water)" d="M0 151h1200v249H0z"/>
+      <g class="crossing-glint" stroke="#ffdc98" stroke-linecap="round">
+        <path stroke-width="2" d="M504 152h192m-173 3h165m-152 4h114m9 0h24m-149 5h61m9 0h51m-95 5h68m-85 6h48m10-1h43m-101 12h81m-46 8h55m-52 17h26m-73 17h54m1 14h32m-65 22h24"/>
+        <path stroke-width="4" d="M549 152h104m-100 5h90m-83 5h78m-70 7h60m-65 11h50m-33 9h54m-76 12h43m-19 20h32"/>
+      </g>
+      <path stroke="#ffe7c0" opacity=".27" d="M78 162h340m-91 12h104m19 0h42m-230 12h145m-200 21h167m78-1h51m-204 25h55m451-71h290m-323 12h95m-68 14h160m-189 30h51m41-11h146m-220 43h76m-521 21h119"/>
+      <g fill="#172c43">
+        <path d="M0 188V51l90 32 51 7 43 20 37-4 34 9 19-8 36 8 26-5 18-13 52-2 23 11 18 22 31 4 16 23 39 9-86 1-50 7-55 1-47 15Z"/>
+        <use href="#crossing-pine" x="294" y="115"/><use href="#crossing-pine" x="307" y="117"/>
+        <use href="#crossing-pine" x="343" y="112"/><use href="#crossing-pine" x="423" y="109"/>
+        <path d="M365 102l6-58h17l6 58zm2-62 12-8 13 8v4h-25zm-3 17h31v4h-31zm-12 30 11-8 12 8v12h-23z"/>
+        <path d="M373 45h13v10h-13zM377 69h4v7h-4zM360 89h4v5h-4z" fill="#ffe79a"/>
+        <path class="crossing-beam" fill="url(#crossing-light)" d="M380 47L670 4v93L380 53z"/>
+        <circle cx="380" cy="50" r="4" fill="#fffbd0"/>
+        <path d="M1200 192V30l-79 8-22 17-64 3-13 21-30 1-52 32-39-2-18 15-24 5-13 11-53 6-51 13 77 2 45 8 85 3 16 9Z"/>
+        <use href="#crossing-pine" x="902" y="114"/><use href="#crossing-pine" x="921" y="116"/>
+        <use href="#crossing-pine" x="962" y="101"/><use href="#crossing-pine" x="978" y="92"/>
+        <g class="crossing-flock"><use href="#crossing-gull" x="722" y="54"/><use href="#crossing-gull" x="766" y="35"/><use href="#crossing-gull" x="784" y="61"/></g>
+      </g>
+      <path fill="#071828" d="M0 400V94l120 9 34 40 29 4 9 27 49 14 16 30 68 17 37 29 52 22-139-5-66 23-83 14 96 24 156 28 444-2 191-42 49-42-162-13 26-15 57-7 39-44 39-7 26-45 68-10 55-31v288Z"/>
+    </svg>
+  </div>
+  <div class="crossing-heading">
+    <span>₿IFRÖST</span>
+    <strong id="crossing-title">Independent land</strong>
+  </div>
+  <div class="crossing-progress">
+    <div aria-hidden="true"><i></i><i></i><i></i></div>
+    <span id="crossing-stage">Preparing the land…</span>
+  </div>
+</div>

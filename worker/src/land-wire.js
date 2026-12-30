@@ -3,6 +3,13 @@
 const landVisualLow = [-157,-157,-314,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-50,-100,0,-157,0];
 const landVisualHigh = [157,157,314,16383,240,1200,560,440,320,1240,100,750,1300,280,2000,31,31,2628,50,100,1,157,100];
 const landByte = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
+// A release assigns meanings to numeric slots. No arbitrary payload, target,
+// player identity or writable world snapshot crosses from the frame.
+export function validLandAction(a) {
+  if (!a || !landByte(a.key,15)) return false;
+  return a.action === "pulse" ? landByte(a.value,100) && Object.keys(a).length === 3 :
+    a.action === "activate" && Object.keys(a).length === 2;
+}
 function landPosition(a, offset) {
   for (let i = offset; i < offset + 3; i++) if (!Number.isFinite(a[i]) || Math.abs(a[i]) > 10000) return false;
   return Number.isFinite(a[offset+3]) && Math.abs(a[offset+3]) <= 3.142;

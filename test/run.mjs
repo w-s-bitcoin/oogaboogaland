@@ -25752,28 +25752,48 @@ const arcadeHostedDrop = { name: "arcade hosted drop cabinet", refuse: "/js/drop
 } };
 // The factory's code refused while the Ooga walks into the 2 o'clock shield, as offline or after a redeploy.
 const hostedShield = id => ({ name: id + " hosted shield", refuse: "/js/" + id + "-scene-", why: "regression: a failed download left the Ooga in the shield, looping fade, toast and fetch with no frame of control", run: async (b, site) => {
-  const inKey = await b.evaluate(`(() => {
+  const [dx, dz, approach] = await b.evaluate(`(() => {
     const B = __ooga, a = B.cavemen.get("portlandhodl"), factory = ${id === "factory"};
     const m = factory ? B.mouths.find(m => m.id === BL.caves.slots.find(s => s.scene === "factory").id) : B.bifrost.site.portal;
     const along = factory ? BL.factoryModels.SHIELD_Z + 0.6 : 0.9, sx = Math.sin(m.ry), sz = Math.cos(m.ry);
     if (B.crew.player !== a) B.pilot.possess(a);
     B.pilot.navigate({ position: { x: m.x + sx * along, y: m.floorY, z: m.z + sz * along }, yaw: m.ry, pitch: 0.2, dist: 5 });
     B.advance(0.5, 1 / 60);
-    return [-sx, -sz];
+    return [-sx, -sz, along];
   })()`);
   const asked = () => site.fetched.filter(chunkOf(id + "-scene")).length;
-  await walkToward(b, inKey[0], inKey[1], 0.8);
+  await walkToward(b, dx, dz, 0.8);
   const notified = await untilPage(b, 'B.scene === "hub" && !B.transitioning && document.querySelector("#message-log li:last-child:not([data-gone])")?.children[1].textContent.includes("could not be opened")', 15000);
   await b.sleep(4000);
   const refused = { asked: asked(), ...await b.evaluate(`({ scene: __ooga.scene, transitioning: __ooga.transitioning, driving: !!__ooga.pilot.player })`) };
+  // The hub stops a refused crossing just inside the field. Equal key holds
+  // can finish short of it by a rendered frame between DevTools commands.
+  // Walk back to the original approach before testing a fresh crossing.
+  let outside = true;
+  if (id === "bifrost") {
+    const k = await keyToward(b, -dx, -dz);
+    await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: k, text: k, code: "Key" + k.toUpperCase() });
+    try {
+      outside = await b.evaluate(`(() => {
+        const B = __ooga, m = B.bifrost.site.portal, p = B.pilot.player.root.position;
+        const along = () => (m.x - p.x) * ${dx} + (m.z - p.z) * ${dz};
+        for (let i = 0; i < 0.8 * 60 && along() < ${approach}; i++) B.advance(1 / 60);
+        return along() >= ${approach} && along() > m.fieldZ && B.scene === "hub" && !B.transitioning;
+      })()`);
+    } finally {
+      await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code: "Key" + k.toUpperCase() });
+    }
+    await b.evaluate("window.__ooga.advance(0.2, 1 / 60)");
+    outside = outside && asked() === refused.asked;
+  }
   site.refused.length = 0;
   dropRefusals(b);
-  await walkToward(b, -inKey[0], -inKey[1], 0.8);
-  await walkToward(b, inKey[0], inKey[1], 0.8);
+  if (id !== "bifrost") await walkToward(b, -dx, -dz, 0.8);
+  await walkToward(b, dx, dz, 0.8);
   const entered = await untilPage(b, `B.scene === ${JSON.stringify(id)} && !B.transitioning`, 15000);
   record(`${id} hosted: a refused ${id} download sends the Ooga back once, driving, until it steps out of the shield, and walking back in opens the hall`,
-    notified && refused.asked >= 1 && refused.asked <= 2 && refused.scene === "hub" && !refused.transitioning && refused.driving && entered && asked() > refused.asked,
-    JSON.stringify({ notified, refused, entered, fetched: site.fetched }));
+    notified && refused.asked >= 1 && refused.asked <= 2 && refused.scene === "hub" && !refused.transitioning && refused.driving && outside && entered && asked() > refused.asked,
+    JSON.stringify({ notified, refused, outside, entered, fetched: site.fetched }));
 } });
 // The hub reaches first play without constructing an unrelated cabinet game.
 const hubHostedOptionalGame = { name: "hub hosted optional game", refuse: "/js/cloud-hopper-", why: "rule: an island visit leaves Cloud Hopper unloaded, and its real cabinet can recover from a refused download without losing its actor", run: async (b, site) => {

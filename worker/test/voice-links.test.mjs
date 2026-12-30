@@ -30,6 +30,29 @@ test("a link message is a yes or no toward a player; anything else is ignored", 
 const speaker = (id, zone, extra = {}) => ({ id, zone, body: `b${id}`, voice: { sub: "s", track: "mic" }, ...extra });
 const links = (...pairs) => { const m = new Map(); for (const [a, b] of pairs) { if (!m.has(a)) m.set(a, new Set()); m.get(a).add(b); } return m; };
 
+test("rule: native proximity seats apply to the whole room on every pull and leave mutual links intact", async () => {
+  const { room } = await harness();
+  room.env.VALHODL_CUTOVER = "keep:keep:v1";
+  room.env.DSB_CUTOVER = "dsb-rescue:dsb:v1";
+  room.env.VALHODL_VOICE_SEATS = "2";
+  room.env.DSB_VOICE_SEATS = "2";
+  for (const [zone, base] of [["byzantine-keep", 1], ["dsb-outside", 4]]) {
+    for (let i = base; i < base + 3; i++) room.players.set(i, speaker(i, zone));
+  }
+  const hear = (id, batch) => Array.from(room.voicePlan(room.players.get(id), batch).get(id));
+  assert.deepEqual(hear(1), [2]);
+  assert.deepEqual(hear(4), [5]);
+  assert.deepEqual(hear(1, [3]), []);
+  assert.deepEqual(hear(6, [4]), []);
+  room.links = links([3, 6], [6, 3]);
+  assert.deepEqual(hear(3), [6]);
+  room.env.VALHODL_VOICE_SEATS = "0";
+  assert.deepEqual(hear(1), []);
+  assert.deepEqual(hear(4), [5]);
+  room.players.delete(4);
+  assert.deepEqual(hear(5), [6]);
+});
+
 test("a link needs both asks, reaches across zones and past a body, and still needs a live microphone and a receive session", () => {
   const players = [speaker(1, "outside"), speaker(2, "dsb-outside"), speaker(3, "outside")];
   assert.deepEqual(voicePeers(players).get(1), [3], "with no links, zones decide");

@@ -1420,8 +1420,9 @@ console.log("Land routes, chamber audio handoff, late sounds, timeout and saved 
     createElement:()=>{frames++;frame={contentWindow:child,remove:noop,focus(){ this.focused=true; }};return frame;}
   };
   const read=file=>readFileSync(new URL("../player-sdk/"+file+".js",import.meta.url),"utf8");
+  const release={id:"coast",name:"Coast",origin:"http://coast.localhost:8161",file:"coast.html"};
   runInNewContext([read("land-host"),"installOogaLands(window.BL,[release],[],'',ask);"].join("\n"),{
-    window:page,document,release:{id:"coast",name:"Coast",origin:"http://coast.localhost:8161",file:"coast.html"},innerWidth:800,innerHeight:600,
+    window:page,document,release,AbortController,innerWidth:800,innerHeight:600,
     setTimeout:noop,clearTimeout:noop,oogaView,adoptOogaView,
     landRoutes:()=>({enter:noop,closed:noop}),
     ask(bl,v,yes,no){approve=yes;cancel=no;return noop;},
@@ -1471,6 +1472,29 @@ console.log("Land routes, chamber audio handoff, late sounds, timeout and saved 
   cancel();
   assert.deepEqual(sent.at(-1),{op:"leave"});
   port.onmessage({data:{op:"return"}});
+  assert.equal(BL.landHost.away,false);
+  // A managed frame may stop answering entirely. The chamber still owns
+  // the return, aborts the health check and ignores an earlier visit's stop.
+  let watch;
+  BL.deferred={watchLand(path,signal,exit){watch={path,signal,exit};}};
+  release.managed=true;
+  release.file="land-coast-"+"a".repeat(64)+".html";
+  const arrive=()=>{
+    enter();
+    approve({mode:"guest",id:"coast"});
+    connect();
+    port.onmessage({data:{op:"applied",sequence:1}});
+    return watch;
+  };
+  const previous=arrive();
+  assert.equal(previous.path,"/api/land-travel/health/coast/"+"a".repeat(64));
+  previous.exit();
+  assert.equal(previous.signal.aborted,true);
+  assert.equal(BL.landHost.away,false);
+  const next=arrive();
+  previous.exit();
+  assert.equal(BL.landHost.away,true);
+  next.exit();
   assert.equal(BL.landHost.away,false);
 }
 console.log("Consent cancellation, guest privacy and revision change before transfer passed");

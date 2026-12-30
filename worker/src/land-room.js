@@ -53,6 +53,7 @@ export class LandRoster {
     return seat;
   }
   send(ws, data) {
+    if (this.operations && !this.operations.permitSend(data)) return;
     try { ws.send(data); }
     catch { ws.close(1011, "Send failed"); }
   }
@@ -84,7 +85,7 @@ export class LandRoster {
       return;
     }
     seat.seen = now;
-    ws.send("pong");
+    this.send(ws, "pong");
     return seat;
   }
   // Only the chamber speaks this part of the protocol. Seat IDs expire on
@@ -100,6 +101,11 @@ export class LandRoster {
           !Number.isFinite(radius) || radius < 1 || radius > landVoiceRange ||
           !Array.isArray(peers) || peers.length >= LIMIT ||
           !peers.every(id => typeof id === "string" && /^[0-9a-f-]{36}$/.test(id))) return false;
+      if (!before && this.operations && this.operations.listeners() >= this.operations.budget.limits.voice) {
+        this.operations.budget.denied++;
+        this.send(ws, '{"type":"voice-full"}');
+        return true;
+      }
       seat.chat = { talk: voice === "talk", radius, peers };
     }
     ws.serializeAttachment?.(seat);
@@ -192,14 +198,33 @@ export class LandRoster {
 
 // The public Worker validates the visit before forwarding a private upgrade.
 // Socket attachments live only as long as a connection. There is no history.
+export async function checkLandSessions(db, seats) {
+  if (!Array.isArray(seats) || !seats.length || seats.length > LIMIT || seats.some(({ owner, session }) =>
+    !Number.isSafeInteger(owner) || owner < 1 || typeof session !== "string" || !session || session.length > 128))
+    throw Error("Invalid seat check");
+  const results = await db.batch(seats.map(seat => db.prepare(
+    `SELECT 1 FROM sessions s JOIN players p ON p.id = s.player_id
+     WHERE s.token_hash = ?1 AND p.id = ?2 AND s.expires_at > unixepoch() AND p.banned_at IS NULL
+     AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = p.id)`
+  ).bind(seat.session, seat.owner)));
+  return results.map(row => !!row.results.length);
+}
+
 export class LandRoom {
-  constructor(ctx, env) {
+  constructor(ctx, env, operations, version) {
     this.ctx = ctx;
     this.env = env;
+    this.operations = operations;
+    this.version = version;
     this.room = new LandRoster();
     for (const ws of ctx.getWebSockets()) {
       const seat = ws.deserializeAttachment();
       if (seat && ws.readyState === 1) {
+        if (version && seat.version !== version) {
+          ws.serializeAttachment(null);
+          ws.close(4013, "Release changed");
+          continue;
+        }
         if (!this.room.seats.size) this.room = new LandRoster(seat.arena, false, seat.primaryCombat);
         if (landCombat(seat.primaryCombat)!==this.room.combat) {
           ws.close(4004, "Combat revision changed");
@@ -210,6 +235,7 @@ export class LandRoom {
         this.room.flags |= seat.flags;
       }
     }
+    this.room.operations = operations;
   }
   fetch(request) {
     const owner = Number(request.headers.get("x-land-owner"));
@@ -223,12 +249,14 @@ export class LandRoom {
     try { combat = landCombat(Number(revision)); } catch { return new Response(null, { status: 403 }); }
     if (String(combat.version) !== revision) return new Response(null, { status: 403 });
     if (!this.room.seats.size) this.room = new LandRoster(arena && JSON.parse(arena), voice, combat.version);
+    this.room.operations = this.operations;
     if (this.room.combat !== combat || this.room.voice !== voice || (this.room.duels ? JSON.stringify(this.room.duels.arena) : null) !== arena)
       return new Response(null, { status: 403 });
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
     const seat = this.room.join(server, { owner, handle, session, digest: request.headers.get("x-land-digest") });
     if (seat) {
+      if (this.version) seat.version = this.version;
       server.serializeAttachment(seat);
       if (this.room.seats.size === 1) this.ctx.storage.setAlarm(Date.now() + 30000);
     }
@@ -240,7 +268,7 @@ export class LandRoom {
   }
   webSocketClose(ws) {
     this.room.leave(ws);
-    ws.close(1000);
+    if (!this.operations) ws.close(1000);
   }
   webSocketError(ws) { this.room.leave(ws); }
   async alarm() {
@@ -248,13 +276,17 @@ export class LandRoom {
     const live = [...this.room.seats];
     if (!live.length) return;
     await this.ctx.storage.setAlarm(Date.now() + 30000);
-    const results = await this.env.DB.batch(live.map(([, seat]) => this.env.DB.prepare(
-      `SELECT 1 FROM sessions s JOIN players p ON p.id = s.player_id
-       WHERE s.token_hash = ?1 AND p.id = ?2 AND s.expires_at > unixepoch() AND p.banned_at IS NULL
-       AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = p.id)`
-    ).bind(seat.session, seat.owner)));
+    const seats = live.map(([, { session, owner }]) => ({ session, owner }));
+    let results;
+    if (this.operations) {
+      try { results = await this.env.LAND_SESSIONS.check(seats); }
+      catch {
+        await this.operations.assetResult(false);
+        results = [];
+      }
+    } else results = await checkLandSessions(this.env.DB, seats);
     for (const [i, [ws]] of live.entries()) {
-      if (results[i].results.length) continue;
+      if (results[i] === true) continue;
       this.room.leave(ws);
       ws.close(4004, "Visit ended");
     }

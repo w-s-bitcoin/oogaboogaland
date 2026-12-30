@@ -49,6 +49,9 @@ export function approveShells(releases,shells,sites,streams=[]) {
 const second={character:{handle:"Tidewalker",generated:true,joined:1,lastCommit:1}};
 export function writeHost(target,{sites,releases,player,looks={},travel=false,accounts=false,voiceTest=false,liveTest=false}) {
   const games=resolve(target,"games"), play=resolve(target,"play");
+  if (accounts) for (const release of releases) {
+    if (!release.roomURL) release.managed=true;
+  }
   buildDirectory(target,accounts ? null : player,looks,releases,travel || accounts,voiceTest,sites?.chamber,liveTest);
   const hosting={sites,releases:releases.map(({id,file,origin})=>({id,file,origin}))};
   if (sites) writeFileSync(resolve(games,"releases.json"),JSON.stringify(hosting,null,2)+"\n");
@@ -63,7 +66,7 @@ export function writeHost(target,{sites,releases,player,looks={},travel=false,ac
       if (baked.validate(body)) throw new Error("Invalid island bake: "+file);
       bundled[body.character.handle]=createHash("sha256").update(JSON.stringify(body)).digest("hex");
     }
-    const catalog={chamber:sites.chamber,releases:releases.map(({id,slug,file,repository,origin,commit,reviewId,rooms,duels,primaryCombat,voice,roomURL})=>({id,slug,file,repository,origin,commit,reviewId,rooms,duels,primaryCombat,voice,roomURL})),bundled};
+    const catalog={chamber:sites.chamber,releases:releases.map(({id,slug,file,repository,origin,commit,reviewId,rooms,duels,primaryCombat,voice,roomURL,managed})=>({id,slug,file,repository,origin,commit,reviewId,rooms,duels,primaryCombat,voice,roomURL,managed})),bundled};
     writeFileSync(resolve(target,"catalog.json"),JSON.stringify(catalog,null,2)+"\n");
     writeFileSync(resolve(play,"_headers"),"/*\n  Content-Security-Policy: frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n");
   }

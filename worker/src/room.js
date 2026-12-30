@@ -46,7 +46,7 @@ import {
   WALLET_CAP, WALLET_HZ, WALLET_BURST,
   PM_FEATURE, PM_HZ, PM_BURST, PM_INVITE_HZ, PM_INVITE_BURST, PM_CONTROL_HZ, PM_CONTROL_BURST, PM_INVITES, PM_BLOCKS, PM_ACCOUNT_KEEP,
   callFeatures, callOn, LINK_FEATURE, LINK_HZ, LINK_BURST, LINK_WANTS, LINK_ACCOUNTS, voiceLinked, restoreLinks, storedLinks, linkView, inVoice,
-  chatLog, flooding, floodList, IDLE_MS, castIndex, bodyName, ownedBody, electHost, npcFollowers, claimRefusal, fromRail, toRail, tableListeners, parseClientMessage, playerFromHeaders, spawnPoint, takeToken, voicePeers,
+  chatLog, flooding, floodList, IDLE_MS, castIndex, bodyName, ownedBody, electHost, npcFollowers, claimRefusal, fromRail, toRail, tableListeners, parseClientMessage, playerFromHeaders, spawnPoint, takeToken, voicePeers, nativeVoiceOverflow,
   broadcastWire, BLEND, BLEND_HZ, seenTogether, poseTier, TIERED_GROUPS, POSE_FULL, POSE_REDUCED, POSE_HELD, POSE_EVERY, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, equipmentRoom, roomFeeds, sessionGone, cleanupPass, CLEANUP_BUDGET_MS,
   roomRoster, ROSTER_FEATURE, BedroomLaptop, laptopEnabled, VIDEO, AUDIO,
 } from "./protocol.js";
@@ -3613,7 +3613,7 @@ export class Room extends DurableObject {
       participants = participants.filter(seated);
     }
     const audible = this.audibleLinks || this.links;
-    const plan = audienceRoom.addSources(this, voicePeers(participants, this.studio, audible, listener), listener);
+    const plan = audienceRoom.addSources(this, voicePeers(participants, this.studio, audible, listener, nativeVoiceOverflow(this)), listener);
     const result = this.siteBridge()?.plan(plan, listener, candidates) || plan;
     return this.bedrooms ? this.bedrooms.filter(result, voiceLinked) : result;
   }

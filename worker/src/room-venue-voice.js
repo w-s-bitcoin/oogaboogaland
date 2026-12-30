@@ -2,7 +2,7 @@
 // Keep the ordinary planner for outdoor grants, incomplete admissions and an
 // adversarial number of distinct crossing positions.
 import { multiplayerRuntime } from "./multiplayer-runtime.js";
-import { audienceRoom, fromRail, overhearing, pokerSuites, tableListeners, toRail, voiceLinked, voicePeers } from "./protocol.js";
+import { audienceRoom, fromRail, nativeVoiceOverflow, overhearing, pokerSuites, tableListeners, toRail, voiceLinked, voicePeers } from "./protocol.js";
 import { STUDIO_ZONE } from "./studio-policy.js";
 
 // Every listener input consumed by voicePeers except self and mutual consent.
@@ -13,6 +13,7 @@ const profile = p => JSON.stringify([p.zone, !!p.body, p.blendTo, p.blendK || 0,
 export function venueAudience(room) {
   if (!(room.capacity > 32) || !multiplayerRuntime(room.env) || room.copy || room.chatSources?.length) return;
   const now = Date.now(), groups = new Map(), byId = new Map(), active = [];
+  const overflow = nativeVoiceOverflow(room);
   let studio = 0;
   for (const p of room.players.values()) {
     const v = p.voice;
@@ -20,7 +21,7 @@ export function venueAudience(room) {
     if (!v.sub || v.track && !v.pub || p.held || p.travel || p.zone === "outside" || p.call ||
         p.suiteEntry || p.outdoor?.state === "open") return;
     if (room.socketHome && !(p.seat?.until > now && p.seat.source === room.ctx.id.name)) return;
-    const key = profile(p);
+    const key = overflow?.has(p.id) ? "linked:" + profile(p) : profile(p);
     let group = groups.get(key);
     if (!group) {
       if (groups.size >= 64) return;
@@ -37,7 +38,7 @@ export function venueAudience(room) {
     // The sample is a distinct object so the common list includes every
     // eligible speaker. Each receiver excludes itself before playback.
     const p = { ...group.sample };
-    for (const id of voicePeers(active, room.studio, null, p).get(p.id)) {
+    for (const id of voicePeers(active, room.studio, null, p, overflow).get(p.id)) {
       const q = room.players.get(id), other = byId.get(id);
       group.speakers.set(id, q.voice.gen || 0);
       group.counts.set(other, (group.counts.get(other) || 0) + 1);

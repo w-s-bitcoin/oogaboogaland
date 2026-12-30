@@ -4,6 +4,7 @@ import { allowed, clientIp, fromSite, getSessionFromRequest, json, readBody } fr
 import { randomToken, sha256Hex, toBase64Url } from "./crypto.js";
 import { visibleRevisions } from "./appearance-revisions.js";
 import { roomProof } from "./land-room.js";
+import { roomBinding, releaseDigest } from "./land-binding.js";
 import { landCombat } from "./land-combat.js";
 import { validLandArena } from "./land-wire.js";
 import { roomScope, signLandIdentity } from "./land-identity.js";
@@ -49,6 +50,16 @@ const current = `EXISTS (SELECT 1 FROM sessions s JOIN players p ON s.player_id 
   AND (SELECT stamp FROM appearance_decisions WHERE id = 1) = ?8`;
 
 export const handleLandTravel = async (request, env, url) => {
+  const probe = /^\/api\/land-travel\/health\/([a-z0-9-]{1,48})\/([a-f0-9]{64})$/.exec(url.pathname);
+  if (probe && env.LAND_TRAVEL === "1") {
+    const result = status => new Response(null, { status, headers: { "Cache-Control": "no-store" } });
+    if (url.origin !== env.SITE_ORIGIN || url.search || request.method !== "GET") return result(404);
+    const catalog = env.LAND_TRAVEL_CATALOG;
+    const row = catalog?.releases?.find(r => r.id === probe[1] && r.managed === true);
+    if (!row || catalog.chamber !== env.SITE_ORIGIN || probe[2] !== releaseDigest(row)) return result(410);
+    try { return result(await env[roomBinding(row.id)].getByName(row.id).reserve("probe", probe[2])); }
+    catch { return result(503); }
+  }
   const route = /^\/api\/land-travel\/(request|exchange|room-identity|room-request|room\/([a-z0-9-]{1,48}))$/.exec(url.pathname);
   if (env.LAND_TRAVEL !== "1" || !route) return json({ error: "not_found" }, 404);
   const socket = !!route[2], room = socket || route[1] === "room-request";
@@ -58,7 +69,6 @@ export const handleLandTravel = async (request, env, url) => {
   if (url.origin !== env.SITE_ORIGIN || !fromSite(request, env.SITE_ORIGIN) || url.search) return denied();
   if (socket ? request.headers.get("origin") !== env.SITE_ORIGIN || request.headers.get("upgrade") !== "websocket" :
       request.headers.get("content-type") !== "application/json") return denied();
-  if (room && !env.LAND_ROOMS) return denied();
   const unavailable = () => json({ error: "unavailable" }, 503);
   const catalog = env.LAND_TRAVEL_CATALOG;
   if (!env.DB || !env.LAND_TRAVEL_LIMITER || !Array.isArray(catalog?.releases) || catalog.chamber !== env.SITE_ORIGIN ||
@@ -88,6 +98,14 @@ export const handleLandTravel = async (request, env, url) => {
     if (issue || identity ? !token(data.challenge) || !Object.hasOwn(data, "revision") :
         !token(data.code) || !token(data.verifier)) return denied();
 
+    let managed, version;
+    if (land.managed === true) {
+      version = releaseDigest(land);
+      if (!version || land.roomURL || !env[roomBinding(land.id)]) return unavailable();
+      managed = env[roomBinding(land.id)].getByName(land.id);
+      const code = await managed.reserve("visit", version);
+      if (code !== 204) return json({ error: "unavailable" }, code);
+    } else if (room && !env.LAND_ROOMS) return denied();
     const look = await appearance(env, player, handle);
     if (!look || ((issue || identity) && data.revision !== look.digest)) return denied();
     if (identity) {
@@ -130,9 +148,10 @@ export const handleLandTravel = async (request, env, url) => {
     if (result.meta.changes !== 1) return denied();
     if (socket) {
       // Never forward browser headers, cookies, the ticket or the verifier.
-      const key = await sha256Hex(JSON.stringify([land.id, destination]));
-      return await env.LAND_ROOMS.getByName(key).fetch("https://land-room.internal/join", {
+      const targetRoom = managed || env.LAND_ROOMS.getByName(await sha256Hex(JSON.stringify([land.id, destination])));
+      return await targetRoom.fetch("https://land-room.internal/join", {
         headers: { upgrade: "websocket", "x-land-owner": String(player.id),
+          ...(managed ? { "x-land-release": version } : {}),
           "x-land-combat": String(combat.version),
           ...(land.duels ? { "x-land-arena": JSON.stringify(land.duels) } : {}),
           ...(land.voice === true ? { "x-land-voice": "1" } : {}),

@@ -4,6 +4,6 @@ import { GameHost as Host } from "../../worker/src/game-host.js";
 import { transferable } from "./state.js";
 import { withLands } from "./bindings.js";
 export class GameHost extends transferable(Host, "core") {}
-export { ValhodlRecords, RescueAdmission } from "./bindings.js";
+export { ValhodlRecords, RescueAdmission, LandSessions, LandOperations } from "./bindings.js";
 export * from "../../worker/src/index.js";
 export default withLands(core);

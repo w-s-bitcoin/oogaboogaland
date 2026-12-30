@@ -81,6 +81,7 @@ export class GameHost extends DurableObject {
     this.debugIds = new Set(debug);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     ctx.blockConcurrencyWhile(async () => {
+      if (this.loadLandPolicy) await this.loadLandPolicy();
       // A parked native world must not be hydrated or swept before the handoff finishes.
       if (this.parkedOnWake && await this.parkedOnWake()) return;
       for (const ws of ctx.getWebSockets()) {
@@ -107,6 +108,7 @@ export class GameHost extends DurableObject {
         this.game.join(p, Date.now(), kept);
       }
       if (this.hunt) await this.checkHunt();
+      if (this.budget?.blocked()) this.disconnectLand();
       // (not waited on: nothing reaches the object before this returns)
       this.work();
       this.schedule();
@@ -290,6 +292,9 @@ export class GameHost extends DurableObject {
     if(seen && !seen.table){seen.table=true;Promise.resolve(this.ctx.storage.put("privateSuite",{name,state:this.suite})).catch(()=>{});}
     if (kept && this.kind.accountKeepMs !== Infinity) this.keepAccount(who.id, kept, Date.now());
 
+    // A land may have drained or stopped while checking an account.
+    if (this.budget && (this.budget.blocked() || this.budget.state.mode !== "open"))
+      return new Response(null, { status: 503 });
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     const id = who ? who.id : this.watcherId();

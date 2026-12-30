@@ -937,10 +937,31 @@ export const linkView = (links, id) => {
   return { wants, linked: wants.filter((other) => voiceLinked(links, id, other)) };
 };
 
+// Native lands keep their microphones in Core. Count actual local voice
+// participants in room order, independently of the subset named in a pull.
+// Mutual links and the Studio stage keep their own authorization.
+export function nativeVoiceOverflow(room) {
+  const env = room.env;
+  if (!env?.VALHODL_CUTOVER && !env?.DSB_CUTOVER) return null;
+  const limit = (configured, max) => configured === undefined ? max :
+    /^(0|[1-9][0-9]?)$/.test(configured) ? Math.min(Number(configured), max) : 0;
+  let keep = limit(env.VALHODL_VOICE_SEATS, 40), dsb = limit(env.DSB_VOICE_SEATS, 64);
+  let overflow = null;
+  for (const p of room.players.values()) {
+    if (!p.body || p.travel || p.held || !p.voice || !(p.voice.track || p.voice.sub && !overhearing(p))) continue;
+    if (env.VALHODL_CUTOVER && (p.zone === "byzantine-keep" || p.zone?.startsWith("byzantine-keep."))) {
+      if (--keep < 0) (overflow ||= new Set()).add(p.id);
+    } else if (env.DSB_CUTOVER && p.zone !== STUDIO_ZONE && p.zone?.startsWith("dsb-")) {
+      if (--dsb < 0) (overflow ||= new Set()).add(p.id);
+    }
+  }
+  return overflow;
+}
+
 /** Map of player id → sorted ids that player should hear. A voice link needs only a receive session and a live microphone.
  *  A player overhearing (room-audience.js `overhearing`) hears no place: only what `addSources` lists, a linked partner, and
  *  in the Ember Den the table they sit at or stand by. */
-export const voicePeers = (players, studio = null, links = null, listener = null) => {
+export const voicePeers = (players, studio = null, links = null, listener = null, overflow = null) => {
   const out = new Map();
   for (const p of listener ? [listener] : players) {
     const ids = [];
@@ -948,6 +969,10 @@ export const voicePeers = (players, studio = null, links = null, listener = null
       const passive = overhearing(p), listens = voiceListener(p, studio) && !passive;
       for (const q of players) {
         if (q === p || !q.voice || !q.voice.track) continue;
+        if (overflow && (overflow.has(p.id) || overflow.has(q.id))) {
+          if (voiceLinked(links, p.id, q.id)) ids.push(q.id);
+          continue;
+        }
         if(p.suite || q.suite){
           if(voiceLinked(links,p.id,q.id) || p.suite && q.suite && p.suite.index===q.suite.index && p.suite.generation===q.suite.generation && p.body && q.body && p.zone==="emberden-aquarium" && q.zone==="emberden-aquarium")ids.push(q.id);
           continue;

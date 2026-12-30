@@ -15,9 +15,31 @@ import { local } from "./local.mjs";
 import { nativeAsset } from "./gateway.js";
 import { forgetGameAccounts } from "../../worker/src/game-summaries.js";
 
-const { withLands, ValhodlRecords, RescueAdmission } = await import("./bindings.js");
+const { withLands, ValhodlRecords, RescueAdmission, LandOperations } = await import("./bindings.js");
 const core = withLands(routeFixture().worker);
 const site = "https://native.test";
+test("contract: private operator reports isolate an unreachable service and cannot choose arbitrary namespaces", async () => {
+  const names = [];
+  const binding = id => ({ getByName(name) {
+    names.push(name);
+    return { operate: async command => {
+      assert.equal(command.land, id);
+      if (id === "dsb") throw Error("Offline");
+      return { land: id, available: true };
+    } };
+  } });
+  const operator = new LandOperations({}, {
+    LAND_TRAVEL: "1", LAND_TRAVEL_CATALOG: { releases: [{ id: "breakwater", managed: true }] },
+    VALHODL_GAMES: binding("valhodl"), DSB_GAMES: binding("dsb"), LAND_BREAKWATER_ROOM: binding("breakwater")
+  });
+  const rows = await Promise.all(["valhodl", "dsb", "breakwater"].map(id => operator.health(id)));
+  assert.deepEqual(names, ["keep:keep:v1", "dsb-rescue:dsb:v1", "breakwater"]);
+  assert.deepEqual(rows.map(r => r.available), [true, false, true]);
+  assert.equal(rows[0].routed, false);
+  assert.equal(rows[2].routed, true);
+  assert.equal(rows[1].reason, "unreachable");
+  await assert.rejects(operator.command({ action: "stop", land: "island" }), /Unknown/);
+});
 const temp = t => {
   const dir = mkdtempSync(join(root, "untracked/native-check-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -128,6 +150,21 @@ for (const same of [true, false]) test("rule: retry preserves the page and loads
   assert.equal(BL.keepGeometry, same ? keepGeometry : null);
   assert.equal(BL.voice, voice);
   assert.equal(BL.hud, hud);
+  const keep = BL.deferred.landHealth("keep");
+  assert.equal(keep, BL.deferred.landHealth("keephalls"));
+  assert.equal(keep, "/api/native-lands/valhodl/" + pin.version + "/health");
+  assert.equal(BL.deferred.landHealth("dsb"), "/api/native-lands/dsb/" + pin.version + "/health");
+  const visit = new AbortController();
+  assert.equal(BL.deferred.admitLand("keep", "keephalls", visit.signal), null);
+  await assert.rejects(BL.deferred.admitLand("bifrost", "keep", visit.signal), /unavailable/);
+  let exits = 0;
+  BL.deferred.watchLand(keep, visit.signal, () => exits++);
+  BL.deferred.landStopped("dsb-rescue");
+  assert.equal(exits, 0);
+  BL.deferred.landStopped("keep");
+  visit.abort();
+  BL.deferred.landStopped("keep");
+  assert.equal(exits, 1);
   assert.equal(links.length, 4);
   if (same) {
     assert.deepEqual(links.map(el => el.src || el.href).sort(), [...Object.values(scripts), ...Object.values(styles)].sort());

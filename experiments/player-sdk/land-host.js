@@ -31,6 +31,7 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
     const visit=active;
     if (!visit) return;
     active=null;
+    visit.health?.abort();
     clearTimeout(visit.timer);
     clearTimeout(visit.notice);
     back.title=note.textContent="";
@@ -151,6 +152,16 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
       if (v.ready) return;
       clearTimeout(v.timer);
       v.ready=true;
+      if (v.release.managed) {
+        v.health=new AbortController();
+        v.offline=()=>{
+          if (v!==active) return;
+          close();
+          BL.hud.toast("That land is offline · you’re back in ₿IFRÖST.");
+        };
+        const path="/api/land-travel/health/"+v.release.id+"/"+v.release.file.slice(-69,-5);
+        BL.deferred.watchLand(path,v.health.signal,v.offline);
+      }
       status.hidden=true;
       if (!v.shell || v.shell.canFocus()) v.frame.focus();
       if (!v.leaving && v.connectRoom) v.disconnectRoom=v.connectRoom();

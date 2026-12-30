@@ -23,6 +23,7 @@
   const offers = (kind) => !!BL.net && !!BL.net.state.me && BL.net.state.games.includes(kind);
   const open = (kind, venue, { state: onState = null, motion: onMotion = null, keep = null, rail = false, relay: onRelay = null } = {}) => {
     const W = BL.gameWire, frame = W.frame();
+    const nativeLand = kind === "keep" || kind === "dsb-rescue";
     let ws = null, retry = 0, retryTimer = 0, pingTimer = 0, keptTimer = 0, stopped = false, offset = 0, synced = false;
     const link = {
       state: "connecting", refused: "", id: 0, heardAt: 0,
@@ -63,6 +64,7 @@
       retryTimer = setTimeout(() => { retryTimer = 0; connect(); }, wait);
     };
     const onMessage = (e) => {
+      if (e.data === "pong") return;
       if (typeof e.data !== "string") {
         if (!W.decode(e.data, frame)) return;
         sample(frame.serverMs);
@@ -89,17 +91,34 @@
         link.refused = typeof msg.reason === "string" ? msg.reason : "closed";
         stopped = true;
         teardown("refused");
+        if (link.refused === "land offline") BL.deferred?.landStopped(kind);
       }
     };
+    const ping = () => { if (ws && ws.readyState === WebSocket.OPEN) ws.send("ping"); };
     const connect = () => {
       if (stopped || ws) return;
       synced = false;
       link.state = "connecting";
       ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/game/${kind}/${venue}${rail ? "?rail=1" : ""}`);
       ws.binaryType = "arraybuffer";
-      ws.onopen = () => { pingTimer = setInterval(() => { if (ws && ws.readyState === WebSocket.OPEN) ws.send("ping"); }, PING_MS); };
+      ws.onopen = () => {
+        // In local workerd a receive-only link can stay CLOSING on an
+        // emergency stop. Establish both directions before the first input.
+        if (nativeLand) ping();
+        pingTimer = setInterval(ping, PING_MS);
+      };
       ws.onmessage = onMessage;
-      ws.onclose = () => { teardown(stopped ? link.state : "connecting"); schedule(); };
+      ws.onclose = event => {
+        if (event?.code === 4013 && nativeLand) {
+          stopped = true;
+          link.refused = "land offline";
+          teardown("refused");
+          BL.deferred?.landStopped(kind);
+          return;
+        }
+        teardown(stopped ? link.state : "connecting");
+        schedule();
+      };
       ws.onerror = () => {};
     };
     // A tab gone idle (net.js `subscribeIdle`) lets go, keep() permitting, and comes back at its next input or when it

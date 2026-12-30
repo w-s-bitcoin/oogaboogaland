@@ -226,6 +226,7 @@ function landVoicePanel(BL,visit,peers,send) {
       const frame=new Uint8Array(data), peer=slots[frame[0]];
       if (near(peer,performance.now(),radius) && visible(peer)) live.node.port.postMessage(frame,[data]);
     },
+    full() { stop("Nearby voice is full. You can keep playing."); },
     reset
   };
 }

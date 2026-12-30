@@ -331,8 +331,13 @@
       deepReturn, deepArrival: gentleDive ? "Splash · you’re in the Deep" : deepReturn && reduced.matches ? "Pop · back on the Sphere bridge" : "" };
     if (deepReturn) showDeepCrossing(KEEP_HUB ? "Bubble rising · returning to the Sphere bridge…" : "Preparing the bridge…");
     if (gentleDive) showDeepCrossing("Splash · diving into the Deep…");
-    if (next.prepare) {
-      try { settle(transition, models.withScope(next.id, () => next.prepare(place, { ...ctx, signal: transition.controller.signal }, next.id))); }
+    if (next.prepare || BL.deferred.landHealth(next.id)) {
+      try {
+        const signal = transition.controller.signal;
+        const admission = BL.deferred.admitLand(active?.id, next.id, signal);
+        const prepare = () => next.prepare && models.withScope(next.id, () => next.prepare(place, { ...ctx, signal }, next.id));
+        settle(transition, admission ? admission.then(prepare) : prepare());
+      }
       catch (error) { transition.failed = error; }
     }
     // A direct return usually needs no deferred load. Restore the private
@@ -431,6 +436,13 @@
     if (next === scenes.hub) awaySince = 0;
     else if (!awaySince) awaySince = performance.now();
     active = next;
+    const health = BL.deferred.landHealth(next.id);
+    if (health) BL.deferred.watchLand(health, visitController.signal, () => {
+      if (active !== next) return true;
+      if (transition || !go("bifrost")) return false;
+      BL.hud.toast("That land is offline · returning to ₿IFRÖST");
+      return true;
+    });
     gamepad.setContext(next.padContext || "foot");
     cabinetView.arrived(next);
     // Rasterize hidden render alternatives before the curtain lifts or the visitor can zoom out.
@@ -1353,9 +1365,17 @@
       } catch {
         models.release(first.id, []);
         if (destroyed) return;
+        const native = BL.deferred.nativeLand(first.id);
         first = scenes[Object.keys(scenes)[0]];
         place = null;
-        window.BL.hud.toast("That place could not be opened · here is the island");
+        if (native) {
+          try {
+            await scenes.bifrost.prepare?.(null, { ...ctx, signal: bootBuildController.signal }, "bifrost");
+            first = scenes.bifrost;
+          } catch { models.release("bifrost", []); }
+        }
+        window.BL.hud.toast(first === scenes.bifrost ? "That land is offline · here is ₿IFRÖST" :
+          "That place could not be opened · here is the island");
       }
       if (destroyed) { models.release(first.id, []); return; }
     }

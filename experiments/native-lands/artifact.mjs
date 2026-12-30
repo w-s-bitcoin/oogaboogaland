@@ -42,7 +42,7 @@ export function artifact(store, land, stage, id) {
   return { dir, id, ...receipt };
 }
 
-function compile(config, tmp) {
+export function compile(config, tmp) {
   const out = join(tmp, "compiled");
   // No App credential or cloud deploy token is needed by the compiler.
   const env = { PATH: process.env.PATH, HOME: tmp, CI: "1", WRANGLER_SEND_METRICS: "false",

@@ -89,8 +89,10 @@ export function build(land, stage = "local", expected, previous, dest = output, 
   write(host, "service.js", [
     'import { GameHost } from "./game-host.js";',
     'import { transferable } from ' + link("experiments/native-lands/state.js") + ';',
-    'export class NativeGame extends transferable(GameHost, "land") {}',
-    "export default { fetch(request, env) { return env.ASSETS.fetch(request); } };", ""
+    'import { guarded, serveNative } from ' + link("worker/src/land-operations.js") + ';',
+    'const version = ' + JSON.stringify(manifest.version) + ';',
+    'export class NativeGame extends guarded(transferable(GameHost, "land"), ' + JSON.stringify(land) + ', version, true) {}',
+    "export default { fetch(request, env) { return serveNative(request, env, " + JSON.stringify(plan.name) + ", version); } };", ""
   ].join("\n"));
   const valhodl = land === "valhodl";
   write(dir, "wrangler.json", {
@@ -98,6 +100,7 @@ export function build(land, stage = "local", expected, previous, dest = output, 
     // The pinned local workerd predates the hosted redirect flag.
     compatibility_flags: stage === "local" ? [] : ["fetch_redirect_error"], workers_dev: false, preview_urls: false,
     assets: { directory: "./public", binding: "ASSETS", run_worker_first: true },
+    limits: { cpu_ms: 50 },
     services: [{ binding: valhodl ? "VALHODL_RECORDS" : "DSB_ADMISSION",
       service: "oogaboogaland-" + stage, entrypoint: valhodl ? "ValhodlRecords" : "RescueAdmission" }],
     durable_objects: { bindings: [{ name: "GAMES", class_name: "NativeGame" }] },

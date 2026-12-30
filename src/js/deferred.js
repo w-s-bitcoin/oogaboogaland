@@ -76,12 +76,51 @@
   };
   // One release per page visit. Fetch only on demand and keep the chosen pair together
   // across partial downloads, even if the operator rolls the land back mid-load.
-  const native = new Map(), pins = new Map();
+  const native = new Map(), pins = new Map(), health = new Map(), stop = new Map();
   if (typeof document !== "undefined" && BL.deferredScripts) {
     const enabled = document.documentElement?.dataset?.nativeLands?.split(",");
     if (enabled?.includes("valhodl")) native.set("keep-scene", "valhodl");
     if (enabled?.includes("dsb")) native.set("dsb", "dsb");
   }
+  const nativeGroup = id => id === "keep" || id === "keephalls" ? "keep-scene" : id;
+  // A prefetched or previously visited scene may already have its script.
+  // An internal door (including the Keep halls) continues the same visit.
+  const admitLand = (from, to, signal) => {
+    const group = nativeGroup(to), path = health.get(group);
+    if (!path || nativeGroup(from) === group) return null;
+    return fetch(path.slice(0, -6) + "entry", { credentials: "omit", redirect: "error", cache: "no-store",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) }).then(response => {
+      if (response.status !== 204) throw Error("Land is unavailable");
+    });
+  };
+  // Watch only the visible visit. A hard stop ends it on the first poll.
+  // Ignore one transport failure and never stack requests or retry on leave.
+  const watchLand = (path, signal, offline) => {
+    if (!path || signal.aborted) return;
+    let misses = 0, timer;
+    const check = async () => {
+      let status = 0;
+      try {
+        const response = await fetch(path, { credentials: "omit", redirect: "error", cache: "no-store",
+          signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]) });
+        status = response.status;
+      } catch { /* bounded retry below */ }
+      if (signal.aborted) return;
+      if (status === 204) misses = 0;
+      else if ((status === 410 || ++misses >= 2) && offline() !== false) return;
+      if (!signal.aborted) timer = setTimeout(check, misses ? 2000 : 8000);
+    };
+    stop.set(path, offline);
+    signal.addEventListener("abort", () => {
+      clearTimeout(timer);
+      if (stop.get(path) === offline) stop.delete(path);
+    }, { once: true });
+    check();
+  };
+  const landStopped = kind => {
+    const group = kind === "keep" ? "keep-scene" : kind === "dsb-rescue" ? "dsb" : null;
+    if (group) stop.get(health.get(group))?.();
+  };
   const selectRelease = async (group) => {
     const land = native.get(group), base = "/api/native-lands/" + land + "/";
     try {
@@ -90,6 +129,7 @@
       const pin = await response.json(), integrity = /^sha256-[a-zA-Z0-9+/]{43}=$/;
       if (pin?.api !== 1 || pin.land !== land || !/^[a-f0-9]{64}$/.test(pin.version) ||
           !integrity.test(pin.script) || !integrity.test(pin.style)) throw Error(`Incompatible ${land} release`);
+      health.set(group, base + pin.version + "/health");
       // An unchanged native client keeps the page's original cache keys,
       // on-demand media and baked Keep. Only a new client needs the new pair.
       const page = document.documentElement.dataset;
@@ -283,5 +323,6 @@
     return target;
   };
   BL.deferred = { load, scene, prefetch, prefetchScene, check, present,
+    watchLand, landStopped, admitLand, landHealth: id => health.get(nativeGroup(id)), nativeLand: id => native.has(nativeGroup(id)),
     get stale() { return stale; }, onStale: (handler) => { staleHandler = handler; if (stale) handler(); }, get pending() { return loading.size; } };
 })();

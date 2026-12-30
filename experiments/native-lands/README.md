@@ -48,6 +48,10 @@ Use the [operator runbook](DEPLOY.md) for automatic discovery, checks, independe
 4. For initial installation, expose the scoped RPC entry points through [Core](core.js), then provision the private land Worker and add the receipt's asset and game bindings to Core. The site build selects the land with `--native-lands=valhodl` or `--native-lands=dsb`. Core serves only the manifest and immutable scene pairs through [the gateway](gateway.js). The browser checks integrity and keeps a single revision per visit. Verify direct links, return, link revocation, proximity, saves, a land outage and rollback on staging.
 5. For routine compatible releases the [deployment command](deploy.mjs) packages the standalone Worker, checks both directions of save compatibility, retains the previous scene assets and switches only the selected service. Each environment requires explicit promotion. A tag or merge alone leaves both running worlds untouched.
 
+## Operations
+
+Use the [private land controls](../land-host/OPERATIONS.md) to inspect capacity, drain, stop or withdraw a release. Core also forwards version-specific visit and health checks. Keep the operator binding off land Workers. Rehearse the controls and a return to ₿IFRÖST before cutover.
+
 ## Game state is a separate cutover
 
 Adding bindings leaves existing game routing in place. A new Durable Object namespace starts empty even with the same game name. [Rehearse the handoff](STATE.md) with populated local stores, interrupted transfers, a fresh restore and a reverse move. The private transfer commands operate on a single named game at a time. The local rehearsal uses synthetic players. Live migration and changes to staging or production routing are still pending.

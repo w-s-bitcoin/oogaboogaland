@@ -136,6 +136,32 @@ test("contract: an authenticated visit belongs to one session, one visible chara
   const oldRelease = (await (await roomRequest()).json()).code;
   env.LAND_TRAVEL_CATALOG.releases[0].file = "updated.html";
   assert.equal((await connect(oldRelease)).status, 403);
+  // A managed release cannot silently fall back to the shared pilot namespace.
+  env.LAND_TRAVEL_CATALOG.releases[0] = { ...coast, repository: "owner/coast", rooms: true, managed: true };
+  assert.equal((await roomRequest()).status, 503);
+  const health = "/api/land-travel/health/coast/" + "a".repeat(64);
+  assert.equal((await request(health)).status, 503);
+  let available = true;
+  env.LAND_COAST_ROOM = { getByName: name => ({
+    reserve(kind, version) {
+      assert.equal(name, "coast");
+      assert.equal(version, "a".repeat(64));
+      return available ? 204 : 410;
+    },
+    fetch(url, init) {
+      forwarded = { key: name, headers: new Headers(init.headers) };
+      return new Response("joined");
+    }
+  }) };
+  assert.equal((await request(health)).status, 204);
+  assert.equal((await connect((await (await roomRequest()).json()).code)).status, 200);
+  assert.equal(forwarded.key, "coast");
+  assert.equal(forwarded.headers.get("x-land-release"), "a".repeat(64));
+  assert.equal(forwarded.headers.has("cookie"), false);
+  available = false;
+  assert.equal((await request(health)).status, 410);
+  assert.equal((await roomRequest()).status, 410);
+  assert.equal((await request("/api/me", { headers: { cookie } })).status, 200);
   env.LAND_TRAVEL_CATALOG = catalog;
   delete env.LAND_ROOMS;
   // A self-hosted operator gets a scoped identity without the OBL room

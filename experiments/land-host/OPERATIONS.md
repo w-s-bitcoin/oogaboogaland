@@ -1,0 +1,81 @@
+# Operating a hosted land
+
+The personal fork builds one service per land. OBL retains control of the gateway, account decisions, chat and deployments. No command below publishes a package or changes a live environment.
+
+| Service | Storage and admission | Release identity |
+| --- | --- | --- |
+| Breakwater | Dedicated R2 bucket and ManagedRoom, with a bounded session check back to Core | SHA-256 of the exact installed HTML |
+| Valhodl | Private scene assets and the Keep game object with its existing records interface | Native manifest version |
+| DSB Land | Private scene assets and the rescue game object with its existing admission interface | Native manifest version |
+
+## Provisioning
+
+For Valhodl and DSB Land follow the [native deployment](../native-lands/DEPLOY.md) and [state transfer](../native-lands/STATE.md) guides. Keep the stable namespaces and venue names. The operator report's `routed` field indicates whether Core has selected that game binding. The original game still owns play before cutover.
+
+For Breakwater, start with a fresh reviewed account build and generate a service outside the served directories. Use a fresh output path each time.
+
+```sh
+node experiments/land-host/managed.mjs untracked/breakwater/isolated/accounts breakwater local untracked/managed-breakwater
+```
+
+The output contains Worker source, a Wrangler configuration and a receipt. The `staging` and `production` build modes require matching HTTPS origins and a managed entry in the reviewed catalog. Keep the approved operator checkout fixed during compilation. Bind the receipt's Durable Object reference on Core, and the service's `LAND_SESSIONS` to Core's `LandSessions`. Use an operator-controlled bucket per land and environment. The object key is the exact file name. Upload with a SHA-256 checksum and verify the size and checksum against the receipt. Only the package service can serve the frame. Never expose a bucket URL or a static fallback that bypasses this service.
+
+Use the generated catalog for the same release on Core. A missing binding or stale digest denies admission. A self-hosted room keeps its builder's endpoint and identity flow. The static preview and legacy shared room lack these controls.
+
+## Operator actions
+
+Bind the [Core entry point](../native-lands/bindings.js) named `LandOperations` only to a trusted, access-controlled operator Worker. The following example calls that private binding. There is no public control URL. Keep the binding and all credentials out of owner repositories, client code and land services.
+
+```js
+const ops = env.LAND_OPERATIONS;
+const reports = await Promise.all(["breakwater", "valhodl", "dsb"].map(id => ops.health(id)));
+const { land, release, revision } = reports[0];
+const result = await ops.command({ land, release, revision, action: "drain" });
+```
+
+Read a fresh report before each edit. A stale revision, wrong release or mismatched land rejects the command. If a write loses its response, read back the mode and revision before acting again.
+
+| Action | Effect |
+| --- | --- |
+| `limits` | Supply a partial `limits` object with nonnegative whole numbers. Drain before lowering capacity below current use. |
+| `drain` | Deny new admissions and package requests while active sockets and their health checks continue. |
+| `stop` | Deny access and end gameplay sockets. The chamber and native clients also check for withdrawal during the visit. Saves and transfer ownership stay in place. |
+| `resume` | Open a non-revoked release. Existing consumption and overload cooldown still apply. |
+| `revoke` | Supply `version` for the digest to withdraw. Withdrawing the current version stops the land. To reopen, install a different approved version, inspect it, then resume. |
+
+The service keeps revocations across restarts and guarded rollbacks. Never restore an older service that predates these controls. Each venue holds up to 64 blocked digests. Migrate the policy before the list fills. A whole-service outage makes the operator report unreachable. Keep traffic off the unavailable service until it is healthy and its policy has been checked. A hard stop cannot recall bytes a browser already downloaded.
+
+## Starting limits
+
+These technical defaults need measurement on staging before selecting a paid plan.
+
+| Per service | Breakwater | Valhodl | DSB Land |
+| --- | ---: | ---: | ---: |
+| Gameplay sockets | 8 | 40 | 64 |
+| Nearby voice seats | 8 | 40 | 64 |
+| Admission attempts per minute | 48 | 240 | 384 |
+| Asset and visit requests per minute | 600 | 600 | 600 |
+| Asset bytes per minute | 512 MiB | 512 MiB | 512 MiB |
+| Incoming messages per second | 640 | 3,200 | 5,120 |
+| Outgoing socket payload per second | 2 MiB | 10 MiB | 16 MiB |
+| Configured Worker CPU time per invocation | 50 ms | 50 ms | 50 ms |
+
+The private limits keys are `seats`, `joins`, `requests`, `assetBytes`, `messages` and `wireBytes`. Breakwater also accepts `voice`. Native nearby voice stays with Core. After cutover, Core's `VALHODL_VOICE_SEATS` and `DSB_VOICE_SEATS` lower the respective limits per Core room. Mutual links, DSB Studio permissions and Ooga Chat stay under their existing policies. Native service reports give `null` for voice occupancy.
+
+A saturated room rejects new seats. A depleted rate budget or three consecutive service errors pause admissions for ten seconds. A depleted minute budget must also roll over. The service reports aggregate denials, drops and errors for the current instance. Check the last overload reason and cooldown alongside the current usage window. Health probes are separate from admission. Active visits check on arrival and every eight seconds while responsive. A withdrawal ends the visit at the next check. Other transport failures require two consecutive misses. Leaving cancels the check.
+
+The counters cover this service's payloads. They exclude transport overhead, already cached content, Core traffic, provider account quotas and shared media costs. Keep a separate provider spending policy and monitor those services. Native scripts still execute as trusted OBL code. Use the sandboxed frame for third-party code.
+
+## Local rehearsal
+
+Use Node 22 with the repository's installed Worker tools. The tests compile offline, create disposable SQLite and R2 stores, and use synthetic accounts on loopback. Point `BREAKWATER_HOST` to a built preview directory containing `games/releases.json` to exercise the full local file. Omitting it uses a small offline frame.
+
+```sh
+BREAKWATER_HOST=untracked/breakwater/isolated/live-test node --test experiments/native-lands/isolation.test.mjs
+node --test experiments/native-lands/{release,state,deploy}.test.mjs worker/test/{land-travel,voice-links,game-host}.test.mjs
+node experiments/land-host/contract.mjs
+```
+
+The rehearsal uses two players in each land. Valhodl and DSB Land use the shared game client, which sends its first heartbeat on open. This lets a player who has never moved complete the close handshake in local workerd. On `stop`, both native clients must receive the offline notice and close cleanly with code `4013` while the other lands stay connected. Both players must be able to rejoin after `resume`.
+
+Before live activation, check real provider CPU and billing metrics, routing, bucket access, monitoring alerts, operator access, full rooms and return travel. Verify a withdrawal in each land with signed-in players and a guest, including a suspended tab. Confirm that menus, mutual links and Studio permissions still work. Test a recovery with the previous guarded release and its existing storage.

@@ -38,13 +38,7 @@ export function landHandler(dir,{sites,releases}) {
     if (file!=="land-"+id+"-"+digest+".html") throw new Error("Changed release: "+id);
     files.set(origin,{path:"/"+file,bytes});
   }
-  const headers={
-    "Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store",
-    "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
-    "Permissions-Policy":"camera=(), microphone=(), geolocation=(), payment=(), fullscreen=()",
-    "Content-Security-Policy":"sandbox allow-scripts allow-pointer-lock; frame-ancestors "+sites.chamber+
-      "; connect-src 'none'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
-  };
+  const headers=landHeaders(sites.chamber);
   const scheme=new URL(sites.lands).protocol;
   return (req,res)=>{
     const release=files.get(scheme+"//"+req.headers.host);
@@ -54,6 +48,16 @@ export function landHandler(dir,{sites,releases}) {
     if (req.headers["sec-fetch-dest"]!=="iframe" || req.headers.cookie || req.headers.authorization) return refuse(403);
     res.writeHead(200,headers);
     res.end(req.method==="HEAD" ? undefined : release.bytes);
+  };
+}
+
+export function landHeaders(chamber) {
+  return {
+    "Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store",
+    "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
+    "Permissions-Policy":"camera=(), microphone=(), geolocation=(), payment=(), fullscreen=()",
+    "Content-Security-Policy":"sandbox allow-scripts allow-pointer-lock; frame-ancestors "+chamber+
+      "; connect-src 'none'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
   };
 }
 

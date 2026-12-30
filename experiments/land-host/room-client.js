@@ -106,6 +106,7 @@ function joinLandRoom(BL,visit,request) {
   function dropped(code) {
     clear();
     if (stopped) return;
+    if (code===4013 && visit.offline) { visit.offline(); return; }
     if (code===4001 || code===4002 || code===4004 || ++attempts>4) {
       send(code===4001 ? "replaced" : code===4002 ? "full" : "offline");
       return;
@@ -154,6 +155,7 @@ function joinLandRoom(BL,visit,request) {
         try { msg=JSON.parse(e.data); } catch { dropped(); return; }
         if (msg?.type==="identify") { identify(msg.challenge); return; }
         if (!admitted) { dropped(4004); return; }
+        if (msg?.type==="voice-full" && joined && voice) { voice.full(); return; }
         if (roomURL && joined && msg?.type==="renewed") return;
         if (msg?.type==="duel") {
           if (joined) duels?.receive(msg,seat);

@@ -1,0 +1,144 @@
+// Create or reopen a separate builder project. The preview only sees a Guest.
+// Serve installed bytes on a second loopback origin, never the project directory.
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { basename, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { Script } from "node:vm";
+import { writeAdapters } from "../player-sdk/build.mjs";
+import { localSites, landHandler } from "../player-sdk/land-server.mjs";
+import { installLands, readLand, validateLand } from "../player-sdk/release.mjs";
+import { loadThree } from "../player-sdk/runtime.mjs";
+import { defaultThree, sdkVersion } from "../player-sdk/versions.mjs";
+
+const help="npm run land -- sunspire [--port=8170]\nA bare name creates a sibling of the SDK checkout. You can also give a folder path. Run again to reopen.";
+const read=name=>readFileSync(new URL(name,import.meta.url),"utf8");
+const cache=fileURLToPath(new URL("../../untracked/land-starter/",import.meta.url));
+
+export function project(dir) {
+  const connected=join(dir,"ooga","connected");
+  if (existsSync(dir)) {
+    if (!lstatSync(dir).isDirectory()) throw Error("Choose a project directory.");
+    if (readdirSync(dir).length) {
+      const ooga=join(dir,"ooga");
+      if (!existsSync(ooga) || !lstatSync(ooga).isDirectory() || !existsSync(connected))
+        throw Error("Folder already contains files. Choose a new name or reopen an existing land.");
+      return {connected,created:false};
+    }
+  }
+
+  const id=basename(dir);
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id) || id.length>48 || id.startsWith("world-"))
+    throw Error("Use a short lower-case land name like sunspire or misty-cove (up to 48 characters, no world- prefix).");
+  const name=id.split("-").map(word=>word[0].toUpperCase()+word.slice(1)).join(" ");
+  const manifest=validateLand({protocol:1,id,name,description:"Light a beacon on a floating island above the clouds.",
+    repository:"your-handle/"+id});
+  const files={"land.json":JSON.stringify(manifest,null,2)+"\n","body.html":read("starter/body.html").replaceAll("LAND_NAME",name),
+    "style.css":read("starter/style.css"),"game.js":read("starter/game.js")};
+  mkdirSync(connected,{recursive:true});
+  for (const [file,data] of Object.entries(files)) writeFileSync(join(connected,file),data,{flag:"wx"});
+  writeFileSync(join(dir,"README.md"),read("starter/README.md").replaceAll("LAND_NAME",name).replaceAll("LAND_ID",id),{flag:"wx"});
+  return {connected,created:true};
+}
+
+function preview(connected,sites,runtime) {
+  const pkg=readLand(connected);
+  const dir=mkdtempSync(join(cache,"preview-"));
+  try {
+    const releases=installLands(dir,[pkg],runtime,sites);
+    const [{id,slug=id,origin,file}]=releases;
+    const src=origin+"/"+file;
+    // Only validated routes and the installer-generated filename enter the parent.
+    const html=read("starter-host.html").replace("FRAME_URL",src).replace("LAND_ID",id);
+    return {html,src,path:"/x/"+slug,serve:landHandler(dir,{sites,releases})};
+  } catch (error) {
+    // Give the author a line in their file rather than in the combined SDK.
+    if (error instanceof SyntaxError) new Script(pkg.script,{filename:join(connected,"game.js")});
+    throw error;
+  } finally { rmSync(dir,{recursive:true,force:true}); }
+}
+
+function diagnostic(error) {
+  if (error instanceof SyntaxError && error.stack.includes("game.js:"))
+    return error.stack.split("\n").slice(0,5).join("\n");
+  return error.message;
+}
+
+// Reserve both origins before publishing a URL. Concurrent previews keep their own ports.
+export async function listenPair(requested) {
+  for (let port=requested ?? 8170; ; port+=2) {
+    const sites=localSites(port), host=createServer(), games=createServer();
+    try {
+      await once(host.listen(port,"127.0.0.1"),"listening");
+      await once(games.listen(port+1,"127.0.0.1"),"listening");
+      host.once("close",()=>games.close());
+      return {host,games,sites};
+    } catch (error) {
+      if (host.listening) host.close();
+      if (games.listening) games.close();
+      if (error.code!=="EADDRINUSE") throw error;
+      if (requested!==undefined || port>=8230) throw Error("Preview port in use. Choose another pair with --port or omit it.");
+    }
+  }
+}
+
+export async function start(dir,port) {
+  const started=performance.now();
+  const {host,games,sites}=await listenPair(port);
+  try { return serveProject(dir,host,games,sites,started); }
+  catch (error) { host.close(); throw error; }
+}
+
+function serveProject(dir,host,games,sites,started) {
+  const address=new URL(sites.chamber).host;
+  const {connected,created}=project(dir);
+  console.log(created ? "Created" : "Reopening",dir);
+  mkdirSync(cache,{recursive:true});
+  console.log("Preparing SDK",sdkVersion,"and Three.js",defaultThree);
+  const three=loadThree(cache).script, adapters=writeAdapters(cache);
+  const build=()=>preview(connected,sites,(_,combat)=>three+"\n;\n"+adapters.get(combat));
+  let current=build();
+  games.on("request",(req,res)=>current.serve(req,res));
+  host.on("request",(req,res)=>{
+    const send=(status,body,type="text/plain")=>{
+      res.writeHead(status,{"Content-Type":type+"; charset=utf-8","Cache-Control":"no-store",
+        "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
+        "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; "+
+          "base-uri 'none'; frame-ancestors 'none'; frame-src "+current.src});
+      res.end(body);
+    };
+    if (req.headers.host!==address || req.method!=="GET") return send(403,"Forbidden");
+    if (req.url==="/guest.js") return send(200,read("starter-host.js"),"text/javascript");
+    if (req.url==="/guest.css") return send(200,read("starter-host.css"),"text/css");
+    if (req.url!=="/" && req.url!==current.path) return send(404,"No such preview");
+    try { current=build(); }
+    catch (error) {
+      const message=diagnostic(error);
+      console.error(message);
+      return send(422,message+"\n\nFix the project and refresh this page.");
+    }
+    send(200,current.html,"text/html");
+  });
+  const url=sites.chamber+current.path;
+  console.log("\n  Unofficial local preview  "+url+"\n  Edit "+join(connected,"game.js")+
+    "\n  Ready in "+((performance.now()-started)/1000).toFixed(1)+"s. Save and refresh to play. Ctrl+C stops both servers.\n");
+  return {url,host};
+}
+
+if (process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
+  try {
+    const {values,positionals}=parseArgs({allowPositionals:true,options:{port:{type:"string"},help:{type:"boolean"}}});
+    if (values.help) console.log(help);
+    else {
+      const [target]=positionals;
+      if (positionals.length!==1 || !target) throw Error(help);
+      const dir=resolve(target===basename(target) ? ".." : ".",target);
+      await start(dir,values.port===undefined ? undefined : Number(values.port));
+    }
+  } catch (error) {
+    console.error(diagnostic(error));
+    process.exitCode=1;
+  }
+}

@@ -1,6 +1,8 @@
 # OBL player SDK
 
-[Play Breakwater through ₿IFRÖST](../land-host/README.md) · [Connect another land](BUILDERS.md)
+[Create a playable land](BUILDERS.md#create-a-playable-land) · [Play Breakwater through ₿IFRÖST](../land-host/README.md) · [Connect another land](BUILDERS.md#start-with-an-existing-game)
+
+From this checkout run `npm run land -- sunspire` to create a sibling project and play it locally as Guest. Change the example's `game.js`, save and refresh.
 
 This unofficial pilot uses OBL’s pilot, controls, crew, pet movement, camera, character validator, body renewal, wardrobe, hat fitting, personal motions and auras. The host installs reviewed local packages. Solo play remains the default. [Test a shared room](../land-host/README.md#two-player-room-preview) with two local visitors.
 

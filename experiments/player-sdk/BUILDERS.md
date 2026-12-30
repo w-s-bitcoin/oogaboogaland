@@ -2,7 +2,19 @@
 
 This unofficial pilot runs on the [personal fork](https://github.com/w-s-bitcoin/oogaboogaland/tree/codex/three-land). [Breakwater](https://github.com/w-s-bitcoin/breakwater) is a separate example repository. You can test your own land without changing OBL source or publishing anything.
 
-**First visit.** Put `land.json`, `body.html`, `style.css` and `game.js` in `ooga/connected/`. Start solo. Connect your scene with `attachOogaGame` and get one Ooga walking on your terrain. Try one local interaction such as ringing a bell. You can skip the sections on servers, voice, streaming and releases for that first visit.
+## Create a playable land
+
+From the root of the SDK checkout on `codex/three-land`, use Node 22, npm and tar. The first run needs access to npm for the pinned Three.js archive.
+
+```sh
+npm run land -- sunspire
+```
+
+Open the printed local URL. You should see a Guest Ooga on a floating island. Press **Enter** or choose **Walk to beacon**, then **Light beacon**. Try changing `beaconColor` in `../sunspire/ooga/connected/game.js`, save and refresh. No account or full OBL build is needed.
+
+The command creates a separate folder beside the SDK checkout. Run the same command again to reopen it without overwriting edits. You can pass a folder path instead, including an empty directory or an existing land with an `ooga/connected/` package. Use a lower-case name like `misty-cove` for new folders. Ctrl+C stops both local servers. Each preview finds two free consecutive loopback ports. To choose a fixed pair use `npm run land -- misty-cove --port=8180`.
+
+The generated [game](../land-host/starter/game.js) gives you a scene, terrain limits, a local interaction and the SDK camera and controls. Keep the four files in `ooga/connected/`. Replace `your-handle` in `land.json` with your repository owner before sharing. The starter only runs a local guest visit. To try your character and the real chamber flow, use the [local installer](#try-the-listing-locally) with `--land=../sunspire/ooga/connected`.
 
 You own the scenery, puzzles, NPCs and local game rules. The SDK supplies visitor movement, camera, controls and appearance. For shared outcomes such as who wins a race, use a supported server rule or run your own room service. A connected game cannot install arbitrary code in the OBL backend.
 

@@ -1,0 +1,172 @@
+// Start here. The installer supplies THREE, attachOogaGame and the shared controls.
+(() => {
+  "use strict";
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera();
+  const renderer = new THREE.WebGLRenderer({canvas:document.getElementById("view"), antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+
+  const beaconColor = 0xffb332;
+  const objective = document.getElementById("objective");
+  const path = [{x:0, z:-2.5}];
+  const world = new THREE.Group();
+  scene.add(world);
+  const materials = new Map();
+  const stone = new THREE.CylinderGeometry(1, 1, 1, 10);
+  const cliff = new THREE.CylinderGeometry(1, .15, 1, 10);
+  const peak = new THREE.ConeGeometry(1, 1, 7);
+  const gem = new THREE.OctahedronGeometry();
+  const hoop = new THREE.TorusGeometry(1, .04, 6, 48);
+  const sky = new THREE.SphereGeometry(1, 48, 64);
+  const meadow = makeMeadow();
+  const {crystal, ring, light} = makeIsland();
+
+  // Change this interaction to give your land its own objective.
+  let lit = false, time = 0;
+  const near = v => Math.hypot(v.position.x, v.position.z + 4) < 2.4;
+  attachOogaGame(THREE, {
+    scene, camera, renderer,
+    spawn: {x:0, z:5},
+    rules: {pets:true, weapons:"none", jetpack:false, abilities:false},
+    groundAt: () => 0,
+    walkable: (x0,z0,x,z) => Math.hypot(x,z) < 10.8 && Math.hypot(x,z+4) > 1.1,
+    ready(v) {
+      // A fresh sandbox can start with focus on the document until the first gesture.
+      // The SDK already handles Enter on the canvas. Leave focused buttons alone.
+      document.addEventListener("keydown", e => {
+        if (e.target === document.body && e.key === "Enter" && !e.repeat &&
+            !e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey && v.actions.interact()) e.preventDefault();
+      }, {signal:v.signal});
+    },
+    action: {
+      label: v => near(v) ? (lit ? "Dim beacon" : "Light beacon") : v.walking ? "Stop" : "Walk to beacon",
+      run(v) {
+        if (!near(v)) return v.walking ? v.stop() : v.walk(path);
+        v.stop();
+        lit = !lit;
+        light.intensity = lit ? 28 : 0;
+        crystal.material.emissive.setHex(lit ? beaconColor : 0);
+        objective.textContent = lit ? "Beacon lit" : "Light the beacon";
+      }
+    },
+    frame(dt) {
+      time += dt;
+      crystal.rotation.y += dt * (lit ? 2 : .6);
+      crystal.position.y = 1.95 + .12 * Math.sin(time * 2);
+      ring.rotation.y = .5 * Math.sin(time) + (lit ? time : 0);
+      renderer.render(scene, camera);
+    },
+    dispose() {
+      for (const material of materials.values()) material.dispose();
+      for (const geometry of [stone, cliff, peak, gem, hoop, sky]) geometry.dispose();
+      meadow.dispose();
+      scene.remove(world);
+      sun.dispose();
+      light.dispose();
+    }
+  });
+
+  // Scenery below uses only local geometry. Reuse a shape and material for each color.
+  function shape(geometry, color, x,y,z, width,height,depth=width) {
+    if (!materials.has(color)) materials.set(color, new THREE.MeshStandardMaterial({color,flatShading:true}));
+    const mesh = new THREE.Mesh(geometry, materials.get(color));
+    mesh.scale.set(width,height,depth);
+    mesh.position.set(x,y,z);
+    mesh.castShadow = mesh.receiveShadow = true;
+    world.add(mesh);
+    return mesh;
+  }
+
+  function pine(x,y,z,s) {
+    shape(stone,0x583938, x,y+s*.7,z, s*.14,s*1.4);
+    shape(peak,0x17535b, x,y+s*1.5,z, s,s*2);
+    shape(peak,0x28726a, x,y+s*2.3,z, s*.76,s*1.9);
+    shape(peak,0x469170, x,y+s*3,z, s*.5,s*1.5);
+  }
+
+  // A single draw call for the tufts and wildflowers. Leave the centre path open.
+  function makeMeadow() {
+    const material = new THREE.MeshStandardMaterial({flatShading:true});
+    materials.set("meadow", material);
+    const grass = new THREE.InstancedMesh(gem, material, 2400);
+    const stem = new THREE.Object3D(), color = new THREE.Color();
+    for (let i=0; i<grass.count; i++) {
+      const r = 10.8 * Math.sqrt((i+1)/grass.count), a = i * 2.4;
+      const x = Math.sin(a)*r, z = Math.cos(a)*r;
+      const flower = i%9 === 0, height = .08 + .06*Math.sin(i*17);
+      stem.position.set(x + Math.sign(x)*1.45*(1-r/11), flower ? .16 : height, z);
+      stem.rotation.z = .45*Math.sin(i);
+      stem.scale.set(.046,flower ? .07 : height,.05);
+      stem.updateMatrix();
+      grass.setMatrixAt(i,stem.matrix);
+      grass.setColorAt(i,color.setHex(flower ? (i%2 ? 0xffb734 : 0xffebe1) : (i%2 ? 0x478c53 : 0x9ac759)));
+    }
+    grass.receiveShadow = true;
+    world.add(grass);
+    return grass;
+  }
+
+  function makeSky() {
+    const positions = sky.attributes.position, colors = new Float32Array(positions.count*3);
+    const zenith = new THREE.Color(0x3989be), tint = new THREE.Color();
+    for (let i=0; i<positions.count; i++) {
+      tint.setHex(0xffd7a9).lerp(zenith, THREE.MathUtils.smoothstep(positions.getY(i), -.19, .1));
+      tint.toArray(colors, i*3);
+    }
+    sky.setAttribute("color", new THREE.BufferAttribute(colors,3));
+    const haze = new THREE.MeshBasicMaterial({vertexColors:true, fog:false, side:THREE.BackSide});
+    const glow = new THREE.MeshBasicMaterial({color:0xfffae0, fog:false});
+    materials.set("sky", haze);
+    materials.set("sun", glow);
+    const dome = new THREE.Mesh(sky,haze), disc = new THREE.Mesh(sky,glow);
+    dome.scale.setScalar(180);
+    disc.position.set(22,-8,-125);
+    disc.scale.setScalar(7);
+    world.add(dome,disc);
+  }
+
+  function makeIsland() {
+    makeSky();
+    scene.fog = new THREE.FogExp2(0xffd1ac, .018);
+    scene.add(new THREE.HemisphereLight(0xfff7ee, 0x9382ab, 1.7));
+    shape(cliff,0x5e484e, 0,-6,0, 12,11);
+    shape(stone,0x70ab5c, 0,-.38,0, 12,.76);
+    for (let i=0; i<12; i++) {
+      const a = i * Math.PI / 6;
+      if (i !== 6 && i !== 0) pine(Math.sin(a)*11.3,0,Math.cos(a)*11.3, .73 + i%4*.22);
+      const x = Math.sin(a+.2)*8.6, z = Math.cos(a+.2)*8.6;
+      shape(gem,0x607080, x,0,z, .87,.76,.68);
+      shape(gem,0x869695, x+.69,0,z+.35, .54,.43,.51);
+    }
+    for (let i=0; i<12; i++) {
+      const a = (i+.5) * Math.PI / 6, r = 35 + (i%3)*9;
+      const x = Math.sin(a)*r, z = Math.cos(a)*r, y = (i%5)*1.5-7;
+      shape(cliff,0x54405b, x,y-6,z, 6,12);
+      shape(stone,0x558c73, x,y,z, 6,.65);
+      pine(x,y,z,1.3);
+      pine(x+2,y,z+1,.75);
+    }
+    for (let i=0; i<8; i++) {
+      shape(stone,0xe5c79c, Math.sin(i)*.24,0,4-i, .93,.06,.41);
+    }
+    shape(stone,0x504054, 0,.16,-4, 1,.32);
+    shape(stone,0xe8a13b, 0,.36,-4, .83,.1);
+    shape(stone,0x534761, 0,.57,-4, .63,.33);
+    const ring = shape(hoop,0xf5ad3e, 0,1.95,-4, 1.08,1.08);
+    const crystal = shape(gem,beaconColor, 0,1.95,-4, .44,.78);
+    const light = new THREE.PointLight(beaconColor,0,8);
+    light.position.set(0,2,-3.2);
+    world.add(light);
+    return {crystal,ring,light};
+  }
+
+  const sun = new THREE.DirectionalLight(0xffe4b0, 2.3);
+  sun.position.set(8,14,-6);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024,1024);
+  Object.assign(sun.shadow.camera, {left:-13,right:13,top:13,bottom:-13});
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.normalBias = .035;
+  scene.add(sun);
+})();

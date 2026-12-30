@@ -19,6 +19,27 @@
     <button id="solo">Visit solo</button>
     <button id="guest">Play as Guest</button>
   </main>
+  <aside aria-label="Shared room">
+    <button id="other" aria-controls="player-card" aria-expanded="false" hidden></button>
+    <section id="player-card" aria-label="Selected player" hidden>
+      <button id="profile" aria-expanded="false" aria-controls="player-info">Profile</button>
+      <button id="challenge">Duel</button>
+      <button id="mute">Mute</button>
+      <label>Volume <input id="volume" type="range" min="0" max="100" value="100"></label>
+      <div id="player-info" hidden></div>
+    </section>
+    <section id="land-voice" aria-label="Nearby voice" hidden>
+      <div id="land-voice-state" role="status" hidden></div>
+      <div id="land-voice-test" hidden></div>
+      <button type="button" class="menu-button" id="land-listen">Join voice</button>
+      <button type="button" class="menu-button" id="land-mic" hidden>Turn mic on</button>
+      <button type="button" class="menu-button" id="land-hang-up" hidden>Leave voice</button>
+    </section>
+    <section id="land-duels" aria-label="Duels" hidden>
+      <div id="land-duel-status" role="status" aria-atomic="true"></div>
+      <div id="land-duel-actions"></div>
+    </section>
+  </aside>
   <script src="/guest.js"></script>
 </body>
 </html>

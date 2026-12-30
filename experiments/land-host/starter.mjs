@@ -15,14 +15,16 @@ import { installLands, readLand, validateLand } from "../player-sdk/release.mjs"
 import { defaultThree, sdkVersion } from "../player-sdk/versions.mjs";
 
 // The CLI can change without repinning games to a different SDK.
-export const starterVersion="1.4.1";
+export const starterVersion="1.4.2";
 const command=packaged ? "npx --offline --yes ./create-obl-land-"+starterVersion+".tgz" : "npm run land --";
-const help=command+" sunspire [--multiplayer] [--port=8170]\n"+
-  "Add --multiplayer for two local accounts and a verified room (Node 22.13+ and Deno 2).\nA bare name creates a folder "+
+const help=command+" sunspire [--multiplayer] [--voice | --voice-test] [--duels] [--port=8170]\n"+
+  "Use --multiplayer for two local accounts and a verified room (Node 22.13+ and Deno 2).\n"+
+  "--voice, --voice-test (silent test tones) and --duels each enable multiplayer.\nA bare name creates a folder "+
   (packaged ? "in the current directory." : "beside the SDK checkout.")+" You can also give a folder path. Run again to reopen.";
 const read=name=>readFileSync(new URL(name,import.meta.url),"utf8");
 
-export function project(dir,multiplayer=false) {
+export function project(dir,multiplayer=false,{voice,duels}={}) {
+  if (voice || duels) multiplayer=true;
   const connected=join(dir,"ooga","connected");
   if (existsSync(dir)) {
     if (!lstatSync(dir).isDirectory()) throw Error("Choose a project directory.");
@@ -39,7 +41,9 @@ export function project(dir,multiplayer=false) {
     throw Error("Use a short lower-case land name like sunspire or misty-cove (up to 48 characters, no world- prefix).");
   const name=id.split("-").map(word=>word[0].toUpperCase()+word.slice(1)).join(" ");
   const manifest=validateLand({protocol:1,id,name,description:"Light a beacon on a floating island above the clouds.",
-    repository:"your-handle/"+id,...(multiplayer ? {multiplayer:true} : {})});
+    repository:"your-handle/"+id,...(multiplayer ? {multiplayer:true} : {}),
+    ...(voice ? {proximityVoice:true} : {}),
+    ...(duels ? {duelArena:{name:"Beacon Meadow",x:[-4,4],z:[-1,6.5],floor:0}} : {})});
   const files={"land.json":JSON.stringify(manifest,null,2)+"\n","body.html":read("starter/body.html").replaceAll("LAND_NAME",name),
     "style.css":read("starter/style.css"),"game.js":read("starter/game.js")};
   mkdirSync(connected,{recursive:true});
@@ -90,26 +94,29 @@ export async function listenPair(requested) {
   }
 }
 
-export async function start(dir,port,multiplayer=false) {
+export async function start(dir,port,multiplayer=false,options={}) {
+  const features={voice:!!(options.voice || options.voiceTest),duels:!!options.duels,voiceTest:!!options.voiceTest};
   const started=performance.now();
   const {host,games,sites}=await listenPair(port);
-  try { return await serveProject(dir,host,games,sites,started,multiplayer); }
+  try { return await serveProject(dir,host,games,sites,started,multiplayer || features.voice || features.duels,features); }
   catch (error) { host.close(); throw error; }
 }
 
-async function serveProject(dir,host,games,sites,started,multiplayer) {
+async function serveProject(dir,host,games,sites,started,multiplayer,features) {
   const address=new URL(sites.chamber).host;
-  const {connected,created}=project(dir,multiplayer);
+  const {connected,created}=project(dir,multiplayer,features);
   console.log(created ? "Created" : "Reopening",dir);
   console.log("Preparing SDK",sdkVersion,"and Three.js",defaultThree);
   const {three,adapters}=starterAssets();
   const build=()=>preview(connected,sites,(_,combat)=>three+"\n;\n"+adapters.get(combat));
   let current=build();
-  const travel=multiplayer && await (await import("./starter-travel.mjs")).starterTravel(host,sites.chamber);
+  const travel=multiplayer && await (await import("./starter-travel.mjs")).starterTravel(host,sites.chamber,features);
   if (travel) await travel.install(current.release);
   // All account and room traffic belongs to the parent. The sandbox only
   // sees the normal SDK visitor and public snapshots over its MessagePort.
   const scripts=travel ? [read("../../worker/src/land-wire.js").replaceAll("export ",""),
+    features.voice ? read("voice-panel.js") : "",features.duels ? read("duel-panel.js") : "",
+    read("starter-panel.js"),
     read("travel.js"),read("room-client.js"),read("starter-host.js")].join("\n;\n") : read("starter-host.js");
   let refreshing;
   async function refresh() {
@@ -121,6 +128,7 @@ async function serveProject(dir,host,games,sites,started,multiplayer) {
   host.on("request",async(req,res)=>{
     const send=(status,body,type="text/plain")=>{
       res.writeHead(status,{"Content-Type":type+"; charset=utf-8","Cache-Control":"no-store",
+        "Permissions-Policy":"camera=(), geolocation=(), microphone="+(features.voice && !features.voiceTest ? "(self)" : "()"),
         "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
         "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; "+
           (travel ? "connect-src 'self' "+travel.roomURL+"; " : "")+
@@ -130,6 +138,7 @@ async function serveProject(dir,host,games,sites,started,multiplayer) {
     if (req.headers.host!==address) return send(403,"Forbidden");
     if (travel && req.method==="POST") return travel.post(req,send);
     if (req.method!=="GET") return send(403,"Forbidden");
+    if (features.voice && req.url==="/land-voice.js") return send(200,read("../player-sdk/land-voice.js"),"text/javascript");
     if (req.url==="/guest.js") return send(200,scripts,"text/javascript");
     if (req.url==="/guest.css") return send(200,read("starter-host.css"),"text/css");
     const user=travel && travel.users.find(u=>req.url===u.path+current.path);
@@ -146,18 +155,22 @@ async function serveProject(dir,host,games,sites,started,multiplayer) {
     let html=current.html;
     if (user) {
       res.setHeader("Set-Cookie",user.cookie);
-      const info={handle:user.login,prefix:user.prefix,roomURL:travel.roomURL,path:current.path};
+      const info={handle:user.login,prefix:user.prefix,roomURL:travel.roomURL,path:current.path,
+        voice:features.voice,duels:features.duels ? current.release.duelArena : null,
+        tone:features.voiceTest ? (user===travel.users[0] ? 500 : 750) : 0};
       html=html.replace("<body>",'<body data-preview="'+Buffer.from(JSON.stringify(info)).toString("base64")+'">');
     }
     send(200,html,"text/html");
   });
   const url=sites.chamber+current.path;
   console.log("\n  Unofficial local preview  "+url+"\n  Edit "+join(connected,"game.js")+
-    "\n  Ready in "+((performance.now()-started)/1000).toFixed(1)+"s. Save and refresh to play. Ctrl+C stops both servers.\n");
+    "\n  Ready in "+((performance.now()-started)/1000).toFixed(1)+"s. Save and refresh to play. Ctrl+C stops the preview.\n");
   const players=travel ? travel.users.map(user=>sites.chamber+user.path+current.path) : [];
   if (travel) {
     console.log("Local test accounts only. Open both links and choose Join shared room.");
     for (const [i,link] of players.entries()) console.log("  "+travel.users[i].login+"  "+link);
+    if (features.voiceTest) console.log("Voice test uses silent tones. Microphone access is disabled.");
+    if (features.duels) console.log("Select the other player to challenge them in "+current.release.duelArena.name+".");
     if (!current.release.multiplayer) console.log("Preview only. Set multiplayer to true in land.json to request hosted rooms.");
   }
   return {url,host,players};
@@ -166,13 +179,15 @@ async function serveProject(dir,host,games,sites,started,multiplayer) {
 if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1])===fileURLToPath(import.meta.url)) {
   try {
     const {values,positionals}=parseArgs({allowPositionals:true,options:{
-      port:{type:"string"},help:{type:"boolean"},multiplayer:{type:"boolean"}}});
+      port:{type:"string"},help:{type:"boolean"},multiplayer:{type:"boolean"},
+      voice:{type:"boolean"},"voice-test":{type:"boolean"},duels:{type:"boolean"}}});
     if (values.help) console.log(help);
     else {
       const [target]=positionals;
       if (positionals.length!==1 || !target) throw Error(help);
       const dir=resolve(!packaged && target===basename(target) ? ".." : ".",target);
-      await start(dir,values.port===undefined ? undefined : Number(values.port),values.multiplayer);
+      await start(dir,values.port===undefined ? undefined : Number(values.port),values.multiplayer,
+        {voice:values.voice,voiceTest:values["voice-test"],duels:values.duels});
     }
   } catch (error) {
     console.error(diagnostic(error));

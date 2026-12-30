@@ -7,7 +7,7 @@ This unofficial pilot runs on the [personal fork](https://github.com/w-s-bitcoin
 Use Node 22 or later with npm. Get the starter archive and its SHA-256 checksum from the pilot maintainer. Check the digest against a trusted copy before running it. From the folder containing the archive, run
 
 ```sh
-npx --offline --yes ./create-obl-land-1.4.1.tgz sunspire
+npx --offline --yes ./create-obl-land-1.4.2.tgz sunspire
 ```
 
 Open the printed local URL. You should see a Guest Ooga on a floating island. Press **Enter** or choose **Walk to beacon**, then **Light beacon**. Change `beaconColor` in `sunspire/ooga/connected/game.js`, save and refresh. The archive includes the SDK, the pinned Three.js runtime and the local preview. No OBL checkout, account or internet connection is needed to play.
@@ -25,7 +25,7 @@ You own the scenery, puzzles, NPCs and local game rules. The SDK supplies visito
 With Node 22.13+ and Deno 2 on your PATH, start a fresh project or reopen an existing one.
 
 ```sh
-npx --offline --yes ./create-obl-land-1.4.1.tgz sunspire --multiplayer
+npx --offline --yes ./create-obl-land-1.4.2.tgz sunspire --multiplayer
 ```
 
 Open the two printed player links in separate tabs of the same browser. Choose **Join shared room** in each. Move one Ooga and watch the other tab. Light the beacon, then flash it. The room remembers the light for late arrivals and relays each flash once. Refresh either tab and rejoin while the other stays. The beacon resets once everyone leaves. **Visit solo** uses the test Ooga without a room. **Play as Guest** skips account travel.
@@ -33,6 +33,18 @@ Open the two printed player links in separate tabs of the same browser. Choose *
 The launcher creates two temporary accounts in memory. The host uses the OBL travel handler to exchange a one-time grant. The separate WebSocket room verifies a signed proof for each connection and asks for renewals. Only the host handles session cookies and proofs. The game receives `arrival.mode === "local"` and public SDK updates. Anyone on this machine can open the test links. Keep this fixture on loopback. It never signs in to GitHub or connects to live OBL.
 
 New projects created with the flag declare `"multiplayer": true` in `land.json`. For an existing project with no declaration the flag enables a local trial only. Explicit `false` disables it. File edits that change the installed release start a fresh room. Refresh both tabs to rejoin. Hosted rooms still require operator approval.
+
+### Try proximity voice and duels
+
+```sh
+npx --offline --yes ./create-obl-land-1.4.2.tgz pine-crest --voice-test --duels
+```
+
+Each feature enables multiplayer. Repeat the flags when reopening. On creation the launcher adds the selected features to `land.json`. Existing projects keep their files and must declare [voice](#proximity-voice) or a `duelArena` before enabling them. Launching with `--multiplayer` alone keeps both off.
+
+Join voice in both tabs and turn on the two test senders. Each should receive the opposite tone within 12 metres and fall silent outside that distance. Audio output and microphone access are disabled in this test. Use `--voice` for real audio. Joining is listen-only until the player enables their mic.
+
+Select the other Ooga or their name at spawn. The host provides a local profile, volume, mute and a **Duel** invitation. The example calls `visit.room.select(id)` with a public roster ID to request the menu. Only the host can send a challenge or accept one. The example uses `duelChanged` to show the approved arena and equip weapons while the match is active. Try **V** for primary swings, **1** and **2** to switch weapons and **Yield** to return to the beacon. The room determines health and results.
 
 ## Start with an existing game
 
@@ -364,7 +376,7 @@ Set `primaryCombat` to keep a shared swing while updating other parts of the SDK
 | 2 · heavy | 60 ms | 320 ms | 14 / 28 charged | 4 / 10 |
 | 3 · combo | 200 / 220 / 550 ms | 500 ms, 550 after a spin | 17 / 17 / 34 | 4 / 6 |
 
-Tap for a slash, backhand and spinning finisher. A single early tap waits for the next cut. A held press waits for release. A gap of 1.1 seconds starts a new chain. The room counts attacks and awards the finisher. It ignores the time a button was held in revision 3.
+Tap for a slash, backhand and spinning finisher. A single early tap waits for the next cut. A held press waits for release. The room counts consecutive contacts and awards the finisher. A miss, weapon swap or gap of 1.1 seconds resets the chain. Revision 3 allows up to 100 ms of early delivery across the chain and ignores how long a button was held.
 
 The release selects the adapter for both visitors. Standalone builds use `ooga-three-1.mjs` for the default, `ooga-three-1-combat-1.mjs` for classic or `ooga-three-1-combat-2.mjs` for heavy. When managing your own sign-in, pass the adapter's `oogaPrimaryCombat` to `createLandRoom` as `primaryCombat`. Verified rooms use the reviewed release automatically. Deploy the matching room service first.
 

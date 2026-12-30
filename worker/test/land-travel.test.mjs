@@ -579,7 +579,7 @@ test("rule: simultaneous rooms judge the same swings by their own attack delay a
   assert.throws(()=>pier(true,99),/Unsupported primary combat/);
 });
 
-test("rule: the room counts three releases per combo and resets after a pause or swap",()=>{
+test("rule: the room counts three contacts per combo and resets after a pause, miss or swap",()=>{
   const {a,b,send,offer,pose}=pier(true,3), id=offer(0);
   send(b,{duel:"accept",id},50);
   const strike={duel:"attack",id,input:"swing"};
@@ -591,6 +591,23 @@ test("rule: the room counts three releases per combo and resets after a pause or
     assert.equal(b.last.hp,hp);
     assert.equal(a.last.opponentHP,hp);
   }
+  // Allow a compressed delivery once. A second early cut cannot spend
+  // the same 100 ms.
+  const pair=pier(true,3), duel=pair.offer(0);
+  pair.send(pair.b,{duel:"accept",id:duel},50);
+  for (const [now,z,hp] of [[3200,3,83],[3600,3,66],[4000,3,66],[4100,3,32],[4700,7,32],[5200,3,15]]) {
+    pair.pose(pair.a,now,1); pair.pose(pair.b,now,z);
+    pair.send(pair.a,{duel:"attack",id:duel,input:"swing"},now);
+    assert.equal(pair.b.last.hp,hp);
+  }
+  // The first miss cannot bank a spinning finisher on the second contact.
+  const miss=pier(true,3), match=miss.offer(0);
+  miss.send(miss.b,{duel:"accept",id:match},50);
+  for (const [now,z] of [[3200,7],[3700,3],[4200,3]]) {
+    miss.pose(miss.a,now,1); miss.pose(miss.b,now,z);
+    miss.send(miss.a,{duel:"attack",id:match,input:"swing"},now);
+  }
+  assert.equal(miss.b.last.hp,66);
 });
 
 test("playthrough: close fights take five clean cuts or 25 body shots, with misses and precision counted",()=>{

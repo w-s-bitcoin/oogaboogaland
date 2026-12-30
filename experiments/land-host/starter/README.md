@@ -15,4 +15,20 @@ With Node 22.13+ and Deno 2, run `LAND_COMMAND LAND_ID --multiplayer`. Open both
 
 The host signs in two disposable test accounts on this machine. **Visit solo** skips the room and **Play as Guest** skips authentication. No GitHub or live OBL connection is needed. The game receives a local arrival and public room events. Leave account handling, network calls and the pinned Three.js runtime to the host.
 
-Set `"multiplayer": true` in `land.json` to request a hosted room. See the [builder guide](https://github.com/w-s-bitcoin/oogaboogaland/blob/codex/three-land/experiments/player-sdk/BUILDERS.md) for ₿IFRÖST and optional features. Publishing is separate.
+## Talk and duel
+
+Run `LAND_COMMAND LAND_ID --voice --duels` to enable both features. Either flag starts multiplayer. Repeat the flags when reopening the preview. The starter only writes the corresponding declarations when it creates a new land. For an existing land, add the fields you want to `land.json` and adapt the game's `duelChanged` callback to equip weapons during matches.
+
+```json
+{
+  "multiplayer": true,
+  "proximityVoice": true,
+  "duelArena": {"name":"Beacon Meadow","x":[-4,4],"z":[-1,6.5],"floor":0}
+}
+```
+
+Choose **Join voice** to listen. **Turn mic on** enables speaking. Anyone participating within 12 metres can hear you. Select the other Ooga or their name to mute them or adjust volume. To try both tabs without microphone access or feedback, replace `--voice` with `--voice-test`. Choose **Send tone** in each tab, check that each receives the other frequency and walk apart until both show **Silent**.
+
+Near spawn, select the other Ooga and choose **Duel**. Once they accept, stay inside the gold boundary. Tap **V** in rhythm for a three-hit combo and use **1** and **2** to switch weapons. The server checks attacks and scores the match. **Yield** ends it early. Outside a match the meadow stays peaceful.
+
+See the [builder guide](https://github.com/w-s-bitcoin/oogaboogaland/blob/codex/three-land/experiments/player-sdk/BUILDERS.md) for ₿IFRÖST and hosted rooms. Publishing is separate.

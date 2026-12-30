@@ -104,6 +104,7 @@ function joinLandRoom(BL,visit,request) {
     visit.broadcast=null;
     if (voice) voice.reset();
     duels?.reset();
+    visit.rosterChanged?.(null);
     joined=false;
     seat=null;
     activated=pulseNext=0;
@@ -238,6 +239,7 @@ function joinLandRoom(BL,visit,request) {
         if (visit.release.stream && visit.shell && !roomURL && !visit.broadcast)
           visit.broadcast=landBroadcast(BL,visit);
         duels?.roster();
+        visit.rosterChanged?.(peers,voice,duels);
         if (greeting) visit.refreshLook();
       };
     } catch (error) { if (!signal.aborted) dropped(undefined,error?.status); }

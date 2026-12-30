@@ -24,19 +24,21 @@ function landDuelPanel(visit,peers,send) {
   function idle() {
     clear();
     current=challenged=accepted=null;
-    panel.hidden=!peers.size;
-    if (peers.size) button("Duel",choose);
+    panel.hidden=!peers.size || !!visit.selectPlayer;
+    if (!panel.hidden) button("Duel",choose);
+  }
+  function challenge(id) {
+    if (current || !peers.has(id)) return;
+    challenged=id;
+    send({duel:"challenge",id});
+    visit.frame.focus();
   }
   function choose() {
     clear();
     choosing=true;
     status.textContent=arena;
     for (const [id,peer] of peers) {
-      button("Challenge "+peer.handle,()=>{
-        challenged=id;
-        send({duel:"challenge",id});
-        visit.frame.focus();
-      });
+      button("Challenge "+peer.handle,()=>challenge(id));
     }
     button("Cancel",close);
   }
@@ -64,7 +66,7 @@ function landDuelPanel(visit,peers,send) {
     if (phase==="invited" && !peer) { send({duel:"decline",id}); return; }
     const ongoing=phase==="active" && current?.phase==="active" && id===current.id;
     if (ongoing) { clearInterval(timer); status.replaceChildren(); }
-    else clear();
+    else { clear(); visit.hidePlayer?.(); }
     current=msg;
     const command=duel=>()=>{
       if (duel==="accept") accepted=id;
@@ -108,9 +110,11 @@ function landDuelPanel(visit,peers,send) {
       status.textContent="Waiting for "+peer.handle;
       button("Cancel",command("cancel"));
     }
+    if (phase==="active") msg.arena=visit.release.duels;
     if (phase!=="refused") visit.port.postMessage({op:"duel",state:msg});
   }
   return {
+    challenge,
     roster() {
       visit.attack=(id,input)=>{
         const now=performance.now();

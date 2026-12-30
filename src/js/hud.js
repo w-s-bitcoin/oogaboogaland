@@ -784,7 +784,7 @@
       const label = held + status + swap;
       el.weapon.setAttribute("aria-label", label);
       el.weapon.title = touch.matches ? label : label + (rifle ? " · hold to fire"
-        : BL.crew.PRIMARY_COMBO && !weaponOwner?.placeClub?.swing ? " · release to strike · chain three hits" : " · hold to charge");
+        : BL.crew.PRIMARY_COMBO && !weaponOwner?.placeClub ? " · release to strike · chain three hits" : " · hold to charge");
     };
     // The ghost hunt lends only the blaster. The club canvas keeps the Ooga's own gear between switches.
     const setWeaponSkin = (skin) => {

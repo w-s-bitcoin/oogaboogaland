@@ -3,7 +3,7 @@ body { margin:0; min-height:100dvh; display:grid; place-items:center;
   color:#fff6cf; font:600 16px system-ui,sans-serif; }
 iframe { position:fixed; inset:0; width:100%; height:100%; border:0; }
 iframe:not([src]) { display:none; }
-[role=status] { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); padding:18px 24px;
+body > [role=status] { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); padding:18px 24px;
   background:#11283a; border-radius:16px; text-align:center; }
 main { background:#112736; border:1px solid #ffffff26; border-radius:22px; width:min(400px,80vw); padding:24px; }
 small { color:#ffcf65; text-transform:uppercase; letter-spacing:.12em; font-size:11px; }
@@ -13,3 +13,27 @@ button { cursor:pointer; display:block; width:100%; padding:13px; margin-top:10p
   border-radius:24px; background:#234858; color:inherit; font:inherit; }
 #join { background:#ffcf65; color:#112736; }
 button:focus-visible { outline:3px solid #fff; outline-offset:2px; }
+[hidden] { display:none !important; }
+aside { position:fixed; top:18px; right:18px; display:grid; gap:7px; justify-items:end;
+  max-height:80dvh; overflow:auto; max-width:min(308px,90vw); font-size:14px; pointer-events:none; }
+aside > * { pointer-events:auto; }
+aside button { width:auto; padding:10px 15px; min-height:44px; margin:0; }
+aside button:hover, aside button[aria-expanded=true] { background:#366677; }
+aside section, #other { background:#112736f5; border:1px solid #ffffff32; border-radius:20px; }
+#other:not([hidden])::after { content:" ▾"; color:#ffcf65; }
+#other[aria-expanded=true]::after { content:" ▴"; }
+aside section, #land-duel-actions, #player-card label { display:flex; align-items:center; gap:6px; }
+aside section { padding:10px; flex-wrap:wrap; justify-content:center; }
+aside section > div, #player-card label { width:100%; text-align:center; justify-content:center; }
+#land-voice:not([data-open]):has(#land-voice-state[hidden]) { padding:0; border-radius:24px; }
+#player-info, #land-voice-test { color:#abe9d7; font-size:13px; }
+#challenge, #land-duel-actions button:first-child:not(:only-child) { background:#ffcf65; color:#112736; }
+#land-mic[aria-pressed=true] { background:#abe9d7; color:#112736; }
+#land-duel-status > div { display:grid; grid-template-columns:50px 1fr 60px; margin:6px 0; align-items:center; }
+meter { width:100%; height:18px; }
+@media (max-width:720px) {
+  aside { top:12px; right:12px; font-size:12px; max-width:55vw; }
+  aside section { padding:6px; gap:4px; }
+  aside button { padding:7px 10px; }
+  #volume { width:55%; }
+}

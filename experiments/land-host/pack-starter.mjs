@@ -20,6 +20,8 @@ const files=[
   "experiments/land-host/starter/game.js","experiments/land-host/starter/body.html","experiments/land-host/starter/style.css",
   sdk+"release.mjs",sdk+"versions.mjs",sdk+"land-server.mjs",sdk+"character-versions.mjs",
   "experiments/land-host/starter-travel.mjs","experiments/land-host/operator-preview.mjs",
+  "experiments/land-host/starter-panel.js","experiments/land-host/voice-panel.js",
+  "experiments/land-host/duel-panel.js",sdk+"land-voice.js",
   "experiments/land-host/travel.js","experiments/land-host/room-client.js",sdk+"room-server.mjs",
   "worker/migrations/0001_init.sql","worker/migrations/0058_land_travel.sql",
   ...["land-wire","land-combat","land-room","land-duels","land-identity","land-travel","land-binding",
@@ -65,7 +67,9 @@ function stagePackage(dir) {
     "Open the printed URL to play as Guest. Edit sunspire/ooga/connected/game.js and refresh. "+
     "Ctrl+C stops the preview. Repeat the command to reopen your land.\n\n"+
     "Append --multiplayer with Node 22.13+ and Deno 2 to try two local test accounts. "+
-    "Open both player links and join the shared room. No live sign-in is involved.\n\n"+
+    "Open both player links and join the shared room. No live sign-in is involved. "+
+    "Add --voice and --duels when creating a land to enable nearby voice and duels. "+
+    "Use --voice-test for silent audio tests without microphone access.\n\n"+
     "Includes SDK "+sdkVersion+" and Three.js "+defaultThree+". See LICENSE and THREE-LICENSE.txt.\n");
   return expected;
 }

@@ -51,6 +51,10 @@ function connectOogaLand({open, resize, start, changed, roomChanged, roomPulse, 
       return true;
     };
     room=Object.freeze({status,self,slot,flags,players:Object.freeze(players.map(player=>Object.freeze(player))),
+      select(id) {
+        if (room?.self===self && room.status==="joined" && id!==self && room.players.some(p=>p.id===id))
+          port.postMessage({op:"select-player",id});
+      },
       pulse:(key,value=100)=>send({action:"pulse",key,value}),
       activate:key=>send({action:"activate",key})});
     roomChanged?.(room);

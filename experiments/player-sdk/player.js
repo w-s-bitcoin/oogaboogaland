@@ -196,6 +196,8 @@ function open(bytes, { canvas, width, height, groundAt, waterAt, onSplash, walka
       }
     }
     policy = { pets: rules.pets===true, weapons: rules.weapons, primary: rules.primary, jetpack:flight, abilities };
+    // A peaceful land can unpark equipment in its duelChanged callback.
+    if (allowed && duelAttack && previous?.weapons!=="visitor") setDuel(duelAttack);
     petVisibility();
     shared.fx.smokeFree = !abilities;
     if (!flight && previous?.jetpack !== false) {
@@ -276,7 +278,7 @@ function open(bytes, { canvas, width, height, groundAt, waterAt, onSplash, walka
   let room;
   // A duel borrows island ammunition only for the duration of this match.
   function setDuel(attack) {
-    if (attack && !duelAttack && policy.weapons==="visitor") {
+    if (attack && !loan && policy.weapons==="visitor") {
       const loaded=cave.weapon.ammo, spares=cave.weapon.spareAmmo.slice();
       if (crew.fillAmmo(cave)) loan={loaded,spares};
     } else if (!attack && loan) {

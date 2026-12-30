@@ -1,14 +1,17 @@
 // Trusted loopback host. No chamber credentials or room proofs enter the game.
+const landPreview=document.body.dataset.preview && JSON.parse(atob(document.body.dataset.preview));
+const landTestTone=landPreview?.tone || 0;
 (() => {
   "use strict";
   const frame=document.querySelector("iframe"), status=document.querySelector("[role=status]");
   const src=new URL(frame.dataset.src), id=src.hostname.split(".")[0];
   const panel=document.querySelector("main"), controller=new AbortController();
-  const info=document.body.dataset.preview && JSON.parse(atob(document.body.dataset.preview));
+  const info=landPreview;
   const client=info && landTravelClient({id,origin:src.origin,file:src.pathname.slice(1),path:info.path},
     info.prefix,"same-origin",controller);
   const appearance={equipment:{},away:false};
-  const visit={release:{id,roomURL:info?.roomURL},publicLook:appearance,publicDigest:null};
+  const visit={frame,release:{id,roomURL:info?.roomURL,voice:info?.voice,duels:info?.duels},
+    testAudio:!!landTestTone,publicLook:appearance,publicDigest:null};
   let port,timer,arrival,shared=false,disconnect;
   function finish(message) {
     if (controller.signal.aborted) return;
@@ -50,11 +53,14 @@
       if (data?.op==="return") return finish("Visit ended. Refresh to play again.");
       if (data?.op==="pose") return visit.sendPose?.(data.data);
       if (data?.op==="action") return visit.sendAction?.(data.self,data.data);
+      if (data?.op==="duel-attack") return visit.attack?.(data.id,data.input);
+      if (data?.op==="select-player") return visit.selectPlayer?.(data.id);
       if (data?.op==="applied" && data.sequence===1 && !status.hidden) {
         clearTimeout(timer);
         status.hidden=true;
         if (shared) {
           const BL={characters:{get:()=>null}};
+          if (info.voice || info.duels) starterPlayerPanel(visit);
           disconnect=joinLandRoom(BL,visit,(signal,challenge)=>client.post("room-identity",
             {challenge,revision:null,audience:info.roomURL},signal));
         }
@@ -72,6 +78,10 @@
     status.hidden=true;
     panel.hidden=false;
     panel.querySelector("h1").textContent="Visit as "+info.handle;
+    const note=panel.querySelector("p");
+    if (info.voice) note.textContent+=landTestTone ? " Voice test uses silent tones. Microphone access is disabled." :
+      " Voice is optional. Join to listen, then turn on your mic to speak to nearby players.";
+    if (info.duels) note.textContent+=" Select a nearby player to offer a duel on "+info.duels.name+". Both players must agree.";
     panel.addEventListener("click",event=>{
       if (event.target.tagName!=="BUTTON" || panel.hidden) return;
       enter(event.target.id==="guest",event.target.id==="join");

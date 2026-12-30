@@ -42,16 +42,23 @@ test("contract: the offline starter builds the same isolated game as the checkou
     assert.deepEqual(actual,expected); // Each filename commits to every byte of the installed HTML.
   }
   await t.test("contract: two local sessions travel once each and authorize the installed room",async t=>{
-    const {url,host,players}=await start(join(cwd,"two-islands"),undefined,true);
+    const {url,host,players}=await start(join(cwd,"two-islands"),undefined,false,{voiceTest:true,duels:true});
     t.after(()=>host.close());
     const {origin,pathname:path}=new URL(url);
     const guest=await fetch(url);
     assert.equal(guest.headers.get("set-cookie"),null);
     assert.ok(!(await guest.text()).includes("data-preview="));
+    const worklet=await fetch(origin+"/land-voice.js");
+    assert.equal(worklet.status,200);
+    assert.match(worklet.headers.get("content-type"),/^text\/javascript/);
     const accounts=[];
     for (const link of players) {
       const response=await fetch(link), html=await response.text();
-      const {handle,prefix,roomURL}=JSON.parse(atob(html.match(/data-preview="([^"]+)"/)[1]));
+      const {handle,prefix,roomURL,voice,duels,tone}=JSON.parse(atob(html.match(/data-preview="([^"]+)"/)[1]));
+      assert.match(response.headers.get("permissions-policy"),/microphone=\(\)/);
+      assert.equal(tone,accounts.length ? 750 : 500);
+      assert.equal(voice,true);
+      assert.equal(duels.name,"Beacon Meadow");
       const frame=new URL(html.match(/data-src="([^"]+)"/)[1]);
       const destination={id:"two-islands",origin:frame.origin,file:frame.pathname.slice(1),path};
       const cookie=response.headers.get("set-cookie").split(";")[0];
@@ -80,7 +87,10 @@ test("contract: the offline starter builds the same isolated game as the checkou
       assert.equal((await post("exchange",grant)).status,403);
       const proof=await (await post("room-identity",identity)).json();
       assert.equal(proof.type,"identity");
-      assert.equal(JSON.parse(proof.claim).subject,who.subject);
+      const claim=JSON.parse(proof.claim), scope=JSON.parse(claim.scope);
+      assert.equal(claim.subject,who.subject);
+      assert.ok(scope.includes("voice-v1"));
+      assert.deepEqual(scope[8],["Beacon Meadow",[-4,4],[-1,6.5],0]);
     }
     assert.equal(subjects.size,2);
   });

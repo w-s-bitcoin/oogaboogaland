@@ -10,6 +10,14 @@
   const beaconColor = 0xffb332;
   const objective = document.getElementById("objective");
   const company = document.getElementById("company");
+  const equipment = document.getElementById("equipment");
+  const keys = document.getElementById("keys"), normalKeys = keys.textContent;
+  const rules = {pets:true, weapons:"none", jetpack:false, abilities:false};
+  const boundary = new THREE.Group();
+  const stripe = new THREE.BoxGeometry(), gold = new THREE.MeshBasicMaterial({color:0xffdf73});
+  for (let i=0; i<4; i++) boundary.add(new THREE.Mesh(stripe, gold));
+  boundary.visible = false;
+  scene.add(boundary);
   const path = [{x:0, z:-2.5}];
   const world = new THREE.Group();
   scene.add(world);
@@ -38,10 +46,11 @@
   attachOogaGame(THREE, {
     scene, camera, renderer,
     spawn: {x:0, z:5},
-    rules: {pets:true, weapons:"none", jetpack:false, abilities:false},
+    rules, equipment:true,
     groundAt: () => 0,
     walkable: (x0,z0,x,z) => Math.hypot(x,z) < 10.8 && Math.hypot(x,z+4) > 1.1,
     ready(v) {
+      bindPlayerSelection(v);
       if (v.arrival?.handle) {
         company.hidden = false;
         company.textContent = v.arrival.handle + " · Solo";
@@ -77,8 +86,29 @@
     roomPulse(event) {
       if (event.key === 0 && lit) flash();
     },
+    // The room supplies the arena and decides every hit. Restore exploration
+    // on every exit, including loss of the connection.
+    duelChanged(state, v) {
+      const fighting = state?.phase === "active";
+      if (fighting === boundary.visible) return;
+      v.stop();
+      v.player.enter(fighting ? {...rules, weapons:"visitor"} : rules);
+      equipment.hidden = !fighting;
+      objective.hidden = boundary.visible = fighting;
+      keys.textContent = fighting ? "V  Strike     ·     1 / 2  Switch weapons     ·     Stay inside the gold line" : normalKeys;
+      if (fighting && state.arena) {
+        const {x, z, floor} = state.arena;
+        for (let i=0; i<2; i++) {
+          const side = boundary.children[i], end = boundary.children[i+2];
+          side.scale.set(.08,.04,z[1]-z[0]);
+          side.position.set(x[i],floor+.02,(z[0]+z[1])/2);
+          end.scale.set(x[1]-x[0],.04,.08);
+          end.position.set((x[0]+x[1])/2,floor+.02,z[i]);
+        }
+      }
+    },
     action: {
-      label: v => near(v) ? (lit ? (v.room ? "Flash beacon" : "Dim beacon") : "Light beacon") :
+      label: v => boundary.visible ? "" : near(v) ? (lit ? (v.room ? "Flash beacon" : "Dim beacon") : "Light beacon") :
         v.walking ? "Stop" : "Walk to beacon",
       run(v) {
         if (!near(v)) return v.walking ? v.stop() : v.walk(path);
@@ -101,6 +131,9 @@
       renderer.render(scene, camera);
     },
     dispose() {
+      stripe.dispose();
+      gold.dispose();
+      scene.remove(boundary);
       for (const material of materials.values()) material.dispose();
       for (const geometry of [stone, cliff, peak, gem, hoop, sky]) geometry.dispose();
       meadow.dispose();
@@ -109,6 +142,43 @@
       light.dispose();
     }
   });
+
+  // A short tap on a visitor requests their trusted host menu. Drag still looks around.
+  function bindPlayerSelection(v) {
+    const canvas = renderer.domElement, options = {signal:v.signal, capture:true};
+    const top = new THREE.Vector3(), foot = new THREE.Vector3();
+    let tap;
+    window.addEventListener("pointerdown", e => {
+      tap = e.target === canvas && e.isPrimary && e.button === 0 && !boundary.visible ? e : null;
+    }, options);
+    window.addEventListener("pointercancel", () => { tap = null; }, options);
+    window.addEventListener("pointermove", e => {
+      if (tap && Math.hypot(tap.clientX-e.clientX,tap.clientY-e.clientY) > 6) tap = null;
+    }, options);
+    window.addEventListener("pointerup", e => {
+      const start = tap;
+      tap = null;
+      if (start?.pointerId !== e.pointerId || Math.hypot(start.clientX-e.clientX,start.clientY-e.clientY) > 6 ||
+          v.room?.status !== "joined" || boundary.visible) return;
+      const rect = canvas.getBoundingClientRect();
+      for (const p of v.room.players) {
+        if (p.id === v.room.self) continue;
+        const body = v.player.remote(p.id);
+        if (!body?.root.visible) continue;
+        const pos = body.root.position;
+        foot.set(pos.x,pos.y-body.baseY,pos.z);
+        top.copy(foot).y += body.visualHeight+.32;
+        foot.project(camera);
+        top.project(camera);
+        if (foot.z < -1 || foot.z > 1) continue;
+        const x = (1+(foot.x+top.x)/2)*rect.width/2, y = (1-top.y)*rect.height/2;
+        // Projection uses +Y up. Pointer coordinates grow down the canvas.
+        const height = (top.y-foot.y)*rect.height/2;
+        if (Math.abs(e.clientX-rect.left-x) < Math.max(20,height*.32) &&
+            e.clientY-rect.top >= y && e.clientY-rect.top <= y+height) return v.room.select(p.id);
+      }
+    }, options);
+  }
 
   // Scenery below uses only local geometry. Reuse a shape and material for each color.
   function shape(geometry, color, x,y,z, width,height,depth=width) {

@@ -91,7 +91,8 @@ export class LandDuels {
       const d = seat.match;
       // A 90 ms round lands on alternating frame boundaries. Allow a frame
       // of jitter, then carry any early time forward on the same shot clock.
-      const jitter = this.room.combat.combo && Array.isArray(msg.input) ? 34 : 0;
+      const jitter = !this.room.combat.combo ? 0 : Array.isArray(msg.input) ? 34 :
+        msg.input === "swing" && d?.cut ? R.CUT_SLACK : 0;
       if (d?.phase === "active" && msg.id === d.id && now >= d.at && now + jitter >= d.next)
         this.attack(ws, d, msg.input, now);
       return true;
@@ -155,17 +156,18 @@ export class LandDuels {
     } else {
       const bash = input === "bash";
       if (a.hand !== (bash ? 2 : 1)) return;
-      // Count accepted releases, including whiffs. A held pose alone cannot
-      // skip to the finisher. Older revisions retain the observed wind-up.
+      // Only contacts advance the chain. A miss still spends the cooldown.
       const combat = this.room.combat;
+      const hit = Math.hypot(dx,dz) <= 2.6+2*PLAY_BODY.radius && Math.abs(a.y-b.y) <= 1.8;
       if (!bash && combat.combo) {
         kind = R.primaryHit(d,now);
         if (!kind) return;
+        if (!hit) d.cut = 0;
       } else kind = bash ? "bash" : a.wind != null && now-a.wind >= 740 ? "charged" : "swing";
       a.wind = null;
       d.next = now + (bash ? 280 : combat.cooldown);
       this.save(ws);
-      if (Math.hypot(dx,dz) > 2.6+2*PLAY_BODY.radius || Math.abs(a.y-b.y) > 1.8) return;
+      if (!hit) return;
     }
     const damage = this.room.combat[kind];
     opponent.hp = Math.max(0,opponent.hp-damage);

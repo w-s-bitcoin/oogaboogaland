@@ -4,6 +4,7 @@ function landVoicePanel(BL,visit,peers,send) {
   const el=id=>document.getElementById(id);
   const box=el("land-voice"), state=el("land-voice-state"), test=el("land-voice-test");
   const join=el("land-listen"), mic=el("land-mic"), leave=el("land-hang-up");
+  const testing=landTestTone && visit.testAudio;
   let radius=Math.min(landVoiceRange,BL.voice?.stats.radius || landVoiceRange);
   function micBlocker() {
     if (!visit.shell) return "";
@@ -26,7 +27,8 @@ function landVoicePanel(BL,visit,peers,send) {
       join.hidden=!!s;
       leave.hidden=!s;
       mic.hidden=!s?.node;
-      mic.textContent=s?.source ? "Mute mic" : s?.pending ? "Cancel mic" : "Turn mic on";
+      mic.textContent=testing ? (s?.source ? "Stop tone" : "Send tone") :
+        s?.source ? "Mute mic" : s?.pending ? "Cancel mic" : "Turn mic on";
       mic.setAttribute("aria-pressed",String(!!s?.source));
       test.hidden=!landTestTone;
     }
@@ -35,7 +37,7 @@ function landVoicePanel(BL,visit,peers,send) {
       const now=performance.now();
       let count=0;
       for (const peer of slots) if (near(peer,now,radius)) count++;
-      text=!s.node ? "Joining voice…" : (s.source ? "Mic live" : s.pending ? "Waiting for mic" : "Listening")+
+      text=!s.node ? "Joining voice…" : (s.source ? (testing ? "Sending tone" : "Mic live") : s.pending ? "Waiting for mic" : "Listening")+
         " · "+radius+" m · "+count+" nearby";
     }
     if (state.textContent!==text) {
@@ -223,10 +225,19 @@ function landVoicePanel(BL,visit,peers,send) {
       update();
       display();
     },
+    setLevel(id,level) {
+      const peer=peers.get(id);
+      if (!peer || !(level>=0 && level<=1)) return;
+      peer.gain=Math.sqrt(level);
+      if (!level && slots.includes(peer)) live?.node?.port.postMessage(slots.indexOf(peer));
+    },
     receive(data) {
       if (!live?.node) return;
       const frame=new Uint8Array(data), peer=slots[frame[0]];
-      if (near(peer,performance.now(),radius) && visible(peer)) live.node.port.postMessage(frame,[data]);
+      if (!near(peer,performance.now(),radius) || !visible(peer) || peer.gain===0) return;
+      // Apply local volume in the square-root encoding. Leave the sender slot intact.
+      if (peer.gain<1) for (let i=1;i<frame.length;i++) frame[i]=128+Math.round((frame[i]-128)*peer.gain);
+      live.node.port.postMessage(frame,[data]);
     },
     full() { stop("Nearby voice is full. You can keep playing."); },
     reset

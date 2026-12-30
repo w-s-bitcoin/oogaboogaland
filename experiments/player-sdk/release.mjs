@@ -112,8 +112,8 @@ export function installLands(out,lands,runtime,sites=null,operatorCombat) {
     const code=runtime(three,primaryCombat)+"\n;\n"+script;
     // Parse only. No package install, imports, build hooks or evaluation.
     new Script(code,{filename:id+"/game.js"});
-    const markup=defaults ? body.replace("<!-- OOGA -->",()=>defaults.html) :
-      body.replace("<!-- AIM -->",aimMarkup).replace("<!-- EQUIPMENT -->",equipmentMarkup);
+    const markup=(defaults ? body.replace("<!-- OOGA -->",()=>defaults.html) :
+      body.replace("<!-- AIM -->",aimMarkup)).replace("<!-- EQUIPMENT -->",equipmentMarkup);
     const data=(name,value)=>'<script type="application/octet-stream" id="'+name+'">'+value+'</script>';
     const files=assets.map(({name,bytes})=>{
       if (!assetName(name)) throw new Error("Invalid asset name");

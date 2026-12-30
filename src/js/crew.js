@@ -3907,7 +3907,7 @@
   };
   // The visitor's own primary borrows the first three sword poses. A weapon supplied
   // by a place always keeps its own setClub specification, including its hold rules.
-  const ownCombo = (cave) => cave.clubSwing === "combo" && !cave.placeClub?.swing;
+  const ownCombo = (cave) => cave.clubSwing === "combo" && !cave.placeClub;
   const poseTurn = (cave, yaw) => {
     for (let i = 0; i < cave.root.children.length; i++) {
       const part = cave.root.children[i];
@@ -5896,7 +5896,7 @@
       if (!cave || cave.grabbedBy || cave.health.stunned || !cave.weapon.primaryOwned || !cave.weapon.primaryEquipped || cave !== player && (cave.camp.burning || cave.camp.rolling) || cave.camp.seat || cave.bedTravel.mode) return false;
       const w = cave.weapon, arm = cave.parts.armR, club = cave.parts.club;
       if (w.meleeHeld) return false;
-      if (PRIMARY_COMBO && cave === player && !cave.placeClub?.swing && !cave.clubSwing) {
+      if (PRIMARY_COMBO && cave === player && !cave.placeClub && !cave.clubSwing) {
         resetCombo(cave);
         cave.clubSwing = "combo"; cave.comboSteps = 3;
       }

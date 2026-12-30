@@ -52,7 +52,7 @@ async function launch(issuer,publicKey,release) {
   }
 }
 
-export async function starterTravel(host,origin) {
+export async function starterTravel(host,origin,{voice,duels}) {
   const site=new URL(origin);
   if (site.hostname!=="127.0.0.1" || site.protocol!=="http:" || site.origin!==origin)
     throw Error("Test accounts require loopback.");
@@ -76,9 +76,11 @@ export async function starterTravel(host,origin) {
     users.push({login,prefix,name,token,path:"/p"+id,admitted:false,
       cookie:name+"="+token+"; HttpOnly; SameSite=Strict; Path="+prefix});
   }
-  async function install({id,slug,file,origin:land,repository,primaryCombat,multiplayer}) {
+  async function install({id,slug,file,origin:land,repository,primaryCombat,multiplayer,proximityVoice,duelArena}) {
     if (multiplayer===false) throw Error("This land explicitly disables multiplayer in land.json.");
-    const release={id,slug,file,origin:land,repository,primaryCombat,rooms:true};
+    if (voice && !proximityVoice) throw Error("Declare multiplayer and proximityVoice in land.json before enabling voice.");
+    if (duels && !duelArena) throw Error("Declare multiplayer and a reviewed duelArena in land.json before enabling duels.");
+    const release={id,slug,file,origin:land,repository,primaryCombat,rooms:true,voice,duels:duels ? duelArena : null};
     const key=JSON.stringify(release);
     if (active?.key===key) return;
     const next=await launch(origin,publicKey,release);

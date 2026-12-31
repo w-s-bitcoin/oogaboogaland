@@ -7,13 +7,17 @@ import { root, write } from "../native-lands/source.mjs";
 import { buildOperator } from "./build.mjs";
 import { roomBinding } from "../../worker/src/land-binding.js";
 
-export function operatorLab(tmp, land, venue, game, mod) {
+export function operatorLab(tmp, land, venue, game, mod, catalog) {
   const dir = join(tmp, "operations"), core = join(tmp, "control");
   const config = buildOperator(land, "local", dir);
   const name = config.name, compatibilityDate = config.compatibility_date;
   const source = compile(join(dir, "wrangler.json"), dir);
-  write(core, "service.js", "export { LandOperations, LandSnapshots, LandSessions } from " +
-    JSON.stringify(relative(core, join(root, "experiments/native-lands/bindings.js"))) +
+  // For a reviewed install, resolve both session entrypoints through the
+  // native Core wrapper, just as a deployment with all lands enabled does.
+  const sourceFile = catalog ? "core.js" : "bindings.js";
+  const sessions = catalog ? ", LandSessions, ManagedLandSessions" : "";
+  write(core, "service.js", "export { LandOperations, LandSnapshots" + sessions + " } from " +
+    JSON.stringify(relative(core, join(root, "experiments/native-lands", sourceFile))) +
     ";\nexport default { fetch() { return new Response(null, { status: 404 }); } };\n");
   write(core, "wrangler.json", { name: "local-control", compatibility_date: compatibilityDate, main: "service.js" });
   const control = compile(join(core, "wrangler.json"), core);
@@ -36,8 +40,9 @@ export function operatorLab(tmp, land, venue, game, mod) {
   const native = land === "valhodl" || land === "dsb";
   const workers = [{
     name: "local-control", compatibilityDate, modulesRoot: root, modules: [mod("control.js", control)],
-    bindings: { LAND_OPS_STAGE: "local", ...(native ? { [land.toUpperCase() + "_CUTOVER"]: venue } :
-      { LAND_TRAVEL: "1", LAND_TRAVEL_CATALOG: { releases: [{ id: land, managed: true }] } }) },
+    bindings: { LAND_OPS_STAGE: "local", ENVIRONMENT: "local", ...(native ? { [land.toUpperCase() + "_CUTOVER"]: venue } :
+      { LAND_TRAVEL: "1", LAND_TRAVEL_CATALOG: catalog || { releases: [{ id: land, managed: true }] },
+        ...(catalog ? { SITE_ORIGIN: catalog.chamber } : {}) }) },
     d1Databases: ["DB"],
     durableObjects: { [native ? land.toUpperCase() + "_GAMES" : roomBinding(land)]: game }
   }, {

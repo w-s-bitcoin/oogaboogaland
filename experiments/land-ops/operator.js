@@ -29,7 +29,12 @@ export class Desk extends DurableObject {
     const { LAND, STAGE, OPS } = this.env;
     try {
       const row = await read(OPS.health(LAND, STAGE));
-      if (row.land === LAND && row.release && row.period) return { ...row, stage: STAGE };
+      if (row.land === LAND && row.release && row.period) {
+        // The operator selects account-wide spending. A specific grant or
+        // a saved cap always takes precedence, even across a code rollback.
+        const global = this.env.SPENDING === "global" && !row.reviewId && row.monthly.spentMicros === undefined;
+        return { ...row, stage: STAGE, spending: global ? "global" : "land" };
+      }
     } catch { /* Report a Core outage locally. */ }
     return { ...scope(this.env), reason: "unreachable", available: false, admitting: false };
   }

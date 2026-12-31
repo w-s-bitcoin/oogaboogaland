@@ -134,7 +134,9 @@ async function prepare(t, tmp, land, project) {
   approveShells(releases, ids("shell"), sites, ids("stream"));
   writeHost(tmp, { sites, releases, accounts: true });
   const catalog = json(join(tmp, "catalog.json"));
-  const service = join(tmp, "room"), receipt = buildManaged(tmp, land, "local", service, "elastic-v1", 8);
+  const service = join(tmp, "room"), receipt = buildManaged(tmp, land, "local", service);
+  assert.equal(receipt.platform, "elastic-v1");
+  assert.equal(receipt.seats, 8);
   const configFile = join(service, "wrangler.json");
   const host = await serviceFixture({ tmp, dir: service, target: tmp, receipt, config: json(configFile),
     bundle: compile(configFile, tmp), operations: true, after: fn => t.after(fn) })();

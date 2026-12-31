@@ -45,6 +45,7 @@ async function stageFixtures(t, base, op, checkout, initial) {
     commit: "2".repeat(40), reviewId: "3".repeat(64), repository: "owner/breakwater" };
   const catalog = join(host, "catalog.json");
   write(host, "catalog.json", { chamber: sites.chamber, releases: [approved] });
+  assert.throws(() => buildManaged(host, r.id, "production", join(base, "old-catalog")), /matching chamber roster/);
   await assert.rejects(op.staging("breakwater", pin.id, host), /matching chamber roster/);
   approved.roster = 32;
   writeFileSync(catalog, JSON.stringify({ chamber: sites.chamber, releases: [approved] }));
@@ -53,6 +54,9 @@ async function stageFixtures(t, base, op, checkout, initial) {
   assert.equal(plan.status, "dry-run");
   assert.equal(config.vars.LAND_MULTIPLAYER, "elastic-v1");
   assert.equal(config.vars.LAND_SEATS, "32");
+  assert.equal(config.services[0].entrypoint, "ManagedLandSessions");
+  assert.deepEqual(config.services[0].props, { stage: "staging", land: "breakwater",
+    release: digest(game), reviewId: approved.reviewId });
   assert.equal(config.durable_objects.bindings.length, 4);
   const production = buildManaged(host, r.id, "production", join(base, "production-config"), "elastic-v1", 32);
   assert.equal(production.seats, 32);
@@ -89,7 +93,7 @@ test("playthrough: roll a shared backend through Breakwater and both native game
       rmSync(tmp, { recursive: true, force: true });
     });
     assert.throws(() => operator(base), /EEXIST/);
-    for (const file of ["worker/src", "worker/crowd", "worker/test", "worker/migrations", "worker/package.json",
+    for (const file of ["worker/src", "worker/crowd", "worker/motion", "worker/test", "worker/migrations", "worker/package.json",
       "wrangler.movement.staging.jsonc", "src/js", "src/character-fallbacks.json", "scripts/rescue-routes.mjs",
       "experiments/native-lands/state.js", "experiments/player-sdk/room-server.mjs", "experiments/player-sdk/versions.mjs",
       "experiments/land-host/elastic.test.mjs", "experiments/land-host/room-client.js",
@@ -104,11 +108,20 @@ test("playthrough: roll a shared backend through Breakwater and both native game
     await assert.rejects(prepare(0), /already frozen/);
     await assert.rejects(op.change("promote", "dsb", initial.id), /Breakwater/);
     assert.deepEqual((await op.rollout(initial.id)).promoted, ["breakwater"]);
-    await assert.rejects(op.rollout(initial.id), /spend-unconfigured/);
-    await op.observe(initial.id, 1000, 100, Date.now());
+    const status = (await (await service("breakwater")).operations.report()).status;
+    assert.equal(status.spending, "global");
+    assert.equal(status.monthly.spentMicros, undefined);
     assert.deepEqual((await op.rollout(initial.id)).promoted, ["valhodl", "dsb"]);
+    for (const land of ["valhodl", "dsb"]) {
+      const { observation } = op.status()[land];
+      assert.equal(observation.spending, "global");
+      assert.ok(observation.measuredAt >= op.status().breakwater.activatedAt);
+      assert.ok(!("spentMicros" in observation) && !("cap" in observation));
+    }
     assert.deepEqual((await op.rollout(initial.id)).promoted, []);
     await stageFixtures(t, base, op, checkout, initial);
+    // A narrower cap on an existing service takes precedence after an upgrade.
+    assert.equal((await op.observe(initial.id, 1000, 100, Date.now())).spending, "land");
     for (const land of lands) {
       const host = await service(land);
       if (host.native) await host.game.seedWorld();
@@ -128,7 +141,12 @@ test("playthrough: roll a shared backend through Breakwater and both native game
     assert.equal(patch.checks.starter.players, 2);
     assert.equal(patch.checks.starter.client, initial.checks.starter.client);
     assert.notEqual(patch.checks.starter.worker, initial.checks.starter.worker);
-    t.diagnostic(patch.checks.starter.archive + " kept the same client and exchanged two-way movement on the new Worker");
+    const { hosted } = patch.checks.starter;
+    assert.equal(hosted.platform, "elastic-v1");
+    assert.equal(hosted.client, initial.checks.starter.client);
+    assert.notEqual(hosted.worker, initial.checks.starter.hosted.worker);
+    t.diagnostic(patch.checks.starter.archive + " exchanged movement with the same client in the ordinary room and across " +
+      hosted.scaling.homes + " homes and " + hosted.scaling.owners + " owners with " + hosted.players + " players");
     assert.deepEqual(patch.affected, lands);
     for (const land of lands) {
       assert.equal(patch.services[land].contract, initial.services[land].contract);

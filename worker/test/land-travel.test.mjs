@@ -27,7 +27,7 @@ test("contract: an authenticated visit belongs to one session, one visible chara
   const env = { DB, SITE_ORIGIN: origin, GITHUB_CLIENT_ID: "local", LAND_TRAVEL: "1",
     LAND_TRAVEL_CATALOG: catalog, LAND_TRAVEL_KEY: randomToken(), LAND_TRAVEL_LIMITER: { limit: async () => ({ success: true }) } };
   const profile = { login: "ooga-dev", id: 123, type: "User" };
-  const { worker } = routeFixture({ fetcher: async url => {
+  const { worker, LandSessions, ManagedLandSessions } = routeFixture({ fetcher: async url => {
     if (url === "https://github.com/login/oauth/access_token") return Response.json({ access_token: "fixture" });
     assert.equal(url, "https://api.github.com/user");
     return Response.json(profile);
@@ -164,6 +164,19 @@ test("contract: an authenticated visit belongs to one session, one visible chara
   assert.equal((await connect(expanded, cookie, ", roster.32")).status, 200);
   assert.equal(forwarded.headers.get("x-land-roster"), "32");
   assert.equal(forwarded.headers.has("sec-websocket-protocol"), false);
+  const props = { land: "coast", stage: "local", release: "a".repeat(64), reviewId: "c".repeat(64) };
+  const scope = { ...env, ENVIRONMENT: "local", LAND_TRAVEL_CATALOG: { chamber: origin,
+    releases: [{ ...env.LAND_TRAVEL_CATALOG.releases[0], reviewId: props.reviewId }] } };
+  const sessions = new ManagedLandSessions({ props }, scope);
+  assert.equal(sessions.look, undefined);
+  assert.equal(new LandSessions({}, scope).looks, undefined);
+  const seats = [{ owner: Number(forwarded.headers.get("x-land-owner")), session: forwarded.headers.get("x-land-session") }];
+  assert.deepEqual(await sessions.check(seats), [true]);
+  assert.ok((await sessions.looks(seats))[0].equipment);
+  for (const field of ["stage", "land", "release", "reviewId"])
+    assert.throws(() => new ManagedLandSessions({ props: { ...props, [field]: "wrong" } }, scope).looks(seats), /Inactive/);
+  scope.LAND_TRAVEL_CATALOG.releases = [];
+  assert.throws(() => sessions.check(seats), /Inactive/);
   available = false;
   assert.equal((await request(health)).status, 410);
   assert.equal((await roomRequest()).status, 410);

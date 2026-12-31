@@ -16,7 +16,8 @@ export function warnings(row, now, previous) {
     if (row.period[key] >= cap || row.period.exhausted === key) codes.push(key + "-limit");
     else if (row.period[key] >= cap * 0.8) codes.push(key + "-warning");
   }
-  if (row.monthly.spentMicros === undefined) codes.push("spend-unconfigured");
-  else if (!row.period.reportedAt || now - row.period.reportedAt > interval) codes.push("spend-stale");
+  if (row.monthly.spentMicros === undefined) {
+    if (row.spending !== "global" || row.reviewId) codes.push("spend-unconfigured");
+  } else if (!row.period.reportedAt || now - row.period.reportedAt > interval) codes.push("spend-stale");
   return codes;
 }

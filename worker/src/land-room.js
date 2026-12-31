@@ -16,6 +16,9 @@ export function roomProof(header) {
 // Both the loopback host and a hibernating Cloudflare room use this same
 // membership protocol. A new socket for an account replaces just its old seat.
 export class LandRoster {
+  // Invited visits use foreground sockets and Core-owned appearances.
+  // Only the trusted Worker selects this mode.
+  invited = false;
   constructor(arena = null, voice = false, primaryCombat) {
     this.seats = new Map();
     this.combat = landCombat(primaryCombat);
@@ -31,7 +34,7 @@ export class LandRoster {
       this.forget(other);
       other.close(4001, "Joined elsewhere");
     }
-    if (this.seats.size >= (this.operations?.homes?.scale.seats ?? LIMIT)) {
+    if (this.seats.size >= (this.invited ? 2 : this.operations?.homes?.scale.seats ?? LIMIT)) {
       ws.close(4002, "Room full");
       return;
     }
@@ -89,7 +92,7 @@ export class LandRoster {
       this.voice ? { id, handle, slot, listening: !!chat } : { id, handle });
     for (const [ws, seat] of this.seats) {
       // A hibernating room can resume from any remaining connection.
-      if (seat.flags !== this.flags) {
+      if (!this.invited && seat.flags !== this.flags) {
         seat.flags = this.flags;
         ws.serializeAttachment?.(seat);
       }
@@ -174,7 +177,7 @@ export class LandRoster {
     let last = this.latest.get(ws);
     if (!last) this.latest.set(ws, last = {});
     if (data instanceof ArrayBuffer) return this.audio(ws, seat, last, data, now);
-    if (typeof data !== "string" || data.length > 8192) return false;
+    if (typeof data !== "string" || data.length > (this.invited ? 512 : 8192)) return false;
     let value;
     try { value = JSON.parse(data); } catch { return false; }
     if (value?.poses === 1 && this.operations?.homes?.views && Object.keys(value).length === 1) {
@@ -213,7 +216,7 @@ export class LandRoster {
       }
       return this.pose(ws, seat, value, now);
     }
-    if (!value || typeof value.away !== "boolean" || !value.equipment ||
+    if (this.invited || !value || typeof value.away !== "boolean" || !value.equipment ||
         Object.keys(value).some(k => !["equipment","movements","pets","away","outfit"].includes(k)) ||
         value.outfit != null) return false;
     if (last.raw === data) return true;

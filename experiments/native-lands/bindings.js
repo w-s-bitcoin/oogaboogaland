@@ -3,8 +3,6 @@ import { savedProgress } from "../../worker/src/keep-progress.js";
 import { record, board } from "../../worker/src/shipwars.js";
 import { rescue } from "../../worker/src/games/dsb-rescue.js";
 import { nativeAsset } from "./gateway.js";
-import { checkLandSessions } from "../../worker/src/land-room.js";
-import { equipmentRecord } from "../../worker/src/equipment-model.js";
 import { roomBinding } from "../../worker/src/land-binding.js";
 
 export const withLands = core => ({
@@ -66,16 +64,6 @@ export class LandSnapshots extends WorkerEntrypoint {
     const result = await this.#source(ref).verifyCheckpoint(ref.release, ref.revision, generation, world);
     result?.[Symbol.dispose]?.();
     return result;
-  }
-}
-
-export class LandSessions extends WorkerEntrypoint {
-  check(seats) { return checkLandSessions(this.env.DB, seats); }
-  looks(seats) {
-    return checkLandSessions(this.env.DB, seats, row => {
-      const { selection, size, wardrobe, trip } = equipmentRecord(row.revision === null ? null : row);
-      return { equipment: { selection, size, wardrobe }, away: trip > 0 };
-    });
   }
 }
 

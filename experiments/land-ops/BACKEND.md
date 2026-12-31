@@ -2,7 +2,15 @@
 
 The [local operator](backend.mjs) tests a reviewed backend patch with Breakwater, Valhodl, DSB Land and a fresh project built from the standalone starter. It uses workerd, local SQLite, temporary player accounts and loopback rooms. It can compile private staging packages. It never uploads or switches cloud traffic. Keep the fixture accounts and the operator store off public servers.
 
-Breakwater uses the elastic room. The two native services keep their existing GameHost venues, save formats, scenes and rules. An island movement change reaches only the Workers that import that code. Changes to the common service controls can reach all three. Self-hosted operators select their own updates.
+The release checks cover three ways to run multiplayer.
+
+| Path | What runs where |
+| --- | --- |
+| Breakwater and hosted starter | Each managed service runs the island's movement directory, ownership and placement code in its own namespaces. Its coordinator owns room membership, voice and duel rules. The invited Breakwater route shares the SDK roster with two temporary seats and Core-controlled looks. |
+| Valhodl and DSB Land | The existing island connection carries movement across [linked zones](../../docs/movement-ownership.md). Private GameHost services own the Keep and rescue simulations, saves and rules. Neither game starts a second movement network. |
+| Standalone starter | The builder can run the ordinary room independently. The same installed client can negotiate a larger roster and batched movement with the hosted service. |
+
+Change shared movement logic once. The operator fingerprints the island transport and runs cross-home visibility, re-entry and motion checks on every candidate. It replaces only services whose compiled files changed. Core's own deployment remains separate. A shared resource-control patch can affect all three services. Self-hosted operators choose when to upgrade.
 
 ## Prepare
 
@@ -21,7 +29,7 @@ Use an independent, increasing backend version. A local one-off build can supply
 
 Preparation compiles each service and compares it with the active files. It checks shared island and room contracts plus the affected native games. Breakwater always participates. Each selected service runs the previous, candidate and previous builds in sequence against one temporary store. Two players connect and shut down cleanly. The checks exercise current data, later writes and rollback. On first installation, the candidate also acts as the previous reader. A gameplay, client, configuration, migration or protocol change requires a separate coordinated release.
 
-The release gate installs the packed starter offline in an empty project. Two copies of its shipped room client must see each other and exchange movement on a separately compiled, ordinary room. The release records the archive, installed client and Worker digests in `checks.starter`. This temporary project never joins the list of deployed lands.
+The release gate installs the packed starter offline in an empty project. Two clients must exchange movement in an ordinary room. The same client then fills the hosted room past the first split. Every player must receive the other players' positions across two socket homes and two movement owners. The release records the archive, installed client, Worker digests and placement in `checks.starter`. This temporary project never joins the list of deployed lands.
 
 Review the returned `affected`, `tested`, `from`, `checks` and `services` records. Preparation leaves active versions alone. A successful version cannot be reused. An interrupted or failed attempt has no authority to advance a land.
 
@@ -34,9 +42,11 @@ node "$tool" rollout "$id"
 node "$tool" status
 ```
 
-If Breakwater changed, the first rollout activates it alone. When preparing a native-only patch, use the existing Breakwater digest from status for the observation. A held or occupied service keeps its current release. No automatic promotion evicts players. Run the same rollout command again after they leave.
+If Breakwater changed, the first rollout activates it alone. Run `rollout` again to advance eligible native services. Each promotion requests a fresh reading through Core. The pilot must be routed, healthy, admitting players and below the [operator warning thresholds](README.md#alerts-and-spending). A held or occupied service keeps its current release. Run the same command again after players leave.
 
-For a local rehearsal, copy the active Breakwater digest to `pilot`. The following synthetic reading represents 100 of 1,000 microdollars. These numbers exist only to exercise the private meter. The first reading establishes the fixture ceiling. Later readings cannot raise it.
+With global spending controls, a receipt records the health check time, player count and `spending: "global"`. No `observe` command is needed. The local operator cannot confirm the account's Cloudflare settings or estimate its bill.
+
+To exercise a per-land cap in a separate local rehearsal, copy the active Breakwater digest to `pilot`. The following synthetic reading represents 100 of 1,000 microdollars. The first reading establishes the fixture ceiling. Later readings cannot raise it.
 
 ```sh
 node "$tool" observe "$pilot" 1000 100 "$(node -p 'Date.now()')"
@@ -44,7 +54,7 @@ node "$tool" rollout "$id"
 node "$tool" status
 ```
 
-Each native promotion checks the private observer through Core. The pilot must be routed, healthy, admitting players and below the [operator warning thresholds](README.md#alerts-and-spending). The reading must cover the active backend and be at most 15 minutes old. A warning pauses the rollout while existing players continue under the service's normal limits. Each native receipt records the observation that allowed the switch.
+Where a grant or cap applies, the reading must cover the active backend and be at most 15 minutes old. A warning pauses the rollout while existing players continue under the service's normal limits. Each native receipt records the observation that allowed the switch.
 
 The second rollout advances eligible lands in order, checking Breakwater again before each change. A partial rollout resumes from the current receipts. Use `advance "$id"` for one eligible native land or `promote valhodl "$id"` and `promote dsb "$id"` for individual control. A changed baseline requires fresh checks.
 

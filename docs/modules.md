@@ -80,9 +80,11 @@ Nothing to install. `npm test` needs Node 22 or newer and Chrome; the driver loo
 
 The [staging land pilot](breakwater-pilot.md) uses `scripts/stage-breakwater.mjs` to verify the separate
 frame and prepare its Worker. The island serves `worker/src/land/land-visit.js` and `land-visit.css` for the chamber.
-`worker/src/land-travel.js` checks sign-in and `worker/src/land-sessions.js` rechecks room participants.
-The isolated Worker in `worker/src/land/index.js` serves the frame and runs the room. The chamber and room
-share `worker/src/land/wire.js` for the allowed pose and interaction messages.
+`worker/src/land-travel.js` checks sign-in. In `worker/src/land-sessions.js`, `LandSessions` rechecks
+invited visitors and `ManagedLandSessions` handles session and gear batches for one reviewed release.
+The isolated Worker in `worker/src/land/index.js` serves the frame. Its invite-only room in
+`worker/src/land/room.js` uses the shared SDK roster in `worker/src/land-room.js` with a two-seat
+limit and Core-owned appearances. The chamber and room share `worker/src/land-wire.js` for poses and actions.
 `worker/src/land/peer.js` resolves remote bodies for the chamber and SDK with a bounded retry schedule.
 `scripts/breakwater-frame.mjs` prepares the separately pinned production candidate without running builder code.
 

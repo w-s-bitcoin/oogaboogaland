@@ -10,7 +10,7 @@ import { warnings } from "./health.js";
 
 export function contracts(affected, tmp, checkout) {
   const files = ["movement-directory", "movement-authority", "partition-policy",
-    "island-motion-partitioned", "game-host", "land-travel"];
+    "island-motion-partitioned", "linked-zones", "motion-batches", "game-host", "land-travel", "breakwater-pilot"];
   if (affected.includes("valhodl")) files.push("keep-progress", "keep-shipwars");
   if (affected.includes("dsb")) files.push("dsb-integration", "rescue-routes");
   const checks = [...files.map(name => "worker/test/" + name + ".test.mjs"),
@@ -40,14 +40,18 @@ export async function healthy(host) {
   return info;
 }
 
-// Require a reading taken while this backend was serving. Package digests can
-// stay constant across several backend versions, so checking the game alone is insufficient.
+// Always take a fresh Core reading. A configured meter must also have
+// reported since activation, even if the game digest stayed the same.
 export async function canary(host, since) {
   const info = await healthy(host);
-  const alerts = warnings(info, Date.now());
+  const now = Date.now(), alerts = warnings(info, now);
   if (alerts.length) throw Error("Breakwater rollout paused: " + alerts.join(", "));
-  if (!since || info.period.reportedAt < since) throw Error("Measure the current Breakwater backend first");
-  return { measuredAt: info.period.reportedAt, spentMicros: info.period.spentMicros,
+  const global = info.spending === "global" && info.monthly.spentMicros === undefined;
+  const measuredAt = global ? now : info.period.reportedAt;
+  if (!Number.isSafeInteger(since) || measuredAt < since || measuredAt > now)
+    throw Error("Measure the current Breakwater backend first");
+  if (global) return { spending: "global", measuredAt, players: info.players };
+  return { spending: "land", measuredAt, spentMicros: info.period.spentMicros,
     cap: info.monthly.spentMicros, players: info.players };
 }
 

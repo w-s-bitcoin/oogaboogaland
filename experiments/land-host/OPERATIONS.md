@@ -20,13 +20,17 @@ For Breakwater, start with a fresh reviewed account build and generate a service
 node experiments/land-host/managed.mjs untracked/breakwater/isolated/accounts breakwater local untracked/managed-breakwater
 ```
 
-The output contains Worker source, a Wrangler configuration and a receipt. The `staging` and `production` build modes require matching HTTPS origins and a managed entry in the reviewed catalog. Keep the approved operator checkout fixed during compilation. Bind the receipt's Durable Object reference on Core, and the service's `LAND_SESSIONS` to Core's `LandSessions`. Use an operator-controlled bucket per land and environment. The object key is the exact file name. Upload with a SHA-256 checksum and verify the size and checksum against the receipt. Only the package service can serve the frame. Never expose a bucket URL or a static fallback that bypasses this service.
+The output contains Worker source, a Wrangler configuration and a receipt. The `staging` and `production` build modes require matching HTTPS origins and a managed entry in the reviewed catalog. Keep the approved operator checkout fixed during compilation.
+
+Install Core with both session entrypoints first. The invited visit retains `LandSessions`. The generated managed service binds `LAND_SESSIONS` to `ManagedLandSessions` with the environment, land, package digest and review ID fixed by the operator. Core checks these against the active catalog during admission and refresh. The native wrapper exports both entrypoints. Drain an older managed service before switching its binding and keep its matching Core configuration for rollback.
+
+Bind the receipt's Durable Object reference on Core. Use an operator-controlled bucket per land and environment. The object key is the exact file name. Upload with a SHA-256 checksum and verify the size and checksum against the receipt. Only the package service can serve the frame. Never expose a bucket URL or a static fallback that bypasses this service.
 
 Use the generated catalog for the same release on Core. A missing binding or stale digest denies admission. A self-hosted room keeps its builder's endpoint and identity flow. The static preview and legacy shared room lack these controls.
 
 ## Distributed movement in Breakwater
 
-The optional `partitioned-v1` backend is local only. Omitting the final argument keeps `room-v1`. Build into a fresh private output directory. Use an installed host containing `games/releases.json` and the exact Breakwater file.
+The optional `partitioned-v1` backend is local only. Build into a fresh private output directory. Use an installed host containing `games/releases.json` and the exact Breakwater file.
 
 ```sh
 host=untracked/breakwater/isolated/accounts
@@ -42,7 +46,9 @@ This profile keeps a single socket gateway and the original seat limit. For auto
 
 ## Automatic scaling per land
 
-An operator can build one isolated service for each reviewed land. Use the installed host from the previous section. Choose a fresh private output directory and an explicit maximum of 1 through 32 players. The default service, the older movement pilot, self-hosted endpoints and native games keep their existing limits.
+Reviewed, managed multiplayer releases default to `elastic-v1` with the existing eight-seat ceiling. The operator can set an explicit maximum of 1 through 32 players. Above eight, additional socket homes and movement owners open as occupancy rises. Each service has its own namespaces and admission limits. Drain an existing service before changing profiles. A change of profile requires its own reviewed deployment and storage migrations.
+
+An unreviewed local preview or a release without multiplayer still defaults to `room-v1`. Pass `room-v1` explicitly for a compatible older chamber. The separate invited Breakwater visit keeps two seats and Core-supplied appearances. Self-hosted endpoints and native games keep their own limits.
 
 For staging or production builds, `elastic-v1` requires the reviewed HTTPS account catalog, an OBL-managed multiplayer entry, a pinned source commit and the matching chamber roster capability. Regenerate older catalogs with the current chamber before switching profiles. The crowd stress profile stays on loopback. Use the [staging plan](../land-ops/BACKEND.md#build-a-staging-plan) to verify the service and its monitoring Worker together. Building these artifacts never provisions infrastructure or changes existing traffic.
 

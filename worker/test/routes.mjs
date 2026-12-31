@@ -9,7 +9,7 @@ import * as socketRoutes from "../src/socket-home.js";
 import * as worldHomes from "../src/world-homes.js";
 import * as revisions from "../src/appearance-revisions.js";
 import * as breakwater from "../src/land/release.js";
-import { roomProof } from "../src/land-room.js";
+import { checkLandSessions, roomProof } from "../src/land-room.js";
 import { roomBinding, releaseDigest } from "../src/land-binding.js";
 import { landCombat } from "../src/land-combat.js";
 import { validLandArena } from "../src/land-wire.js";
@@ -90,12 +90,13 @@ anthropic = class { constructor() { throw new Error("Unexpected Claude call"); }
     "answerFor", "REFRESH_MS", "LIVE_MS", "EMPTY_MS", "RETRY_S"]);
   const travel = load("land-travel", { ...http, ...crypto, ...revisions, ...breakwater, roomProof, roomBinding, releaseDigest,
     landCombat, validLandArena, roomScope, signLandIdentity }, ["handleLandTravel", "landPilot", "landAppearance"]);
-  const { LandSessions } = load("land-sessions", { ...travel, ...joining, ...equipmentModel, equipmentWardrobe,
-    WorkerEntrypoint: class { constructor(ctx, env) { this.env = env; } } }, ["LandSessions"]);
+  const sessions = load("land-sessions", { ...travel, ...joining, ...equipmentModel, equipmentWardrobe,
+    checkLandSessions, releaseDigest, WorkerEntrypoint: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }
+  }, ["LandSessions", "ManagedLandSessions"]);
   const main = load("index", {
     gameNamespace, ...travel,
     syncChatHosts: env => syncChatHosts(env, fetcher),
     syncRevisionModerators: (env, at) => syncRevisionModerators(env, at, fetcher),
     ...http, ...db, ...auth, ...api, ...repos, ...moderation, ...equipment, ...donations, ...tess, ...highscores, ...replays, ...replayStore, ...plays, ...reports, ...reviewNotices, ...inspect, ...world, ...summaries, inspectEdge: inspectReport.inspectEdge, gameName, GAME_KINDS }, ["worker"]);
-  return { LandSessions, ...bedrooms, ...http, ...summaries, ...auth, ...api, ...equipment, ...donations, ...tess, ...highscores, ...replays, ...replayStore, ...plays, ...reports, ...reviewNotices, ...inspect, ...worldReport, ...world, ...main };
+  return { ...sessions, ...bedrooms, ...http, ...summaries, ...auth, ...api, ...equipment, ...donations, ...tess, ...highscores, ...replays, ...replayStore, ...plays, ...reports, ...reviewNotices, ...inspect, ...worldReport, ...world, ...main };
 };

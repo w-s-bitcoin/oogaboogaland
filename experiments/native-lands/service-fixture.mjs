@@ -69,7 +69,9 @@ export function serviceFixture({ tmp, dir, target, receipt, config, bundle, oper
     '} };'
   ].join("\n");
   const targetGame = { className: kind, scriptName: config.name, useSQLite: true };
-  const lab = operations && operatorLab(operatorDir, land, venue, targetGame, mod);
+  const sessions = enrolled && config.services.find(row => row.binding === "LAND_SESSIONS");
+  const catalog = enrolled && JSON.parse(readFileSync(join(target, "catalog.json"), "utf8"));
+  const lab = operations && operatorLab(operatorDir, land, venue, targetGame, mod, catalog);
   const start = async () => {
     const mf = new Miniflare(convertV4MiniflareOptions({
       host: "127.0.0.1", port: 0,
@@ -86,7 +88,9 @@ export function serviceFixture({ tmp, dir, target, receipt, config, bundle, oper
         ...(native ? { assets: { ...config.assets, directory: join(dir, "public"),
           routerConfig: { has_user_worker: true } } } : { r2Buckets: ["PACKAGE"] }),
         ...(config.vars ? { bindings: config.vars } : {}),
-        ...(enrolled ? { serviceBindings: { LAND_SESSIONS: { name: "local-control", entrypoint: "LandSessions" } } } : {}),
+        ...(enrolled ? { serviceBindings: { LAND_SESSIONS: {
+          name: "local-control", entrypoint: sessions.entrypoint, props: sessions.props
+        } } } : {}),
         durableObjects: Object.fromEntries(config.durable_objects.bindings.map(row =>
           [row.name, { className: row.class_name, useSQLite: true }])), modulesRoot: root,
         modules: [mod("local-check.js", entry), mod("service.js", bundle), mod("experiments/native-lands/state-fixture.js"),

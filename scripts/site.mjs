@@ -87,7 +87,7 @@ shell = stageIcons(shell, out);
 if (process.argv.includes("--worker-page")) {
   // These two resources are loaded only by the invited Breakwater route.
   const visit = readFileSync(join(root, "worker/src/land/land-visit.js"), "utf8");
-  const wire = readFileSync(join(root, "worker/src/land/wire.js"), "utf8").replaceAll("export function ", "function ");
+  const wire = readFileSync(join(root, "worker/src/land-wire.js"), "utf8").replaceAll("export ", "");
   writeFileSync(join(out, "land-visit.js"), visit.replace("/* LAND_WIRE */", () => wire + "\n" +
     readFileSync(join(root, "worker/src/land/peer.js"), "utf8")));
   copyFileSync(join(root, "worker/src/land/land-visit.css"), join(out, "land-visit.css"));

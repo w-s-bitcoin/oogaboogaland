@@ -1,10 +1,12 @@
-// Private service binding on the OBL Worker. The isolated room can only
-// refresh its own invited players with a current Core session reference.
+// Separate private bindings for invited visits and reviewed managed rooms.
+// Neither caller can select the other's session or appearance policy.
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { equipmentRecord } from "./equipment-model.js";
 import { equipmentWardrobe } from "./equipment-wardrobe.js";
 import { accountDecision } from "./open-joining.js";
 import { landAppearance, landPilot } from "./land-travel.js";
+import { checkLandSessions } from "./land-room.js";
+import { releaseDigest } from "./land-binding.js";
 
 export class LandSessions extends WorkerEntrypoint {
   async look(release, owner, session, handle, digest) {
@@ -28,5 +30,27 @@ export class LandSessions extends WorkerEntrypoint {
     return { equipment: { selection, size, wardrobe: Object.keys(worn).length ? worn : null },
       pets: pet ? { format: 1, active, sizes: active ? { [active]: pet.size } : {} } : null,
       movements: look.movements ? JSON.parse(look.movements) : null, away: trip > 0, outfit: null };
+  }
+}
+
+// The service binding pins the room to one operator-approved package.
+// A withdrawn or replaced catalog entry also ends access on the next check.
+export class ManagedLandSessions extends WorkerEntrypoint {
+  #database() {
+    const { stage, land, release, reviewId } = this.ctx.props || {};
+    const env = this.env, catalog = env.LAND_TRAVEL_CATALOG;
+    const row = catalog?.releases?.find(r => r.id === land);
+    if (!stage || stage !== env.ENVIRONMENT || env.LAND_TRAVEL !== "1" || env.BREAKWATER_PILOT ||
+        !env.SITE_ORIGIN || catalog?.chamber !== env.SITE_ORIGIN || row?.managed !== true || row.rooms !== true ||
+        row.roomURL || !reviewId || row.reviewId !== reviewId || !release || releaseDigest(row) !== release)
+      throw Error("Inactive managed land");
+    return env.DB;
+  }
+  check(seats) { return checkLandSessions(this.#database(), seats); }
+  looks(seats) {
+    return checkLandSessions(this.#database(), seats, row => {
+      const { selection, size, wardrobe, trip } = equipmentRecord(row.revision === null ? null : row);
+      return { equipment: { selection, size, wardrobe }, away: trip > 0 };
+    });
   }
 }

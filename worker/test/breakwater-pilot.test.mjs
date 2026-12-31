@@ -267,7 +267,8 @@ test("contract: only a current single-use pass streams the isolated " + environm
 }
 
 test("contract: two invited Oogas share only public looks, motion and room switches across re-entry", () => {
-  const socket = () => ({ frames: [], send(data) { this.frames.push(JSON.parse(data)); }, close(code) { this.code = code; } });
+  const socket = () => ({ frames: [], send(data) { this.frames.push(JSON.parse(data)); }, close(code) { this.code = code; },
+    serializeAttachment() { assert.fail("An invited visit cannot persist its seat"); } });
   const a = socket(), b = socket(), extra = socket(), replacement = socket(), room = new Roster();
   const apple = { owner: 1, session: "private", handle: "Apple", digest: null, look: { away: true } };
   room.join(a, apple, 0);
@@ -277,6 +278,10 @@ test("contract: two invited Oogas share only public looks, motion and room switc
   assert.ok(!JSON.stringify(b.frames).includes("private"));
   room.join(extra, { ...apple, owner: 3 }, 0);
   assert.equal(extra.code, 4002);
+  const seat = room.seats.get(b);
+  seat.look = { away: false };
+  room.profilePeer(b, seat);
+  assert.equal(a.frames.at(-1).appearance.away, false);
   const pose = Array(31).fill(0);
   pose[0] = 7;
   room.message(a, JSON.stringify(pose), 400);
@@ -285,8 +290,15 @@ test("contract: two invited Oogas share only public looks, motion and room switc
   room.join(replacement, apple, 800);
   assert.equal(a.code, 4001);
   assert.equal(replacement.frames[0].flags, 1);
+  assert.equal(replacement.frames.find(m => m.type === "profile").appearance.away, false);
+  assert.ok(!replacement.frames.some(m => m.type === "pose"), "A replacement cannot inherit its old pose");
+  room.message(b, '{"away":true,"equipment":{}}', 1000);
+  assert.equal(b.code, 4003, "A client cannot override the verified profile");
   room.message(replacement, "ping", 91000);
   assert.equal(replacement.code, 4003);
-  room.leave(b);
+  assert.equal(room.seats.size, 0);
   assert.equal(room.flags, 0);
+  room.join(extra, apple, 92000);
+  room.leave(extra, 4013);
+  assert.equal(extra.code, 4013);
 });

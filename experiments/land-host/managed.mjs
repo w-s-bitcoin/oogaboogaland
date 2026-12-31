@@ -8,16 +8,28 @@ import { landHeaders, landOrigin } from "../player-sdk/land-server.mjs";
 import { checkVersion } from "../player-sdk/versions.mjs";
 import { requireThreeClear } from "../player-sdk/three-maintenance.mjs";
 import { releaseDigest, roomBinding } from "../../worker/src/land-binding.js";
-import { rosterSize } from "../../worker/src/land-scaling.js";
+import { homeSize, rosterSize } from "../../worker/src/land-scaling.js";
 
 const read = file => JSON.parse(readFileSync(file, "utf8"));
-export function buildManaged(target, id, stage, dir, platform = "room-v1", seats, checkout) {
+export function buildManaged(target, id, stage, dir, platform, seats, checkout) {
   if (!["local","staging","production"].includes(stage)) throw Error("Invalid stage");
   if (checkout && stage !== "local") throw Error("Alternate checkout requires local rehearsal");
+  if (platform !== undefined && platform !== "room-v1" && platform !== "elastic-v1" &&
+      !(stage === "local" && (platform === "partitioned-v1" || platform === "crowd-local")))
+    throw Error("Unsupported multiplayer platform");
+  const path = join(target, "catalog.json");
+  const reviewed = stage !== "local" || existsSync(path);
+  const catalog = reviewed ? read(path) : null;
+  if (reviewed && !Array.isArray(catalog?.releases)) throw Error("Reviewed account catalog required");
+  const approved = catalog?.releases.filter(r => r.id === id);
+  // A reviewed multiplayer install gets the island's movement backend by
+  // default. Keep the old admission ceiling until the operator raises it.
+  if (platform === undefined) {
+    platform = approved?.[0]?.rooms === true ? "elastic-v1" : "room-v1";
+    if (platform === "elastic-v1" && seats === undefined) seats = homeSize;
+  }
   const elastic = rosterSize(platform);
   const distributed = elastic || platform === "partitioned-v1";
-  if (platform !== "room-v1" && platform !== "elastic-v1" && !(stage === "local" && distributed))
-    throw Error("Unsupported multiplayer platform");
   if (elastic ? !Number.isInteger(seats) || seats < 1 || seats > elastic : seats !== undefined)
     throw Error("Expected a valid seat limit for automatic scaling only");
   const games = join(target, "games");
@@ -29,9 +41,7 @@ export function buildManaged(target, id, stage, dir, platform = "room-v1", seats
   if (!version || row.origin !== landOrigin(sites, id)) throw Error("Missing pinned land");
   const three = checkVersion(row.three);
   let reviewId;
-  if (stage !== "local" || existsSync(join(target, "catalog.json"))) {
-    const catalog = read(join(target, "catalog.json"));
-    const approved = catalog.releases.filter(r => r.id === id);
+  if (catalog) {
     const [release] = approved;
     if ((stage !== "local" && !sites.chamber.startsWith("https://")) || sites.chamber !== catalog.chamber ||
         approved.length !== 1 || release.managed !== true || release.roomURL || !release.reviewId ||
@@ -85,7 +95,8 @@ export function buildManaged(target, id, stage, dir, platform = "room-v1", seats
     name, main: "./service.js", compatibility_date: "2026-10-02", workers_dev: false, preview_urls: false,
     limits: { cpu_ms: 50 },
     r2_buckets: [{ binding: "PACKAGE", bucket_name: name }],
-    services: [{ binding: "LAND_SESSIONS", service: "oogaboogaland-" + stage, entrypoint: "LandSessions" }],
+    services: [{ binding: "LAND_SESSIONS", service: "oogaboogaland-" + stage, entrypoint: "ManagedLandSessions",
+      props: { stage, land: id, release: version, reviewId } }],
     ...(distributed || reviewId ? { vars: { ...(reviewId ? { LAND_BUILDER: reviewId } : {}),
       ...(distributed ? { LAND_MULTIPLAYER: platform } : {}), ...(elastic ? { LAND_SEATS: String(seats) } : {}) } } : {}),
     durable_objects: { bindings }, migrations

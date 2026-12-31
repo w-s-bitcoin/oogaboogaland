@@ -50,7 +50,7 @@ import { inspectEdge } from "./inspect-report.js";
 
 export { Room } from "./room.js";
 export { LandRoom } from "./land-room.js";
-export { LandSessions } from "./land-sessions.js";
+export { LandSessions, ManagedLandSessions } from "./land-sessions.js";
 export { GameHost } from "./game-host.js";
 export { Inspector } from "./inspector.js";
 export { WorldWatch } from "./world-watch.js";

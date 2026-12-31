@@ -18,7 +18,7 @@ export function buildOperator(land, stage, dir) {
   if (land === "valhodl" || land === "dsb") services.push({ binding: "SNAPSHOTS", service, entrypoint: "LandSnapshots", props });
   const config = {
     name, main: "./service.js", compatibility_date: "2026-10-02", workers_dev: false, preview_urls: false,
-    limits: { cpu_ms: 100 }, vars: { LAND: land, STAGE: stage }, services,
+    limits: { cpu_ms: 100 }, vars: { LAND: land, STAGE: stage, SPENDING: "global" }, services,
     triggers: { crons: ["* * * * *"] },
     queues: { producers: [{ binding: "ALERTS", queue: "obl-ops-alerts-" + stage }] },
     r2_buckets: [{ binding: "ARCHIVES", bucket_name: name }],

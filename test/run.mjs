@@ -52598,7 +52598,58 @@ scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", 
     record("block phone: portrait, landscape and narrow screens keep the controls reachable, real Fire taps fire, held Jump climbs with flame and fuel use, release/cancel cuts thrust, and the results names and actions fit", rows.every(r => r.bad ? !r.bad.length : r.fired), JSON.stringify(rows));
   }
 }, blockThrowScore, blockMirage] });
-scene("orbit", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("orbit", { card: '[data-intro="orbit"]', play: "window.__ooga.orbit.launch()", required: ["#joy-move", "#act", PHONE_LEAVE] })] });
+// The whole mission on a phone, stopped at each step: nothing the flight reads by lies over anything else, and what it
+// says to do is on the screen, never a key.
+const orbitFlightPhone = { name: "orbit flight phone", why: "regression: on a phone the button to let go covered the gauge that times it, held sideways the instruments hid the right stick and ran off the screen, every prompt named a key and the Build label was dark on dark", run: async (b) => {
+  const out = [], sizes = [[390, 664], [320, 568], [844, 340], [568, 320]];
+  const stops = [
+    ["ignite", "O.toBuild(); O.launch(); O.simulate(3.05); O.simulate(1);", "RELEASE!"],
+    ["ascent", "while (O.gauge < 0.68) O.simulate(1 / 60); O.releaseClamps(); O.simulate(0.5);", "STAGE"],
+    ["orbit", "O.simulate(0.1); for (let t = 0; t < 400 && O.phase === 'ascent'; t += 0.25) { if (s().fuel[s().stage] <= 0 && F().stages[s().stage + 1] && F().stages[s().stage + 1].engine) O.act(); O.simulate(0.25); } O.simulate(5);", "DROP"],
+    ["orbit", "O.act(); O.simulate(0.2);", "WALK"],
+    ["eva", "O.act(); O.simulate(0.2);", "ACT"],
+    ["eva", "O.eva.e = O.rock.e; O.eva.u = O.rock.u; O.eva.f = O.rock.f - O.rock.reach * 0.6; O.eva.ve = O.eva.vu = O.eva.vf = 0; O.simulate(0.2);", "ACT"],
+    ["orbit", "O.act(); for (let t = 0; t < 60 && O.phase === 'eva'; t += 0.25) O.simulate(0.25); for (let t = 0; t < 40 && B.stats().debris > 0; t += 0.25) O.simulate(0.25);", "HOME"],
+    ["descent", "O.act(); for (let t = 0; t < 200 && !F().chuteReady(); t += 0.1) O.simulate(0.1); O.simulate(0.1);", "CHUTE"],
+    ["descent", "O.act(); O.simulate(1);", ""]
+  ];
+  await b.evaluate(`document.querySelector('[data-intro="orbit"]:not([hidden]) [data-action="intro-go"]')?.click()`);
+  for (const [phase, fly, word] of stops) {
+    await b.evaluate(`(() => { const B = window.__ooga, O = B.orbit, F = () => B.flight, s = () => B.flight.state; ${fly} })()`);
+    for (const [width, height] of sizes) {
+      await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true });
+      await b.sleep(120);
+      out.push(await b.evaluate(`(() => {
+        const bad = [], at = {}, shown = (q) => { const el = document.querySelector(q); return el && el.getClientRects().length && el.checkVisibility({ visibilityProperty: true }) ? el : null; };
+        for (const [name, q] of Object.entries({ left: "#joy-move", right: "#joy-look", button: "#act", gauge: "#orbit-gauge", notice: "#orbit-notice", mission: ".orbit-mission-card", instruments: ".orbit-flight" })) {
+          const el = shown(q); if (el) at[name] = el.getBoundingClientRect(); else if (name !== "notice" && name !== "gauge") bad.push(name + " missing");
+        }
+        if (${JSON.stringify(phase === "ignite")} && !at.gauge) bad.push("gauge missing");
+        const names = Object.keys(at);
+        for (const [i, a] of names.entries()) {
+          const r = at[a];
+          if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) bad.push(a + " off screen");
+          // At 320 wide the button's square corners touch the round sticks, as they do in every room.
+          for (const c of names.slice(i + 1)) { const o = at[c]; if (!(c === "button" && (a === "left" || a === "right")) && r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top) bad.push(a + " over " + c); }
+        }
+        const said = [shown("#orbit-notice"), shown('#orbit-mission li[data-state="now"] .orbit-detail')].filter(Boolean).map((el) => el.textContent);
+        if (said.some((line) => /\\b(Space|W A S D|W S|A D|Q E)\\b|\\(G:/.test(line))) bad.push("names a key");
+        const button = document.getElementById("act").textContent.trim().toUpperCase(), word = ${JSON.stringify(word)};
+        if (word && (button !== word || !said.some((line) => line.includes(word)) && !(window.__ooga.orbit.phase === "eva" && window.__ooga.orbit.eva.near !== "rock"))) bad.push("button " + button + ", want " + word);
+        if (window.__ooga.orbit.phase !== ${JSON.stringify(phase)}) bad.push("phase " + window.__ooga.orbit.phase);
+        // The strip's buttons are dark glass, so a label as dark as the arcade's stone buttons wear cannot be read on it.
+        const build = getComputedStyle(document.getElementById("orbit-build-btn")), sum = (c) => c.match(/[\\d.]+/g).slice(0, 3).reduce((n, v) => n + Number(v), 0);
+        if (Math.abs(sum(build.color) - sum(build.backgroundColor)) < 380) bad.push("Build label " + build.color + " on " + build.backgroundColor);
+        return { at: ${JSON.stringify(phase)} + " " + innerWidth + "x" + innerHeight, said, bad };
+      })()`));
+    }
+  }
+  await b.evaluate("window.__ooga.orbit.toBuild()");
+  await b.send("Emulation.setDeviceMetricsOverride", { width: PHONE_SIZE.w, height: PHONE_SIZE.h, deviceScaleFactor: 2, mobile: true });
+  if (process.env.VERBOSE) console.log(JSON.stringify(out));
+  record("orbit flight phone: from the pad to the chute, upright and sideways, the gauge, sticks, button, notice, mission line and instruments keep clear of each other and on the screen, and every prompt names the button it means", out.length === stops.length * sizes.length && out.every((r) => !r.bad.length), JSON.stringify(out.filter((r) => r.bad.length)));
+} };
+scene("orbit", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("orbit", { card: '[data-intro="orbit"]', play: "window.__ooga.orbit.launch()", required: ["#joy-move", "#act", PHONE_LEAVE] }), orbitFlightPhone] });
 scene("mine", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("mine", { card: "#mine-intro", required: ["#joy-move", "#act", "#mine-view-btn", "#mine-pause-btn", "#environment-sound", PHONE_LEAVE] })] });
 // The pictures that keep a canvas of their own after painting, by the megabyte; one `painted` (models.js) lets go of its canvas.
 const heldPictures = (id, limit) => ({ name: `${id} held pictures`, why: "regression: the hangar, the cleanroom and the factory painted every sign, screen and board on arrival and kept the canvases, 36 to 55 MB in each room", run: async (b) => {
@@ -65982,6 +66033,31 @@ const qualityFramebufferChecks = async () => {
   })()`, { ...context, countCreated: () => created, countWrites: () => writes, isLive: handle => live.has(handle), liveCount: () => live.size });
   record("quality framebuffer: capped tiers and repeated resizes preserve identical targets, every changed attachment configuration rebuilds and disposal permits fresh restoration", Object.values(r).every(Boolean), JSON.stringify({ ...r, created, deleted, writes }));
 };
+// Regression: on a phone Old Gunnar taught the cannon and the ship by Space Bar, mouse and number keys, and an empty AK,
+// a sky feather and a found jetpack each named a key: every line that tells the visitor to use the keyboard has its touch
+// words in the same statement, or says the tap as well. `KEYED_ONLY` holds the lines nobody can meet without a keyboard.
+const KEY_WORDS = /\b[Pp]ress(?:ing)? (?:Space|Esc|Escape|[A-Z])\b(?!’)|\bSpace Bar\b|\bWASD\b|\bW and S\b|\byour mouse\b|(?:^|· )(?:Hold )?(?:Space|Esc) |\bHold Space\b/;
+const KEYED_ONLY = { "agent.js": /^You are the Agent · /, "pilot.js": /^(?:Riding|Flying|Driving) pet · /, "scene-studio.js": /^Press P to /, "scene-hub.js": /^(?:Continuous rage|Gorilla selected|Click to redirect) · |^A newly mined block .* With poolblock enabled, press P /,
+  "hud.js": /^Click or press R to use the fullest spare/ };
+const keyWordsOnly = (file, source) => {
+  const lines = source.split("\n"), found = [];
+  lines.forEach((line, i) => {
+    if (line.length > 4000 || /^\s*(?:\/\/|\*)/.test(line)) return;
+    for (const m of line.matchAll(/"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g)) {
+      const text = m[1] ?? m[2];
+      if (!KEY_WORDS.test(text) || /\btap\b|\bdrag\b/i.test(text) || KEYED_ONLY[file]?.test(text)) continue;
+      // The other half of a choice, or a table's own touch entry, on this line or one beside it.
+      if (!/coarse|touch|keyed\(|\btap:|\["|", "Tap|", "Drag/i.test(`${lines[i - 1] || ""}${line}${lines[i + 1] || ""}`)) found.push(`${file}:${i + 1} ${text.slice(0, 90)}`);
+    }
+  });
+  return found;
+};
+const touchWordChecks = () => {
+  const caught = ['hud.hint("Empty magazine · press Space within reach of the pile to reload");', 'text: "Man the cannon (press Space Bar beside it)."', 'hud.toast("Sky feather · Space once both jumps are spent");'].filter((one) => keyWordsOnly("a.js", one).length).length;
+  const spared = ['hud.hint(COARSE ? "Tap SIT" : "Space · Sit");', '"Space or tap throws at the marker."', '// press Space to sit'].filter((one) => !keyWordsOnly("a.js", one).length).length;
+  const found = readdirSync(join(root, "src/js")).filter((file) => file.endsWith(".js")).flatMap((file) => keyWordsOnly(file, readFileSync(join(root, "src/js", file), "utf8")));
+  record("touch words: every line that tells the visitor to press a key has its words for a phone beside it", caught === 3 && spared === 3 && !found.length, JSON.stringify({ caught, spared, found }));
+};
 // Regression: Cold Storj's cave stands 2.9 km from its land's origin, and corners multiplied there by a whole view matrix
 // each rounded on their own, so the layers of a face cut through one another. Every shader places its corners from the eye
 // (gl-renderer.js FROM_EYE_GLSL), so a land may stand far out: this reads every module for one that does not.
@@ -72175,6 +72251,7 @@ const sourceChecks = async () => {
     }
     record("stylesheets: no rule makes Safari match the whole page each time something is shown or hidden", tried === 4 && spared === 4 && !found.length, JSON.stringify({ tried, spared, found }));
   }
+  touchWordChecks();
   emberDenStyles();
   const keepLevels = await keepProgressProof();
   record("Valhodl levels: the curve stops at 21, weak enemies pay less then nothing, level and mastery gate weapons, a quest pays once, fireballs and Old Gunnar's quests wait on their level, a bad save is refused", Object.values(keepLevels).every(Boolean), JSON.stringify(keepLevels));

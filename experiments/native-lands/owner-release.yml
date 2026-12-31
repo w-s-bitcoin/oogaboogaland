@@ -18,9 +18,10 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
-      - name: Build the source archive
+      - name: Check and build the source archive
         run: |
           [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          node --test test.mjs
           node package.mjs "$(git rev-parse HEAD)"
       - name: Publish for OBL review
         env:

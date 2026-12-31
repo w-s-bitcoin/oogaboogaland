@@ -151,6 +151,12 @@ export const transferable = (Host, side) => class extends Host {
     const report = () => ({ name, side, scope, phase: this.gate.phase, last: this.gate.last,
       digest: this.gate.digest || null, players: this.sockets.size, busy });
     if (op === "status") return report();
+    if (op === "measure") {
+      const rows = await readRows(storage);
+      const bytes = new TextEncoder().encode(JSON.stringify(rows)).length;
+      ensure(bytes < archiveLimit, "Archive too large");
+      return { ...report(), saved: !!rows.game, owners: rows.accounts.length, bytes };
+    }
     const change = async (gate, edit) => {
       await storage.transaction(async tx => {
         if (edit) await edit(tx);

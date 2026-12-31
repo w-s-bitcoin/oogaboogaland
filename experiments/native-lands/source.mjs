@@ -54,12 +54,13 @@ export function seed(land, dir) {
   for (const [path, text] of Object.entries(files)) write(dir, path, text);
   write(dir, "native.json", { land, paths: plan.paths });
   write(dir, "package.mjs", read("experiments/native-lands/package.mjs"));
+  write(dir, "test.mjs", read("experiments/native-lands/owner-check.mjs"));
   write(dir, ".github/workflows/native-release.yml", read("experiments/native-lands/owner-release.yml"));
   for (const path of ["LICENSE", "CREDITS.md"]) write(dir, path, read(path));
   write(dir, "README.md", "# " + (land === "dsb" ? "DSB Land" : "Valhodl") + "\n\n" +
     "Unofficial source export from OogaBoogaX/oogaboogaland. Keep the original paths and credits. " +
     "The scene runs inside OBL. Use an OBL development checkout for local testing.\n\n" +
-    "Push a stable vMAJOR.MINOR.PATCH tag to package and publish a release using the included workflow. " +
+    "Run `node --test test.mjs` locally. Push a stable vMAJOR.MINOR.PATCH tag to package and publish a release using the included workflow. " +
     "For manual packaging, from the clean tagged commit run `node package.mjs <40-character-commit>`. Attach " +
     "`obl-native.json.gz` to that tag's GitHub release. OBL checks the files against the tag, " +
     "reviews the full changes and handles deployment. Coordinate new files or shared protocol changes first.\n");
@@ -105,6 +106,8 @@ export function prepare(review, dir, checkout = root) {
   const first = !existsSync(join(checkout, pinPath(land)));
   if (first && changes.some(path => path.startsWith("src/")))
     throw Error("The first " + land + " release must keep OBL's native client unchanged. Submit scene changes separately.");
+  if (first && changes.length)
+    throw Error("The first " + land + " release must keep OBL's game service unchanged. Submit server changes separately.");
   for (const path of changes) write(dir, "tree/" + path, files[path]);
   write(dir, "tree/" + pinPath(land), pin);
   write(dir, "review.json", { base, changes, coordinated });

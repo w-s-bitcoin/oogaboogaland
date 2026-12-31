@@ -12,7 +12,7 @@ Review the first import against the existing client. Establish the private land 
 
 1. The owner pushes a stable tag such as `v1.2.3`. The workflow exported to the owner's repo packages the tagged commit and publishes its release. Keep release tags immutable. For manual publication, package from a clean tagged checkout with `node package.mjs <full-commit-sha>` and attach `obl-native.json.gz`.
 2. Run the intake command below on a trusted machine. It checks the latest stable release for each land independently. A manual scan uses `scan` in place of `watch`. An optional final argument selects a single land.
-3. Inspect the returned review directory. It includes `PR.md`, `review.json` and a patch tree. The importer checks installation access, ownership, tag, commit, asset digest, tagged file contents and changed JavaScript syntax. The first client must match OBL. A blocked repository leaves the other intake running.
+3. Inspect the returned review directory. It includes `PR.md`, `review.json` and a patch tree. The importer checks installation access, ownership, tag, commit, asset digest, tagged file contents and changed JavaScript syntax. The first client and game service must match OBL. A blocked repository leaves the other intake running.
 4. Compare the recorded base with the trusted checkout. If it has moved, scan again. Review the client, simulation, old-client compatibility and changes to shared rules. Bring only the approved patch and pin into the OBL review process. Native code executes with OBL privileges. The intake process never executes it, posts a PR or activates a build.
 
 ```sh

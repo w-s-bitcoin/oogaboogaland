@@ -48,6 +48,8 @@ for (const land of ["valhodl", "dsb"]) {
       } } };
       await assert.rejects(migrate(interrupted, backups, "core", "commit", hash), /interrupted/);
     });
+    // The temporary vault can expire while the operator is offline. Once the
+    // only active copy is sealed, it must be possible to finish without it.
     await boot(async (pair, move) => {
       const state = await move("core", "status");
       assert.equal(state.core.phase, "retired");
@@ -55,7 +57,7 @@ for (const land of ["valhodl", "dsb"]) {
       assert.equal((await pair.core.fetch("https://test.invalid/")).status, 503);
       assert.equal((await pair.land.fetch("https://test.invalid/")).status, 503);
       await assert.rejects(move("core", "cancel", hash), /not frozen/);
-      assert.equal((await move("core", "commit", hash)).last, hash);
+      assert.equal((await migrate(pair, join(dir, "unavailable"), "core", "commit", hash)).last, hash);
       assert.equal((await move("core", "commit", hash)).phase, "open");
     });
     assert.deepEqual(await boot(pair => pair.land.inspectWorld()), before);

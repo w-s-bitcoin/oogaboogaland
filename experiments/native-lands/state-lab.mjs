@@ -12,7 +12,7 @@ const { Miniflare, convertV4MiniflareOptions } = createRequire(join(root, "worke
 
 // Both trusted host trees use static relative imports. Supply the actual modules
 // to workerd so the lab needs neither a bundler nor network module resolution.
-function modules(script) {
+export function rehearsalModules(script) {
   const files = new Map([[join(root, "rehearsal.js"), script]]);
   for (const [path, contents] of files) {
     if (path.endsWith(".json")) continue;
@@ -41,7 +41,7 @@ export async function localWorld(land, dir, action) {
       resourcePersistencePath: join(dir, "storage"), modulesRoot: root,
       bindings: { NATIVE_TRANSFER: "rehearsal" },
       durableObjects: { CORE: { className: "Core", useSQLite: true }, LAND: { className: "Land", useSQLite: true } },
-      modules: modules([
+      modules: rehearsalModules([
         'import { GameHost } from "./worker/src/game-host.js";',
         'import { transferable } from "./experiments/native-lands/state.js";',
         'import { rehearsal } from "./experiments/native-lands/state-fixture.js";',

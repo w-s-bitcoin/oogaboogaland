@@ -63,6 +63,10 @@ for (const land of ["valhodl", "dsb"]) {
     const migration = await candidate(land, credentials, github(before).request);
     const initial = prepare(migration, join(dir, "initial"), dir);
     assert.deepEqual(migration.changes, []);
+    const changed = seed(land, join(dir, "server-only"));
+    appendFileSync(join(changed, plan.server[0]), "\n// game update\n");
+    const server = await candidate(land, credentials, github(packageSource(changed, commit)).request);
+    assert.throws(() => prepare(server, join(dir, "premature"), dir), /game service unchanged/);
     appendFileSync(join(owner, path), "\n.fixture { color: red }\n");
     const data = packageSource(owner, commit), api = github(data);
     const review = await candidate(land, credentials, api.request);

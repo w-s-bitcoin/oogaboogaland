@@ -126,7 +126,7 @@ async function serveProject(dir,host,games,sites,started,multiplayer,features) {
     features.voice ? read("voice-panel.js") : "",features.duels ? read("duel-panel.js") : "",
     ...(features.stream ? streamScripts.map(path=>read("../../"+path)) : []),
     read("starter-panel.js"),
-    read("travel.js"),read("room-client.js"),read("starter-host.js")].join("\n;\n") : read("starter-host.js");
+    read("travel.js"),read("../../worker/src/land/peer.js"),read("room-client.js"),read("starter-host.js")].join("\n;\n") : read("starter-host.js");
   let refreshing;
   async function refresh() {
     const next=build();

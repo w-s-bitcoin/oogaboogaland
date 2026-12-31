@@ -28,7 +28,7 @@ export function buildDirectory(out,player,{pets,movements,second=false},releases
       (liveTest ? read("live-fixture.js")+"\nBL.landChatFixture=landChatFixture("+second+");\n" : "")+
       (tone && releases.some(r=>r.shell) ? read("link-fixture.js")+"\n" : "")+
       (voice ? "const landTestTone="+tone+";\n"+read("voice-panel.js")+"\n" : "")+
-      read("duel-panel.js")+"\n"+read("room-client.js")+"\n"+read("travel.js") : "",accounts ? read("accounts.js") : read("directory.js")].join("\n");
+      read("duel-panel.js")+"\n"+read("../../worker/src/land/peer.js")+"\n"+read("room-client.js")+"\n"+read("travel.js") : "",accounts ? read("accounts.js") : read("directory.js")].join("\n");
   const css=read("directory.css")+read("../player-sdk/crossing.css")+(travel ? read("travel.css") : "");
   const markup=read("directory.html").replace("<!-- CROSSING -->",read("../player-sdk/crossing.html"));
   const directory=accounts ? markup.slice(markup.indexOf('<script type="application/octet-stream" id="land-releases">')) :

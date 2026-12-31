@@ -83,6 +83,8 @@ frame and prepare its Worker. The island serves `worker/src/land/land-visit.js` 
 `worker/src/land-travel.js` checks sign-in and `worker/src/land-sessions.js` rechecks room participants.
 The isolated Worker in `worker/src/land/index.js` serves the frame and runs the room. The chamber and room
 share `worker/src/land/wire.js` for the allowed pose and interaction messages.
+`worker/src/land/peer.js` resolves remote bodies for the chamber and SDK with a bounded retry schedule.
+`scripts/breakwater-frame.mjs` prepares the separately pinned production candidate without running builder code.
 
 ## Modules
 

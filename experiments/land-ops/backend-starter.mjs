@@ -25,7 +25,7 @@ async function until(done, label) {
 async function visit(host, root) {
   const read = file => readFileSync(join(root, file), "utf8");
   const wire = read("worker/src/land-wire.js").replaceAll("export ", "");
-  const chamber = read("experiments/land-host/room-client.js");
+  const chamber = read("worker/src/land/peer.js") + "\n" + read("experiments/land-host/room-client.js");
   const players = [];
   try {
     for (const id of [101, 102]) {

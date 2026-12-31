@@ -24,7 +24,7 @@ const files=[
   "experiments/land-host/duel-panel.js",sdk+"land-voice.js",...streamScripts,
   "experiments/land-host/travel.js","experiments/land-host/room-client.js",sdk+"room-server.mjs",
   "worker/migrations/0001_init.sql","worker/migrations/0058_land_travel.sql",
-  ...["land-wire","land-combat","land-room","land-duels","land-identity","land-travel","land-binding",
+  ...["land/peer","land/release","land-wire","land-combat","land-room","land-duels","land-identity","land-travel","land-binding",
     "interaction-book","appearance-revisions","cookies","crypto","db","http","open-joining",
     "contributor-access","contributor-policy"].map(name=>"worker/src/"+name+".js"),
   "src/js/duel-rules.js","src/js/voice-blend.js","src/js/profile-policy.js","src/js/contributor-identities.js"

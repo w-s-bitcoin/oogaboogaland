@@ -2,7 +2,9 @@
 
 The opt-in [Breakwater pilot](breakwater-pilot.md) keeps the island connection, adds one sandboxed frame
 request after consent and opens a separate same-origin room socket only after the player opts into sharing.
-Return closes that socket and restores the island zone. The land receives only [the agreed data](privacy.md#breakwater-staging).
+The host rechecks the visit on the island, independently of room traffic. In the disabled production
+candidate it also downloads the scenery once from the isolated host after consent. The sandbox
+has no network access. Return aborts both requests, closes the socket and restores the island zone. The land receives only [the agreed data](privacy.md#breakwater-staging).
 
 ### Enlarged staging destinations
 

@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { read } from "./source.mjs";
 
-const chamber = read("experiments/land-host/room-client.js");
+const chamber = read("worker/src/land/peer.js") + "\n" + read("experiments/land-host/room-client.js");
 const wire = read("worker/src/land-wire.js").replaceAll("export ", "");
 const failure = async (h, body) => (await h.game.fetch("https://fixture.internal/failure", { method: "POST", body })).json();
 const sample = async (h, method = "GET") => (await h.game.fetch("https://fixture.internal/crowd", { method })).json();

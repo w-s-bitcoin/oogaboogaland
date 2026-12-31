@@ -27,7 +27,14 @@ test("contract: the Breakwater chamber accepts the expanded roster and mixes its
   const audio = { currentFrame: 0, registerProcessor(name, cls) { Processor = cls; },
     AudioWorkletProcessor: class { port = {}; } };
   runInNewContext(read("../player-sdk/land-voice.js"), audio);
+  const body = JSON.stringify({ character: { handle: "test31" } }), digest = "b".repeat(64);
+  let downloads = 0;
   const sandbox = {
+    AbortSignal, TextEncoder,
+    fetch: async url => {
+      assert.equal(url, "/api/characters/published/json/" + digest);
+      return { ok: ++downloads > 1, text: body };
+    },
     document: { getElementById: element }, window: { addEventListener() {}, removeEventListener() {} },
     location: { origin: "https://fixture.test" }, WebSocket: Socket, URL, AbortController, ArrayBuffer,
     performance, landTestTone: 0, setInterval() {}, clearInterval() {},
@@ -50,12 +57,14 @@ test("contract: the Breakwater chamber accepts the expanded roster and mixes its
     }
   };
   const join = runInNewContext([read("../../worker/src/land-wire.js").replaceAll("export ", ""),
-    read("./voice-panel.js"), read("./room-client.js"), "joinLandRoom"].join("\n"), sandbox);
+    read("./voice-panel.js"), read("../../worker/src/land/peer.js"), read("./room-client.js"), "joinLandRoom"].join("\n"), sandbox);
   const players = Array.from({ length: 32 }, (_, slot) =>
     ({ id: crypto.randomUUID(), handle: "test" + slot, slot, listening: true }));
   const visit = { release: { id: "breakwater", voice: true }, handle: players[0].handle, accountOnly: true,
     frame: { focus() {} }, publicLook: { away: false, equipment: {} }, port: { postMessage(m) { events.push(m); } } };
-  const leave = join({ characters: {} }, visit, async () => ({ code: "fixture", verifier: "fixture" }));
+  const leave = join({ characters: { get() {} }, characterBaked: {
+    LIMITS: { bytes: 5000 }, validate: () => false, readText: async res => res.text
+  }, lifehash: { hash: s => s === body ? digest : "" } }, visit, async () => ({ code: "fixture", verifier: "fixture" }));
   await new Promise(resolve => setImmediate(resolve));
   assert.ok(socket.protocols.includes("roster.32"));
   const receive = data => socket.onmessage({ data: JSON.stringify(data) });
@@ -73,6 +82,21 @@ test("contract: the Breakwater chamber accepts the expanded roster and mixes its
   receive({ ...roster, poses: 1 });
   assert.equal(sent.filter(m => m.poses === 1).length, 1);
   assert.equal(sent.filter(m => m.equipment).length, 1, "roster churn does not republish every appearance");
+  // A lost body fetch must recover without another publication. A gear
+  // update during backoff changes the look, without duplicating the fetch.
+  const profile = { type: "profile", id: players[31].id, digest, appearance: { away: false } };
+  receive(profile);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(events.at(-1).bytes, null);
+  receive({ ...profile, appearance: { away: true } });
+  assert.equal(downloads, 1);
+  await retry();
+  assert.equal(downloads, 2);
+  assert.equal(new TextDecoder().decode(events.at(-1).bytes), body);
+  assert.equal(events.at(-1).appearance.away, true);
+  receive(profile);
+  assert.equal(downloads, 2);
+  assert.equal(events.at(-1).bytes, undefined);
   const before = events.length;
   receive({ type: "poses", rows: [[players[0].id, pose], [players[1].id, [1]],
     [players[2].id, pose], [players[31].id, pose]] });

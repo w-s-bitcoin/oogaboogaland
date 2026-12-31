@@ -27,39 +27,6 @@ function joinLandRoom(BL,visit,request) {
   function send(status,self=null,players=[],slot,flags=0) {
     visit.port.postMessage({op:"room",status,self,players,slot,flags});
   }
-  // Resolve only the release the chamber admitted. Never accept body bytes,
-  // URLs, equipment or a sender ID from the game.
-  async function readBody(handle,hash,signal) {
-    if (typeof hash!=="string" || !/^[0-9a-f]{64}$/.test(hash)) return null;
-    const reader=BL.characterBaked, baked=BL.characters.get(handle)?.baked;
-    let text=baked && JSON.stringify(baked);
-    if (!text || BL.lifehash.hash(text)!==hash) {
-      const path=visit.accountOnly ? "/api/characters/published/json/" : "/_travel/body/";
-      const response=await fetch(path+hash,{signal:AbortSignal.any([signal,AbortSignal.timeout(15000)]),
-        credentials:"same-origin",redirect:"error",headers:{accept:"application/json"}});
-      if (!response.ok) return null;
-      text=await reader.readText(response,reader.LIMITS.bytes);
-    }
-    const body=JSON.parse(text);
-    if (body.character?.handle!==handle || reader.validate(body) || BL.lifehash.hash(JSON.stringify(body))!==hash) return null;
-    return new TextEncoder().encode(text);
-  }
-  async function profile(peer,msg) {
-    peer.appearance=msg.appearance;
-    if (peer.loading) return;
-    let bytes;
-    if (!peer.loaded) {
-      peer.loading=new AbortController();
-      try { bytes=await readBody(peer.handle,msg.digest,peer.loading.signal); }
-      catch { bytes=null; }
-      if (peers.get(msg.id)!==peer) return;
-      peer.loading=null;
-      peer.loaded=true;
-    }
-    if (BL.characters.visibility?.blocked(peer.handle)) return;
-    visit.port.postMessage({op:"peer",id:msg.id,appearance:peer.appearance,digest:msg.digest,bytes},
-      bytes ? [bytes.buffer] : []);
-  }
   visit.sendPose=data=>{
     if (!joined || socket.readyState!==WebSocket.OPEN || socket.bufferedAmount>8192) return;
     const now=performance.now();
@@ -90,7 +57,7 @@ function joinLandRoom(BL,visit,request) {
     } else if (socket.readyState===WebSocket.OPEN) socket.send(JSON.stringify(visit.publicLook));
   };
   function forget(id) {
-    peers.get(id).loading?.abort();
+    peers.get(id).body?.controller.abort();
     peers.delete(id);
   }
   function receivePose(id,data) {
@@ -199,7 +166,7 @@ function joinLandRoom(BL,visit,request) {
         if (msg?.type==="pose") { receivePose(msg.id,msg.data); return; }
         if (msg?.type==="profile") {
           const peer=peers.get(msg.id);
-          if (peer) profile(peer,msg);
+          if (peer) landPeerProfile(BL,visit.port,peer,msg,visit.accountOnly ? "/api/characters/published/json/" : "/_travel/body/");
           return;
         }
         const limit=visit.accountOnly && !roomURL ? landMaxSeats : 8;

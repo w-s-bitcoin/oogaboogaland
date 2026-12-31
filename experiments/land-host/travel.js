@@ -59,7 +59,22 @@ function askLandVisit(BL,visit,open,cancel) {
   el("land-dismiss").addEventListener("click",cancel,{signal});
   el("land-cancel").addEventListener("click",cancel,{signal});
   box.addEventListener("cancel",e=>{e.preventDefault();cancel();},{signal});
-  guest.addEventListener("click",()=>open({mode:"guest",id}),{signal});
+  // Ask the island before loading even a solo frame. A cached page may
+  // describe a different set of permissions for the same release.
+  async function approved() {
+    mine.disabled=guest.disabled=shared.disabled=true;
+    note.textContent="Checking the land…";
+    try {
+      const response=await fetch(landHealthPath(release),{credentials:"omit",redirect:"error",cache:"no-store",
+        signal:AbortSignal.any([signal,AbortSignal.timeout(5000)])});
+      if (response.status===204 && !signal.aborted) return true;
+    } catch { /* Stay in the chamber. */ }
+    if (!signal.aborted) note.textContent="This land changed or is offline. Return to ₿IFRÖST and reload before visiting.";
+    return false;
+  }
+  guest.addEventListener("click",async()=>{
+    if (!release.policy || await approved()) open({mode:"guest",id});
+  },{signal});
   mine.addEventListener("click",async()=>{
     if (mine.disabled) return;
     if (signIn) {
@@ -67,6 +82,7 @@ function askLandVisit(BL,visit,open,cancel) {
       location.assign("/auth/login?next="+encodeURIComponent(destination.path));
       return;
     }
+    if (release.policy && !await approved()) return;
     mine.disabled=guest.disabled=shared.disabled=true;
     note.textContent="Checking your visit…";
     const timer=setTimeout(cancel,12000);

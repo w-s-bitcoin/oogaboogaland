@@ -1,5 +1,9 @@
 // OBL side. A route may select a reviewed slug. Only the host supplies the frame and visitor.
-function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountOnly=false, directory="/x/") {
+function landHealthPath({id,file,policy}) {
+  return "/api/land-travel/health/"+id+"/"+file.slice(-69,-5)+(policy ? "/"+policy : "");
+}
+
+function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountOnly=false, directory="/x/", island=false) {
   const replaced=new Set(omitted);
   const installed=releases.filter(release=>{
     if (accountOnly && (!release.origin || release.origin===location.origin)) return false;
@@ -159,8 +163,7 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
           close();
           BL.hud.toast("That land is offline · you’re back in ₿IFRÖST.");
         };
-        const path="/api/land-travel/health/"+v.release.id+"/"+v.release.file.slice(-69,-5);
-        BL.deferred.watchLand(path,v.health.signal,v.offline);
+        BL.deferred.watchLand(landHealthPath(v.release),v.health.signal,v.offline);
       }
       status.hidden=true;
       if (!v.shell || v.shell.canFocus()) v.frame.focus();
@@ -199,7 +202,7 @@ function installOogaLands(BL, releases, omitted=[], start="", ask=null, accountO
   const depart=()=>{ close(null,true); shelf.previous?.clear(); };
   window.addEventListener("pagehide",depart);
   BL.landHost=Object.freeze({
-    accountOnly,
+    standalone:accountOnly && !island,
     get shell() { return active?.shell; },
     get broadcast() { return active?.broadcast; },
     get away() { return !!active; }, close:depart, playable:routes.playable,

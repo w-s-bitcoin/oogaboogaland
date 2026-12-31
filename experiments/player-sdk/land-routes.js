@@ -33,17 +33,25 @@ function landRoutes(BL,installed,start,leave,directory="/x/") {
     }
     if (!visiting) chamber();
   }
-  function playable() {
+  function remember() {
     ready=true;
     chamberTitle=document.title;
-    chamberURL=location.pathname;
+    chamberURL=location.pathname+location.search;
+  }
+  function playable() {
+    remember();
     if (!start.startsWith(directory)) return;
     const address=byPath.has(start) ? start : directory;
+    const missing=address!==start;
+    start="";
     history.replaceState(state,"",address);
     show();
-    if (address!==start) BL.hud.toast("This land is unavailable. Choose another in ₿IFRÖST.");
+    if (missing) BL.hud.toast("This land is unavailable. Choose another in ₿IFRÖST.");
   }
   function enter(row) {
+    // A walk from the hub reaches the chamber after the first playable
+    // frame. Keep that entry's return address too.
+    if (!location.pathname.startsWith(directory)) remember();
     visiting=true;
     if (location.pathname!==path(row))
       history.pushState({...state,fromChamber:true},"",path(row));

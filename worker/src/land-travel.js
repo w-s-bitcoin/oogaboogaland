@@ -4,7 +4,7 @@ import { allowed, clientIp, fromSite, getSessionFromRequest, json, readBody } fr
 import { randomToken, sha256Hex, toBase64Url } from "./crypto.js";
 import { visibleRevisions } from "./appearance-revisions.js";
 import { roomProof } from "./land-room.js";
-import { roomBinding, releaseDigest } from "./land-binding.js";
+import { roomBinding, releaseDigest, playerPolicy } from "./land-binding.js";
 import { landCombat } from "./land-combat.js";
 import { validLandArena } from "./land-wire.js";
 import { roomScope, signLandIdentity } from "./land-identity.js";
@@ -75,13 +75,14 @@ export const handleLandTravel = async (request, env, url) => {
     if (!/^\/api\/land-travel\/(request|exchange|check|room-request|room\/breakwater)$/.test(url.pathname))
       return json({ error: "not_found" }, 404);
   }
-  const probe = /^\/api\/land-travel\/health\/([a-z0-9-]{1,48})\/([a-f0-9]{64})$/.exec(url.pathname);
+  const probe = /^\/api\/land-travel\/health\/([a-z0-9-]{1,48})\/([a-f0-9]{64})(?:\/([a-f0-9]{64}))?$/.exec(url.pathname);
   if (probe && env.LAND_TRAVEL === "1") {
     const result = status => new Response(null, { status, headers: { "Cache-Control": "no-store" } });
     if (url.origin !== env.SITE_ORIGIN || url.search || request.method !== "GET") return result(404);
     const catalog = env.LAND_TRAVEL_CATALOG;
     const row = catalog?.releases?.find(r => r.id === probe[1] && r.managed === true);
     if (!row || catalog.chamber !== env.SITE_ORIGIN || probe[2] !== releaseDigest(row)) return result(410);
+    if (probe[3] && (row.roomURL || !row.reviewId || probe[3] !== await sha256Hex(playerPolicy(row)))) return result(410);
     try { return result(await env[roomBinding(row.id)].getByName(row.id).reserve("probe", probe[2])); }
     catch { return result(503); }
   }

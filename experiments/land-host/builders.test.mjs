@@ -16,6 +16,7 @@ import { BuilderDesk } from "./builders.mjs";
 import { approveRooms, approveShells, writeHost } from "./host-output.mjs";
 import { buildManaged } from "./managed.mjs";
 import { reviewedLand } from "./review.mjs";
+import { sitePlayers, stagePlayers } from "./site.mjs";
 import { registry } from "./rollout-plan.mjs";
 import { installStarter } from "./starter-fixture.mjs";
 import { stageStarter } from "./stage-starter.mjs";
@@ -134,6 +135,31 @@ async function prepare(t, tmp, land, project) {
   approveShells(releases, ids("shell"), sites, ids("stream"));
   writeHost(tmp, { sites, releases, accounts: true });
   const catalog = json(join(tmp, "catalog.json"));
+  // The deferred island scene receives the approved player options only.
+  const [player] = sitePlayers(tmp).players;
+  assert.equal(player.id, land);
+  assert.equal(player.primaryCombat, releases[0].primaryCombat);
+  assert.deepEqual(player.duels, releases[0].duelArena);
+  assert.ok(player.rooms && player.shell && player.voice && player.stream);
+  assert.match(player.policy, /^[a-f0-9]{64}$/);
+  assert.equal(player.reviewId, undefined);
+  const island = join(tmp, "island");
+  const { html, script } = stagePlayers(tmp, island, "worker-src 'self';");
+  assert.equal(html, "worker-src 'self'; frame-src " + player.origin + "/" + player.file + ";");
+  assert.ok(!script.includes(reviewId) && !script.includes("local-body") && !script.includes("landChatFixture("));
+  assert.ok(readFileSync(join(island, "x", player.slug, "index.html"), "utf8").includes("/bifrost#/x/" + player.slug));
+  const change = patch => writeFileSync(join(tmp, "catalog.json"), JSON.stringify({
+    ...catalog, releases: [{ ...catalog.releases[0], ...patch }]
+  }));
+  change({ shell: false });
+  assert.throws(() => sitePlayers(tmp), /Invalid managed player grants/);
+  change({ file: "land-" + land + "-" + "0".repeat(64) + ".html" });
+  assert.throws(() => sitePlayers(tmp), /unmatched island release/);
+  change({ rooms: false, voice: false, stream: false, shell: false, duels: null });
+  const solo = sitePlayers(tmp).players[0];
+  assert.ok(!solo.rooms && !solo.shell && !solo.voice && !solo.stream && !solo.duels);
+  assert.notEqual(solo.policy, player.policy);
+  change({});
   const service = join(tmp, "room"), receipt = buildManaged(tmp, land, "local", service);
   assert.equal(receipt.platform, "elastic-v1");
   assert.equal(receipt.seats, 8);

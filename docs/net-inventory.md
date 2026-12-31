@@ -6,6 +6,12 @@ The host rechecks the visit on the island, independently of room traffic. In the
 candidate it also downloads the scenery once from the isolated host after consent. The sandbox
 has no network access. Return aborts both requests, closes the socket and restores the island zone. The land receives only [the agreed data](privacy.md#breakwater-staging).
 
+In the [managed player build](../experiments/land-host/README.md#island-player-integration), the chamber
+checks the approved release and capabilities with a credential-free same-origin health request
+on consent and periodically during the visit. Guests play solo. Account travel and optional room
+connections follow the [land travel protocol](auth-and-presence.md#independent-land-visits-on-the-personal-fork).
+The island keeps the existing presence socket. An approved shell can retain linked voice and Ooga Chat.
+
 ### Enlarged staging destinations
 
 The opt-in venue capacity in the combined checkout selects `venue-motion.js`.

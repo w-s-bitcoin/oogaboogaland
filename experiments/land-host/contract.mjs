@@ -1333,7 +1333,7 @@ console.log("Game loop, guided walk, dialogue, mobile sizing, live look and retu
   const release={id:"coast",slug:"the-coast",name:"Coast",file:"coast.html"};
   class Observer { observe() {} disconnect() {} }
   const read=path=>readFileSync(new URL(path,import.meta.url),"utf8");
-  const location={pathname:"/bifrost.html"};
+  const location={pathname:"/bifrost.html",search:""};
   const history={
     replaceState(state,title,path){ this.state=state; location.pathname=path; },
     pushState(state,title,path){ this.previous=location.pathname; this.replaceState(state,title,path); },

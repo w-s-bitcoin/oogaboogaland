@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { memoryD1 } from "./cloudflare-host.mjs";
 import { routeFixture } from "./routes.mjs";
 import { randomToken } from "../src/crypto.js";
+import { playerPolicy } from "../src/land-binding.js";
 import { appearances } from "../src/appearance-revisions.js";
 import { LandRoster, LandRoom } from "../src/land-room.js";
 import { validLandPose } from "../src/land-wire.js";
@@ -154,6 +155,15 @@ test("contract: an authenticated visit belongs to one session, one visible chara
     }
   }) };
   assert.equal((await request(health)).status, 204);
+  // Cached consent cannot outlive an operator changing a grant for the same package.
+  const managed = env.LAND_TRAVEL_CATALOG.releases[0];
+  managed.reviewId = "c".repeat(64);
+  const pinned = health + "/" + createHash("sha256").update(playerPolicy(managed)).digest("hex");
+  assert.equal((await request(pinned)).status, 204);
+  managed.voice = true;
+  assert.equal((await request(pinned)).status, 410);
+  delete managed.voice;
+  delete managed.reviewId;
   assert.equal((await connect((await (await roomRequest()).json()).code)).status, 200);
   assert.equal(forwarded.key, "coast");
   assert.equal(forwarded.headers.get("x-land-release"), "a".repeat(64));

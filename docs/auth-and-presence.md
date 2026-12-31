@@ -9,9 +9,12 @@ PR ownership check are described in [Contributor onboarding](contributor-onboard
 ## Independent land visits on the personal fork
 
 The [account pilot](../experiments/land-host/README.md#test-account-travel) is off by default.
-The chamber starts the usual `/api/me` lookup without joining an island room. A signed-out
-visitor can play as a guest or use OBL's GitHub sign-in. The return path is the installed
-`/x/<slug>` route. Signing in opens the choice again. Only **Visit as my Ooga** requests a grant.
+The standalone account preview starts the usual `/api/me` lookup without joining an island room.
+The [island integration](../experiments/land-host/README.md#island-player-integration) keeps the regular
+presence connection so an approved shell can preserve mutual voice links and Ooga Chat.
+A signed-out visitor can play as a guest or use OBL's GitHub sign-in. The return path
+is the installed `/x/<slug>` route. Signing in opens the choice again. Only **Visit as my Ooga**
+requests a grant.
 
 The host posts to `/api/land-travel/request` with the installed destination, starting body
 digest and an S256 challenge. It posts the resulting code and verifier to

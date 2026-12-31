@@ -10,7 +10,7 @@ import * as worldHomes from "../src/world-homes.js";
 import * as revisions from "../src/appearance-revisions.js";
 import * as breakwater from "../src/land/release.js";
 import { checkLandSessions, roomProof } from "../src/land-room.js";
-import { roomBinding, releaseDigest } from "../src/land-binding.js";
+import { roomBinding, releaseDigest, playerPolicy } from "../src/land-binding.js";
 import { landCombat } from "../src/land-combat.js";
 import { validLandArena } from "../src/land-wire.js";
 import { roomScope, signLandIdentity } from "../src/land-identity.js";
@@ -88,7 +88,7 @@ anthropic = class { constructor() { throw new Error("Unexpected Claude call"); }
   const worldReport = load("world-report", {}, ["WORLD_NAME", "worldReporter"]);
   const world = load("world", { ...http, ...inspectReport, ...cpuModel, ...worldReport }, ["handleWorld", "createWorldHandler", "handleWorldLive", "createWorldLiveHandler",
     "answerFor", "REFRESH_MS", "LIVE_MS", "EMPTY_MS", "RETRY_S"]);
-  const travel = load("land-travel", { ...http, ...crypto, ...revisions, ...breakwater, roomProof, roomBinding, releaseDigest,
+  const travel = load("land-travel", { ...http, ...crypto, ...revisions, ...breakwater, roomProof, roomBinding, releaseDigest, playerPolicy,
     landCombat, validLandArena, roomScope, signLandIdentity }, ["handleLandTravel", "landPilot", "landAppearance"]);
   const sessions = load("land-sessions", { ...travel, ...joining, ...equipmentModel, equipmentWardrobe,
     checkLandSessions, releaseDigest, WorkerEntrypoint: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }

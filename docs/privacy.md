@@ -20,6 +20,11 @@ The chamber keeps the account session, GitHub account ID and private wardrobe to
 **Play as guest** sends a generic Ooga and the camera view without a player identifier or
 personal appearance updates. The host still checks its normal OBL sign-in state.
 
+In the optional island build, even a guest visit first checks that the installed release and
+player options still match the Worker. That same-origin request includes the land ID,
+release and policy digests. It omits cookies, character and player identifiers. Checks
+continue during the visit and end on return.
+
 The isolated pilot loads a reviewed game file on a dedicated hostname only after a choice. The file server sees the requested release, IP address, user agent and time of the request. The chamber suppresses the referrer and the game server refuses requests carrying cookies or an authorization header. The pilot server keeps no request log.
 
 During [authorization](auth-and-presence.md#independent-land-visits-on-the-personal-fork),

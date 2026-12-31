@@ -1533,8 +1533,9 @@
 
   const connect = () => {
     retryTimer = 0;
-    // The single-player travel pilot uses /api/me without joining an island room.
-    if (BL.landHost?.accountOnly) return;
+    // Only a standalone account preview skips island presence. In the full
+    // site it carries Ooga Chat and mutual voice links through hosted visits.
+    if (BL.landHost?.standalone) return;
     if (stopped || ws || !state.me || new URLSearchParams(location.search).get("scene") === "studio") return;
     if (state.room !== "full") setRoom("connecting");
     observedMessage = observedPong = -1;

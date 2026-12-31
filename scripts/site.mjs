@@ -115,7 +115,19 @@ if (audio) shell = externalizeAudio(shell, root, out);
 const pictures = shared || process.argv.includes("--image-assets");
 // A picture module outside every data-defer group stays in the page's own script and is rewritten there.
 const inlinePictures = pictures ? [...PICTURE_MODULES.filter((src) => ![...deferred.values()].some((sources) => sources.includes(src))), "js/characters.gen.js"] : [];
+// Leave standard Worker builds and the private invitation pilot unchanged.
+const players = process.argv.find(arg => arg.startsWith("--land-players="));
+let chamber = "";
+if (players) {
+  if (!process.argv.includes("--worker-page") || !deferred.get("bifrost-scene")?.includes("js/scene-bifrost.js"))
+    throw Error("Land players require the island Worker and deferred chamber");
+  const { stagePlayers } = await import("../experiments/land-host/site.mjs");
+  const staged = stagePlayers(resolve(players.slice("--land-players=".length)), out, shell);
+  shell = staged.html;
+  chamber = staged.script;
+}
 const hostedModule = (src, text) => {
+  if (src === "js/scene-bifrost.js") return text + chamber;
   if (audio && src === "js/poker-foley-data.js") return externalizePokerFoley(text, out);
   if (audio && src === "js/keep-audio-data.js") return externalizeClipBundle(text, out, "keepAudioData", "keep");
   if (audio && src === "js/ghost-audio-data.js") return externalizeClipBundle(text, out, "ghostAudioData", "ghost");

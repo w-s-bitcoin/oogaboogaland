@@ -4,6 +4,34 @@ This unofficial pilot keeps a player's URL, sign-in, room connection, consent an
 
 For automatic rebuilds, per-land compatibility holds and rollback, see [Versioned SDK releases](ROLLOUT.md).
 
+## Island player integration
+
+On this fork the site operator can build the normal Worker pages with the SDK in
+the deferred ₿IFRÖST scene. Use a fresh reviewed managed [account release](ROLLOUT.md)
+directory containing `catalog.json` and `games/releases.json` with its pinned frames.
+Keep this directory outside the public site. For example, to stage local files only, run
+
+```sh
+node scripts/site.mjs untracked/island-site --worker-page --headers worker/_headers --land-players=untracked/reviewed-host
+```
+
+Use the same private catalog for the island's `LAND_TRAVEL_CATALOG` binding and configure
+[each isolated room service](OPERATIONS.md) before enabling account travel. The flag
+does not publish a build or change invitations. Leave it off for the invitation pilot.
+The staging pilot origin is reserved, and Breakwater's managed example is loopback-only.
+Self-hosted room servers continue to use the separate account host.
+
+The chamber loads the shared controls, consent and return UI. A direct `/x/<slug>` link
+goes through that same choice. The island checks the exact frame and approved options
+with the Worker before opening either a guest or an account visit. A changed policy
+closes a stale visit on the next health check. The frame gets no session or microphone.
+Joining the room is optional. Nearby voice starts off, duels require consent, and
+gameplay streaming requires the reviewed room and shell grants. The island owns
+the menus, linked voice and Ooga Chat throughout a shell visit.
+
+Use `--native-lands=valhodl,dsb` alongside this option when rehearsing the separate native
+services. Their original URLs, menus and combat stay with their native scenes.
+
 ## Two-player room preview
 
 Use a connected package with `"multiplayer": true` in `land.json`. Earlier pinned examples are solo. With the SDK and package built and Deno 2 on PATH, run this from the fork.

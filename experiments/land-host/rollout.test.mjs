@@ -60,6 +60,23 @@ test("rule: rolling back one land restores its bytes and a retry cannot reinstal
   }
 });
 
+test("rule: only a still-approved owner release can be restored on the same SDK",()=>{
+  const source=n=>({id:"pier",repository:"builder/pier",reviewId:String(n).repeat(64)});
+  const configFor=n=>({...registry({...input,lands:[source(n)]}),following:["pier"]});
+  const install=row=>build("1.4.0",{reviewId:row.reviewId})(row);
+  const desk={registration:id=>source(id[0])};
+  const one=plan(configFor(1),null,"1.4.0",install,null,desk);
+  const two=plan(configFor(2),one,"1.4.0",install,null,desk);
+  const pinned=plan({...configFor(2),following:[]},one,"1.4.0",install,null,desk);
+  assert.equal(pinned.entries[0].prior,null);
+  const back=plan(configFor(2),two,"1.4.0",null,"pier",desk);
+  assert.equal(back.entries[0].current,one.entries[0].current);
+  assert.equal(plan(configFor(2),back,"1.4.0",install,null,desk).report[0].status,"pinned after rollback");
+  assert.equal(plan(configFor(3),back,"1.4.0",install,null,desk).report[0].status,"installed");
+  desk.registration=()=>{ throw Error("revoked"); };
+  assert.throws(()=>plan(configFor(2),two,"1.4.0",null,"pier",desk),/No approved/);
+});
+
 test("rule: a land can pin primary physics, accept a camera patch and hold a later swing change",()=>{
   const pinned=registry({...input,lands:[{...coast,primaryCombat:1},pier]});
   const patch=plan(pinned,first,"1.0.1",build("1.0.1"));

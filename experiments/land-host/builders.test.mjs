@@ -17,7 +17,8 @@ import { approveRooms, approveShells, writeHost } from "./host-output.mjs";
 import { buildManaged } from "./managed.mjs";
 import { reviewedLand } from "./review.mjs";
 import { sitePlayers, stagePlayers } from "./site.mjs";
-import { registry } from "./rollout-plan.mjs";
+import { approvedRegistry } from "./rollout-plan.mjs";
+import { scanReleases } from "./releases.mjs";
 import { installStarter } from "./starter-fixture.mjs";
 import { stageStarter } from "./stage-starter.mjs";
 import { starterVersion } from "./starter.mjs";
@@ -30,9 +31,10 @@ function github(request, path) {
   const repo = { id: 34, full_name: repository, owner, private: false };
   const bytes = readFileSync(path);
   const asset = { id: 46, name: assetFile, state: "uploaded", size: bytes.length, digest: "sha256:" + digest(bytes) };
-  const release = { id: 23, tag_name: tag, published_at: "2026-01-02", prerelease: true, assets: [asset] };
+  const release = { id: 23, tag_name: tag, published_at: "2026-01-02", prerelease: false, assets: [asset] };
   const app = { appId: 11, slug: "obl-lands", jwt: "fixture" };
-  return { app, installation, release, request: async (url, options) => {
+  let downloads = 0;
+  return { app, installation, release, downloads: () => downloads, request: async (url, options) => {
     const { pathname, origin } = new URL(url);
     assert.equal(origin, "https://api.github.com");
     if (options.method === "POST") {
@@ -45,9 +47,12 @@ function github(request, path) {
     if (pathname === base + "/installation") return Response.json(installation);
     if (pathname === "/installation/repositories") return Response.json({ total_count: 1, repositories: [repo] });
     if (pathname === base + "/releases") return Response.json([release]);
-    if (pathname === base + "/releases/tags/" + tag) return Response.json(release);
+    if (pathname === base + "/releases/latest" || pathname === base + "/releases/tags/" + tag) return Response.json(release);
     if (pathname === base + "/git/ref/tags/" + tag) return Response.json({ object: { type: "commit", sha: commit } });
-    if (pathname === base + "/releases/assets/46") return new Response(bytes);
+    if (pathname === base + "/releases/assets/46") {
+      downloads++;
+      return new Response(bytes);
+    }
     assert.fail(pathname);
   } };
 }
@@ -89,7 +94,7 @@ async function prepare(t, tmp, land, project) {
   assert.equal(starter.digest, expected);
   const dir = project || join(tmp, land), out = join(tmp, "release");
   const cli = join(starter.root, "experiments/land-host/starter.mjs");
-  const build = () => execFileSync(process.execPath, [cli, dir, "--release=v1.0.0-pilot.1",
+  const build = () => execFileSync(process.execPath, [cli, dir, "--release=v1.0.0",
     "--commit=" + commit, "--out=" + out], { cwd: tmp, stdio: "pipe" });
   if (!project) {
     const { connected } = starter.project(dir, true, { duels: true, voice: true, stream: true });
@@ -100,6 +105,18 @@ async function prepare(t, tmp, land, project) {
   build();
   const request = json(join(out, "submission.json"));
   assert.equal(request.land, land);
+  if (!project) {
+    const setup = () => execFileSync(process.execPath, [cli, dir, "--release-workflow"], { cwd: tmp, stdio: "pipe" });
+    setup();
+    setup();
+    const workflow = join(dir, ".github/workflows/obl-land.yml");
+    assert.match(readFileSync(workflow, "utf8"), /gh release create/);
+    execFileSync(process.execPath, [".github/obl-package.mjs", commit, request.repository], { cwd: dir });
+    assert.equal(digest(readFileSync(join(dir, assetFile))), request.sha256);
+    writeFileSync(workflow, "# Custom workflow\n");
+    assert.throws(setup, /Review existing file/);
+    assert.equal(readFileSync(workflow, "utf8"), "# Custom workflow\n");
+  }
   const fixture = github(request, join(out, assetFile)), root = join(tmp, "private");
   let desk = new BuilderDesk("local", root, fixture);
   t.after(() => desk.close());
@@ -109,16 +126,42 @@ async function prepare(t, tmp, land, project) {
   fixture.installation.id++;
   await assert.rejects(desk.submit(request), /Installation changed/);
   fixture.installation.id--;
-  const { reviewId } = await desk.submit(request);
+  const scan = () => scanReleases(desk, desk.activeLands());
+  const [pending] = await scan();
+  const { reviewId } = pending;
+  assert.equal(pending.status, "awaiting review", pending.reason);
+  assert.deepEqual(await scan(), [pending]);
+  assert.equal(fixture.downloads(), 1);
+  if (!project) {
+    desk.fixture = { ...fixture, request: (url, options) => url.endsWith("/releases/latest") ?
+      new Response(null, { status: 404 }) : fixture.request(url, options) };
+    assert.deepEqual(await scan(), [{ land, status: "no stable release" }]);
+    const pilot = { ...request, tag: "v1.1.0-pilot.1" };
+    desk.fixture = github(pilot, join(out, assetFile));
+    desk.fixture.release.prerelease = true;
+    assert.match((await scan())[0].reason, /stable release/);
+    const submitted = await desk.submit(pilot);
+    assert.equal(submitted.state, "pending");
+    desk.reject(submitted.reviewId);
+    desk.fixture = fixture;
+  }
+  const input = { stage: "local", channel: "builders", mode: "preview", port: 8290,
+    lands: [{ id: land, repository: request.repository, reviewId: "approved" }] };
+  assert.throws(() => approvedRegistry(input, desk), /No approved/);
   assert.throws(() => desk.registration(reviewId), /not approved/);
   if (!project) {
     fixture.release.id++;
+    assert.match((await scan())[0].reason, /tag or asset changed/);
     await assert.rejects(desk.approve(reviewId, capabilities), /changed during review/);
     fixture.release.id--;
     await assert.rejects(desk.approve(reviewId, ["stream"]), /Unsupported/);
   }
   const registration = await desk.approve(reviewId, capabilities);
-  const approved = registry({ channel: "builders", mode: "preview", port: 8290, lands: [registration] });
+  const approved = approvedRegistry(input, desk);
+  assert.deepEqual(approved.lands, [registration]);
+  assert.equal((await scan())[0].status, "approved");
+  assert.throws(() => approvedRegistry({ ...input, mode: "accounts" }, desk), /environment/);
+  assert.throws(() => approvedRegistry({ ...input, lands: [{ ...registration, rooms: false }] }, desk), /differs/);
   desk.close();
   desk = new BuilderDesk("local", root, fixture);
   assert.deepEqual(desk.registration(reviewId), registration);
@@ -246,6 +289,8 @@ for (const [land, project] of cases) test("contract: " + land + " from invited b
     const closed = Promise.all(players.map(stopped));
     if (project) {
       desk.revoke(reviewId);
+      assert.equal((await scanReleases(desk, [land]))[0].status, "revoked");
+      assert.throws(() => desk.latest(land), /not approved/);
       assert.equal((await apply(desk.withdrawal(active))).mode, "stop");
       assert.throws(() => desk.registration(reviewId), /not approved/);
     } else {
@@ -253,6 +298,7 @@ for (const [land, project] of cases) test("contract: " + land + " from invited b
         usage: { ...usage, otherMicros: plan.ceiling } });
       assert.equal((await apply(exhausted)).hostingBlocked, true);
       desk.suspend(land);
+      assert.deepEqual(desk.activeLands(), []);
       assert.equal((await apply(desk.withdrawal(await status()))).mode, "stop");
       assert.throws(() => desk.registration(reviewId), /not approved/);
     }

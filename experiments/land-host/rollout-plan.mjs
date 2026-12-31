@@ -6,6 +6,21 @@ import { compareSDK, defaultThree, requireSDK, requireCombat, sdkRange } from ".
 const name=value=>typeof value==="string" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value) && value.length<=48;
 const flags=["rooms","voice","duels","shell","stream","selfHosted"];
 const keys=["id","repository","local","reviewId","sdk","primaryCombat",...flags];
+// Only the operator can opt a land into following the newest reviewed source.
+// The ledger supplies the grants. A registry cannot add to them.
+export function approvedRegistry(input,desk) {
+  if (input.stage!==desk.stage || (input.mode==="preview")!==(desk.stage==="local"))
+    throw Error("Builder environment does not match the registry");
+  const lands=input.lands.map(row=>{
+    if (row.selfHosted || row.local!==undefined) return row;
+    const grant=row.reviewId==="approved" ? desk.latest(row.id) : desk.registration(row.reviewId);
+    if (grant.id!==row.id || grant.repository!==row.repository ||
+        flags.some(key=>key in row && row[key]!==!!grant[key])) throw Error("Registration differs from approval");
+    return {...row,...grant};
+  });
+  const following=input.lands.filter(row=>row.reviewId==="approved").map(row=>row.id);
+  return {...registry({...input,lands}),stage:desk.stage,following};
+}
 export function registry(input) {
   const {mode,channel,lands,port}=input;
   if (!name(channel) || !["preview","accounts"].includes(mode) || !Array.isArray(lands) ||
@@ -39,20 +54,26 @@ export function registry(input) {
 
 // Keep a release only under the same owner, source approval, site and grants.
 // A narrower operator range also applies to fallback and rollback.
-function allowed(entry,row,sites) {
+function allowed(entry,row,sites,desk) {
   if (!entry || row.selfHosted) return false;
   const r=entry.release;
-  if (r.three!==defaultThree || r.id!==row.id || r.repository!==row.repository || r.reviewId!==row.reviewId ||
+  if (r.three!==defaultThree || r.id!==row.id || r.repository!==row.repository ||
       entry.local!==row.local || r.origin!==landOrigin(sites,row.id) ||
       (row.primaryCombat!==undefined && row.primaryCombat!==entry.primaryCombat) ||
       flags.some(key=>!!row[key]!==!!r[key])) return false;
+  if (r.reviewId!==row.reviewId) {
+    if (!desk || !r.reviewId || !row.reviewId) return false;
+    let old;
+    try { old=desk.registration(r.reviewId); } catch { return false; }
+    if (old.id!==row.id || old.repository!==row.repository || flags.some(key=>!!old[key]!==!!row[key])) return false;
+  }
   if (row.sdk) {
     try { requireSDK(row.sdk,entry.version); } catch { return false; }
   }
   return true;
 }
 
-export function plan(config,previous,version,build,rollback) {
+export function plan(config,previous,version,build,rollback,desk) {
   compareSDK(version,version);
   if (previous && (previous.sites.chamber!==config.sites.chamber || previous.sites.lands!==config.sites.lands))
     throw Error("Use a new channel for different origins");
@@ -63,8 +84,11 @@ export function plan(config,previous,version,build,rollback) {
   for (const row of config.lands) {
     const {id,repository}=row;
     const last=previous?.entries.find(item=>item.current.release.id===id);
-    let current=allowed(last?.current,row,config.sites) ? last.current : null;
-    let prior=allowed(last?.prior,row,config.sites) ? last.prior : null;
+    // A fixed review ID never falls back to a different approval.
+    const history=config.following?.includes(id) ? desk : null;
+    let current=allowed(last?.current,row,config.sites,history) ? last.current : null;
+    let prior=allowed(last?.prior,row,config.sites,history) ? last.prior : null;
+    const target=row.reviewId ? version+"@"+row.reviewId : version;
     let hold=last?.hold, status, reason;
     if (row.selfHosted) status="owner-managed";
     else if (rollback) {
@@ -72,7 +96,7 @@ export function plan(config,previous,version,build,rollback) {
         if (!current || !prior) throw Error("No approved rollback for "+id);
         current=prior;
         prior=null;
-        hold=version;
+        hold=target;
         status="rolled back";
       } else if (last && !current) throw Error("Apply registry changes before rollback");
       else {
@@ -80,7 +104,7 @@ export function plan(config,previous,version,build,rollback) {
         reason=old?.reason;
         status=reason ? old.status : "unchanged";
       }
-    } else if (current && hold===version) status="pinned after rollback";
+    } else if (current && hold===target) status="pinned after rollback";
     else {
       try {
         if (row.sdk) requireSDK(row.sdk,version);

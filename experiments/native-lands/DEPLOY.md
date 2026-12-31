@@ -19,6 +19,8 @@ Review the first import against the existing client. Establish the private land 
 node experiments/native-lands/intake.mjs watch
 ```
 
+For one operator watching both native repos and the invited managed builders, run `npm run land:releases -- staging watch` instead. The stage selects the managed builder ledger. Native reviews always use the trusted checkout and owner pins. Run a single watcher per review directory. The manual command `npm run land:releases -- staging scan valhodl` checks one owner.
+
 The watcher polls every five minutes until stopped. It requires `OBL_LANDS_APP_ID` and `OBL_LANDS_KEY_FILE`. Run it from the current reviewed checkout. Repeated scans return the same pending review. A newer release that changes shared progression, Studio definitions or rescue contracts requires a coordinated rollout.
 
 ## Deploy an approved pin

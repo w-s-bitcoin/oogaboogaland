@@ -49,4 +49,8 @@ Choose **Join voice** to listen. **Turn mic on** enables speaking. Anyone partic
 
 Near spawn, select the other Ooga and choose **Duel**. Once they accept, stay inside the gold boundary. Tap **V** in rhythm for a three-hit combo and use **1** and **2** to switch weapons. The server checks attacks and scores the match. **Yield** ends it early. Outside a match the meadow stays peaceful.
 
+## Optional release workflow
+
+Set `repository` in `ooga/connected/land.json` to your exact GitHub `owner/repository`. From the parent directory run `LAND_COMMAND LAND_ID --release-workflow`. Review and commit both generated files under `.github` together with the connected package. Pushing a stable tag such as `v1.0.0` publishes a release in your repository. Each new version needs a new tag. An invited land still needs operator approval before it can be staged.
+
 See the [builder guide](https://github.com/w-s-bitcoin/oogaboogaland/blob/codex/three-land/experiments/player-sdk/BUILDERS.md) for ₿IFRÖST and hosted rooms. Publishing is separate.

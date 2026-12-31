@@ -6,7 +6,8 @@ import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, 
 import { join } from "node:path";
 import { github } from "./github-fixture.mjs";
 import { packageSource } from "./package.mjs";
-import { scan, poll } from "./intake.mjs";
+import { scan } from "./intake.mjs";
+import { scanReleases } from "../land-host/releases.mjs";
 import { deploy, status } from "./deploy.mjs";
 import { localGateway } from "./serve.mjs";
 import { root, spec, seed, write } from "./source.mjs";
@@ -20,7 +21,8 @@ function fixture(t) {
     cpSync(join(root, file), join(checkout, file), { recursive: true });
   for (const [i, land] of lands.entries()) {
     const login = "owner" + i;
-    owners[land] = { login, repository: login + "/" + land, repositoryId: 91 + i, ownerId: 73 + i };
+    owners[land] = { login, repository: login + "/" + land, repositoryId: 91 + i, ownerId: 73 + i,
+      appId: 9, installationId: 25 };
     repos[land] = seed(land, join(dir, land));
     assert.ok(existsSync(join(repos[land], ".github/workflows/native-release.yml")));
     cpSync(join(repos[land], "src"), join(checkout, "src"), { recursive: true });
@@ -43,9 +45,18 @@ function fixture(t) {
 
 test("contract: publishing a stable owner tag queues review only and one failed intake leaves the other available", async t => {
   const f = fixture(t), options = f.options("dsb", 1);
-  const result = await poll(lands, options);
+  const result = await scanReleases({ activeLands: () => [] }, undefined, options);
   assert.equal(result[0].status, "blocked");
   assert.equal(result[1].status, "awaiting review");
+  const both = f.options("valhodl", 1);
+  assert.equal((await scanReleases(null, ["valhodl"], both))[0].status, "awaiting review");
+  const changed = { ...both, credentials: async () => ({ appId: 10 }) };
+  assert.match((await scanReleases(null, ["valhodl"], changed))[0].reason, /App changed/);
+  const file = join(f.checkout, "experiments/native-lands/owners.json");
+  const owners = JSON.parse(readFileSync(file));
+  owners.valhodl.installationId++;
+  writeFileSync(file, JSON.stringify(owners));
+  await assert.rejects(f.scan("valhodl", 1), /Installation changed/);
   assert.equal((await f.scan("dsb", 1)).dir, result[1].dir);
   assert.ok(!f.status("dsb").active);
   f.accept(result[1]);

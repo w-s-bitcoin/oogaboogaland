@@ -15,7 +15,7 @@ import { installLands, readLand, validateLand } from "../player-sdk/release.mjs"
 import { defaultThree, sdkVersion } from "../player-sdk/versions.mjs";
 
 // The CLI can change without repinning games to a different SDK.
-export const starterVersion="1.5.0";
+export const starterVersion="1.6.0";
 // Keep the same trusted capture, chat controls and offline media adapter as the chamber.
 export const streamScripts=["src/js/shown.js","src/js/chat-hosts.js","src/ooga-chat/ooga-chat-config.js",
   "src/ooga-chat/ooga-chat-fixtures.js","experiments/land-host/live-fixture.js",
@@ -23,11 +23,34 @@ export const streamScripts=["src/js/shown.js","src/js/chat-hosts.js","src/ooga-c
   "src/js/gameplay-capture.js","src/js/chat-gameplay.js"];
 const command=packaged ? "npx --offline --yes ./create-obl-land-"+starterVersion+".tgz" : "npm run land --";
 const help=command+" sunspire [--multiplayer] [--voice | --voice-test] [--duels] [--stream] [--port=8170]\n"+
+  command+" sunspire --release-workflow\n"+
   command+" sunspire --release=v1.0.0 --commit=<40-character SHA> --out=./release\n"+
   "Use --multiplayer for two local accounts and a verified room (Node 22.13+ and Deno 2).\n"+
   "--voice, --voice-test (silent tones), --duels and --stream (local Ooga Chat Go Live) each enable multiplayer.\nA bare name creates a folder "+
   (packaged ? "in the current directory." : "beside the SDK checkout.")+" You can also give a folder path. Run again to reopen.";
 const read=name=>readFileSync(new URL(name,import.meta.url),"utf8");
+
+// An explicit, local-only install in an existing project. Never replace a
+// builder's workflow or follow a redirect out of the repository.
+export function releaseWorkflow(dir) {
+  const github=join(dir,".github"), workflows=join(github,"workflows");
+  for (const path of [dir,join(dir,"ooga"),join(dir,"ooga","connected")])
+    if (!lstatSync(path).isDirectory()) throw Error("Expected an existing land project.");
+  const {manifest}=readLand(join(dir,"ooga","connected"));
+  if (/^your-handle\//i.test(manifest.repository)) throw Error("Set your GitHub repository in land.json first.");
+  for (const path of [github,workflows]) {
+    if (!existsSync(path)) mkdirSync(path);
+    if (!lstatSync(path).isDirectory()) throw Error("Expected a regular workflow directory.");
+  }
+  const files=[[join(github,"obl-package.mjs"),read("../player-sdk/owner-package.mjs")],
+    [join(workflows,"obl-land.yml"),read("owner-release.yml")]];
+  for (const [file,text] of files) {
+    const stat=lstatSync(file,{throwIfNoEntry:false});
+    if (stat && (!stat.isFile() || readFileSync(file,"utf8")!==text)) throw Error("Review existing file: "+file);
+  }
+  for (const [file,text] of files) if (!existsSync(file)) writeFileSync(file,text,{flag:"wx"});
+  return manifest.repository;
+}
 
 export function project(dir,multiplayer=false,{voice,duels,stream}={}) {
   if (voice || duels || stream) multiplayer=true;
@@ -192,14 +215,18 @@ if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[
   try {
     const {values,positionals}=parseArgs({allowPositionals:true,options:{
       port:{type:"string"},help:{type:"boolean"},multiplayer:{type:"boolean"},
-      release:{type:"string"},commit:{type:"string"},out:{type:"string"},
+      release:{type:"string"},commit:{type:"string"},out:{type:"string"},"release-workflow":{type:"boolean"},
       voice:{type:"boolean"},"voice-test":{type:"boolean"},duels:{type:"boolean"},stream:{type:"boolean"}}});
     if (values.help) console.log(help);
     else {
       const [target]=positionals;
       if (positionals.length!==1 || !target) throw Error(help);
       const dir=resolve(!packaged && target===basename(target) ? ".." : ".",target);
-      if (["release","commit","out"].some(k=>k in values)) {
+      if (values["release-workflow"]) {
+        if (Object.keys(values).length!==1) throw Error("Run --release-workflow separately.");
+        console.log("Prepared .github/obl-package.mjs and .github/workflows/obl-land.yml for",releaseWorkflow(dir));
+        console.log("Review and commit both files with ooga/connected. Pushing a stable vX.Y.Z tag publishes the package for review.");
+      } else if (["release","commit","out"].some(k=>k in values)) {
         const {submission}=await import("../player-sdk/package.mjs");
         const request=submission(join(dir,"ooga","connected"),values.release,values.commit,values.out);
         console.log("Attach obl-land.json.gz to",request.repository,request.tag,

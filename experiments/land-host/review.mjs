@@ -7,8 +7,9 @@ import { assetFile, digest, maxDownload, unpackLand } from "../player-sdk/packag
 
 export const reviews=fileURLToPath(new URL("../../untracked/land-reviews/",import.meta.url));
 const idPattern=/^[a-f0-9]{64}$/;
+export const reviewKey=receipt=>digest(JSON.stringify(receipt,null,2)+"\n");
 export function stageReview({receipt,data},root=reviews) {
-  const text=JSON.stringify(receipt,null,2)+"\n", id=digest(text), dir=resolve(root,id);
+  const text=JSON.stringify(receipt,null,2)+"\n", id=reviewKey(receipt), dir=resolve(root,id);
   if (receipt.sha256!==digest(data)) throw new Error("Review package mismatch");
   mkdirSync(dir,{recursive:true});
   for (const [file,content] of [[assetFile,data],["review.json",text]]) {

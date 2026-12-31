@@ -30,14 +30,16 @@ It freezes the archive and checksum in `untracked/land-starter/releases/v<starte
 
 1. Confirm the intended owner and available land ID. Follow the [App setup](README.md#onboard-a-builder-with-obl-lands). Use only the public personal land repository and read-only contents and metadata. Independently verify the numeric IDs before recording them. Store `land`, `repository`, `ownerId`, `repositoryId` and `installationId` in an operator-owned invitation JSON file. The name is the exact `owner/repository` from GitHub.
 2. Select the environment explicitly. The ledger is private to that environment under `untracked/land-reviews/`. Use a private operator machine and a dedicated directory outside web roots. The operator commands below contact GitHub using the App. For offline testing use the rehearsal above.
-3. Ask the builder for the generated submission file. Inspect its repository and tag before import. The desk downloads the release itself. A changed installation, owner, repository, source SHA or digest blocks the submission.
+3. For the [optional owner workflow](../player-sdk/BUILDERS.md#automatic-stable-releases) or a custom build publishing the same asset, scan for the latest stable tag. Use `watch` instead of `scan` to repeat every five minutes. Omit the final land ID to check every active invitation and both [native owners](../native-lands/DEPLOY.md). A repository with only prereleases reports `no stable release`. Unconfigured or failed checks are reported separately.
 
 ```sh
 desk=experiments/land-host/builders.mjs
 node "$desk" staging enroll invitation.json
-node "$desk" staging submit submission.json
+npm run land:releases -- staging scan sunspire
 node "$desk" staging status sunspire
 ```
+
+   For a prerelease or a specific tag, inspect the builder's submission file and run `node "$desk" staging submit submission.json` in place of the scan. Each operation uses the App to fetch the package. The scanner checks the enrolled installation, tagged commit, asset digest, SDK compatibility, combat revision and syntax. A repeated scan of a known tag verifies the identity without downloading the same asset again. A changed tag or asset blocks the scan. A queued release has no hosting grants.
 
 4. Read the receipt under the returned review ID. Compare the assets, licenses and code against the tagged source. A digest alone cannot prove how the artifact was produced. [Preview the isolated release](README.md#review-a-release). Verify the route, account visibility, safe capture surface, map, exits and requested interactions. No submitted build script runs on the operator machine.
 5. Run one decision. Approve only the features you reviewed. For example, omit `stream` to withhold Ooga Chat capture. A rejected release needs a fresh tag. Approval rechecks GitHub after the human review. Production requires a stable release and its own decision.
@@ -48,7 +50,7 @@ node "$desk" staging approve "$REVIEW_ID" rooms voice duels shell stream
 node "$desk" staging reject "$REVIEW_ID"
 ```
 
-Copy the approved registration into the `lands` array of the private [account registry](ROLLOUT.md#register-a-land). Run `registration "$REVIEW_ID"` with the same desk and stage to recover that row. Build the [matching service](OPERATIONS.md#provisioning) and [private operator](../land-ops/README.md). Verify the catalog and receipt before routing any traffic. A newly built service for an enrolled land starts closed. Self-hosted room owners use the [identity handoff](../player-sdk/BUILDERS.md#welcome-verified-obl-players) separately.
+Use the same stage in the [account registry](ROLLOUT.md#register-a-land). Use the full review ID to pin one release, or `"reviewId": "approved"` to follow reviewed updates. The staging process takes the grants from the ledger. Build the [matching service](OPERATIONS.md#provisioning) and [private operator](../land-ops/README.md). Verify the catalog and receipt before routing any traffic. A newly built service for an enrolled land starts closed. Self-hosted room owners use the [identity handoff](../player-sdk/BUILDERS.md#welcome-verified-obl-players) separately.
 
 ## Activate and renew hosting
 

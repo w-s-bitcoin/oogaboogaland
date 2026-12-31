@@ -66,7 +66,8 @@ async function stageFixtures(t, base, op, checkout, initial) {
   const owners = {};
   for (const [i, land] of ["valhodl", "dsb"].entries()) {
     const old = frozen(base, land, pin);
-    owners[land] = { login: "fixture", repository: "fixture/" + land, ownerId: 1, repositoryId: 2 + i };
+    owners[land] = { login: "fixture", repository: "fixture/" + land, ownerId: 1, repositoryId: 2 + i,
+      appId: 9, installationId: 25 };
     write(checkout, pinPath(land), { ...owners[land], land, api: 1, source: old.receipt.manifest.source,
       tag: "v1.0.0", commit: "4".repeat(40), sha256: "5".repeat(64), prerelease: false, releaseId: 10 + i, assetId: 40 + i });
   }

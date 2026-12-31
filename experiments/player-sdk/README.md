@@ -2,7 +2,7 @@
 
 [Create a playable land](BUILDERS.md#create-a-playable-land) · [Play Breakwater through ₿IFRÖST](../land-host/README.md) · [Connect another land](BUILDERS.md#start-with-an-existing-game)
 
-Run `npx --offline --yes ./create-obl-land-1.5.0.tgz sunspire` beside the starter archive to create and play a local Guest project. Add `--multiplayer` for [two local accounts](BUILDERS.md#try-two-local-players), `--voice --duels` for [nearby voice and duels](BUILDERS.md#try-proximity-voice-and-duels) or `--stream` for [Ooga Chat Go Live](BUILDERS.md#ooga-chat-go-live). From this checkout, `npm run land -- sunspire` builds from source and creates a sibling project. Change the example's `game.js`, save and refresh.
+Run `npx --offline --yes ./create-obl-land-1.6.0.tgz sunspire` beside the starter archive to create and play a local Guest project. Add `--multiplayer` for [two local accounts](BUILDERS.md#try-two-local-players), `--voice --duels` for [nearby voice and duels](BUILDERS.md#try-proximity-voice-and-duels) or `--stream` for [Ooga Chat Go Live](BUILDERS.md#ooga-chat-go-live). From this checkout, `npm run land -- sunspire` builds from source and creates a sibling project. Change the example's `game.js`, save and refresh.
 
 This unofficial pilot uses OBL’s pilot, controls, crew, pet movement, camera, character validator, body renewal, wardrobe, hat fitting, personal motions and auras. The host installs reviewed local packages. Solo play remains the default. [Test a shared room](../land-host/README.md#two-player-room-preview) with two local visitors.
 

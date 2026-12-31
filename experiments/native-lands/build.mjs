@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { pack } from "../../scripts/distribution-minify.mjs";
 import { sceneBundle, sceneClientId } from "../../scripts/distribution-modules.mjs";
 import { digest } from "../player-sdk/package.mjs";
-import { confirmedOwner, output, pinPath, read, root, sourceFiles, sourceId, spec, write } from "./source.mjs";
+import { confirmedOwner, output, pinPath, read, root, sameOwner, sourceFiles, sourceId, spec, write } from "./source.mjs";
 
 const sri = text => "sha256-" + createHash("sha256").update(text).digest("base64");
 export function bundle(plan, files) {
@@ -54,7 +54,7 @@ export function checkPin(land, source, expected, checkout = root) {
   const owner = confirmedOwner(land, checkout);
   const pin = JSON.parse(readFileSync(join(checkout, pinPath(land)), "utf8"));
   if (pin.api !== 1 || pin.land !== land || pin.source !== source || source !== expected ||
-      !["repository", "ownerId", "repositoryId"].every(k => owner[k] && owner[k] === pin[k]) ||
+      !sameOwner(owner, pin) ||
       !/^[a-f0-9]{40}$/.test(pin.commit) || !/^[a-f0-9]{64}$/.test(pin.sha256))
     throw Error("Reviewed source or owner changed");
   return pin;

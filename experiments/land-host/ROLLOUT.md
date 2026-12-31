@@ -70,7 +70,15 @@ For [Ooga Chat Go Live](README.md#test-go-live-in-breakwater) grant `stream: tru
 
 Start with [the preview registry](breakwater.local.json). List every managed land explicitly. `local` resolves relative to the registry and is available only in preview mode. A reviewed package uses `reviewId` instead. The id and repository must match. The operator grants `rooms`, `duels`, `voice` and `shell` independently. The owner must also declare support for the corresponding game features. Use `selfHosted: true` without a source for an owner managing their own distribution. They choose when to install the versioned SDK. This does not change an existing self-hosted room endpoint.
 
-For account staging use a separate registry with `mode` set to `accounts`, a channel, and `sites.chamber` and `sites.lands` set to separate approved HTTPS origins. Replace each local path with the full ID from [a reviewed GitHub App import](README.md#what-links-a-repository-to-obl). Simulated reviews and local visitors are refused. Keep the production promotion decision separate.
+For account staging set `mode` to `accounts`, `stage` to `staging` and `sites.chamber` and `sites.lands` to separate approved HTTPS origins. Use a distinct channel per environment. Account builds require [desk approval](ONBOARDING.md#invite-and-review) in that environment. Use a full review ID to pin one approval, or follow approved updates with a row like this one.
+
+```json
+{"id":"sunspire","repository":"builder/sunspire","reviewId":"approved"}
+```
+
+The desk supplies all grants. Any flags you include must match. A pending update leaves the previous approval in place. The latest submission with a decision to approve or revoke controls the selection. Revoking that release stops staging until a new approval or an explicit approved pin. Production uses a separate decision in the `production` stage. Rehearse the same path in `preview` mode with `stage` set to `local` for simulated reviews.
+
+The release watcher also observes the selected stage's ledger. Run it separately from the read-only tag scanner. It verifies the registry and ledger again before replacing the snapshot. Restart the watcher if you change the environment. When following approved updates, rollback can use an earlier package that still has approval and matching grants. A fixed review ID permits only that release. It stays on hold for that SDK and target review until either changes. Staging never revokes a live session or deploys a service.
 
 The [builder's range](../player-sdk/BUILDERS.md#adopt-future-sdk-changes) and any operator `sdk` range must both accept the candidate. Legacy packages accept stable 1.x. SDK 1.2.0 defaults to the three-cut primary on new installs. Existing releases without a recorded combat revision keep classic combat. A builder or operator can pin `primaryCombat`. When both specify a version they must agree. Every supported revision ships in the same SDK release. A compatible pinned land can therefore receive camera and movement updates while keeping its attack. Unknown or conflicting pins fail that land's upgrade. The controller also checks retained builds against the room protocol and available combat rules. Valhodl and DSB use the [native land pipeline](../native-lands/README.md) and do not enter this registry.
 

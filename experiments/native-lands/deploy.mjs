@@ -9,7 +9,7 @@ import { artifact, assemble, json } from "./artifact.mjs";
 import { bindings, checkPin } from "./build.mjs";
 import { newer } from "./intake.mjs";
 import { compatibility } from "./service-lab.mjs";
-import { confirmedOwner, output, root, sourceFiles, sourceId, spec, write } from "./source.mjs";
+import { confirmedOwner, output, root, sameOwner, sourceFiles, sourceId, spec, write } from "./source.mjs";
 
 const directory = (base, land, stage) => {
   bindings(land, stage);
@@ -68,13 +68,13 @@ export async function deploy(land, stage, expected, options = {}) {
     const current = old.active && artifact(store, land, stage, old.active);
     let prior;
     const owner = confirmedOwner(land, checkout);
-    if (current && ["ownerId", "repositoryId", "repository"].some(k => current.pin[k] !== owner[k]))
+    if (current && !sameOwner(owner, current.pin))
       throw Error("Source ownership changed. Review the migration with Core.");
     if (rollback) {
       if (!old.previous || old.active !== expected) throw Error("Expected current release and a rollback target");
       prior = artifact(store, land, stage, old.previous);
       if (old.hold === prior.pin.tag) throw Error("Release held after rollback. Publish a newer tag.");
-      if (prior.contract !== current.contract || prior.pin.repositoryId !== owner.repositoryId)
+      if (prior.contract !== current.contract || !sameOwner(owner, prior.pin))
         throw Error("Incompatible rollback");
     } else {
       const plan = spec(land);

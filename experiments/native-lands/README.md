@@ -35,7 +35,7 @@ For offline contracts use `node --test experiments/native-lands/release.test.mjs
 ## Onboard a source owner
 
 1. Run `node experiments/native-lands/source.mjs export valhodl` or substitute `dsb`. The new tree under `untracked/native-lands/builders/` is a source snapshot with credits, license, file list and packager. Preserve history and agree on any additional files and tests when creating the owner's repository. The export does not create or transfer a repository.
-2. The owner enables the read-only OBL Lands App for their public source repository. Confirm the owner and numeric IDs with the [onboarding command](../land-host/README.md#onboard-a-builder-with-obl-lands). Record the exact `login/repository`, numeric `ownerId` and `repositoryId` in [owners.json](owners.json) through OBL review. Missing values disable release intake and nonlocal builds.
+2. The owner enables the read-only OBL Lands App for their public source repository. Confirm the owner and numeric IDs with the [onboarding command](../land-host/README.md#onboard-a-builder-with-obl-lands). Record the exact `login/repository`, numeric `ownerId`, `repositoryId`, `appId` and `installationId` in [owners.json](owners.json) through OBL review. Missing values disable release intake and nonlocal builds.
 3. The export includes an [owner release workflow](owner-release.yml). A stable tag such as `v1.0.0` packages the declared regular files and publishes `obl-native.json.gz` in that owner's repository. Coordinate new files and protocol changes with OBL first.
 
 ## Review and release one land

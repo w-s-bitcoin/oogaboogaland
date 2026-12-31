@@ -18,6 +18,7 @@ const files=[
   "LICENSE",bin,"experiments/land-host/starter-host.html","experiments/land-host/starter-host.js",
   "experiments/land-host/starter-host.css","experiments/land-host/starter/README.md",
   "experiments/land-host/starter/game.js","experiments/land-host/starter/body.html","experiments/land-host/starter/style.css",
+  "experiments/land-host/owner-release.yml",sdk+"owner-package.mjs",
   sdk+"release.mjs",sdk+"package.mjs",sdk+"versions.mjs",sdk+"land-server.mjs",sdk+"character-versions.mjs",
   "experiments/land-host/starter-travel.mjs","experiments/land-host/operator-preview.mjs",
   "experiments/land-host/starter-panel.js","experiments/land-host/voice-panel.js",

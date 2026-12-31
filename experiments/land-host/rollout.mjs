@@ -16,9 +16,10 @@ import { digest } from "../player-sdk/package.mjs";
 import { installLands, readLand } from "../player-sdk/release.mjs";
 import { landHandler } from "../player-sdk/land-server.mjs";
 import { loadThree } from "../player-sdk/runtime.mjs";
-import { reviewedLand } from "./review.mjs";
+import { reviews, reviewedLand } from "./review.mjs";
+import { BuilderDesk } from "./builders.mjs";
 import { localAdmissions } from "./travel-server.mjs";
-import { plan, registry } from "./rollout-plan.mjs";
+import { approvedRegistry, plan, registry } from "./rollout-plan.mjs";
 import { approveRooms, approveShells, servePreview, writeHost } from "./host-output.mjs";
 
 const here=dirname(fileURLToPath(import.meta.url)), root=resolve(here,"../..");
@@ -76,8 +77,17 @@ function active(dir) {
   return {target,state:JSON.parse(bytes)};
 }
 
-function prepare(config,registryPath,dir,rollback) {
+function configFor(input,desk) {
+  if (desk) return approvedRegistry(input,desk);
+  if (input.stage!==undefined || input.mode==="accounts") throw Error("Choose a builder environment");
+  return registry(input);
+}
+
+function prepare(config,registryPath,dir,rollback,desk) {
   const {sites,accounts}=config, installed=active(dir), previous=installed?.state;
+  if (previous && previous.stage!==config.stage) throw Error("Use a separate channel for each builder environment");
+  const revision=()=>desk?.db.prepare("PRAGMA data_version").get().data_version;
+  const before=revision();
   const registryHash=digest(json(config));
   if (rollback && previous?.registryHash!==registryHash) throw Error("Use the installed registry for rollback");
   const files=resolve(dir,"files"), runtimes=new Map();
@@ -112,7 +122,8 @@ function prepare(config,registryPath,dir,rollback) {
       approveShells([release],row.shell ? [id] : [],sites,row.stream ? [id] : []);
       return {release,local,version:sdkVersion,hash,primaryCombat:release.primaryCombat,roomProtocol:PROTOCOL};
     }
-    const state=plan(config,previous,sdkVersion,install,rollback);
+    const state=plan(config,previous,sdkVersion,install,rollback,desk);
+    state.stage=config.stage;
     state.hash=hash;
     state.registryHash=registryHash;
     console.table(state.report);
@@ -148,6 +159,11 @@ function prepare(config,registryPath,dir,rollback) {
       ...(accounts ? ["catalog.json","play/_headers"] : ["visitor.json"]),
       ...(!accounts && releases.some(row=>row.rooms) ? ["play/second.html"] : [])]
       .map(file=>[file,digest(readFileSync(resolve(target,file)))]));
+    // Approval and suspension can change while the contracts run. Fail closed
+    // and hold the ledger steady through the atomic pointer replacement.
+    if (desk) desk.db.exec("BEGIN IMMEDIATE");
+    if (before!==revision() || registryHash!==digest(json(configFor(read(registryPath),desk))))
+      throw Error("Registry or approvals changed during checks. Stage again.");
     if (state.report.some(row=>row.reason)) process.exitCode=2;
     if (previous && json(previous)===json(state)) {
       console.log("Already staged in",installed.target);
@@ -160,6 +176,7 @@ function prepare(config,registryPath,dir,rollback) {
     promoted=true;
     console.log("Staged SDK",sdkVersion,"in",target);
   } finally {
+    if (desk?.db.isTransaction) desk.db.exec("ROLLBACK");
     if (!promoted) rmSync(target,{recursive:true,force:true});
   }
 }
@@ -178,11 +195,16 @@ if (command==="watch") {
       catch (err) { console.error(err.status===2 ? "Some lands need attention" : "Release failed. Retaining the previous snapshot."); }
     },1000);
   };
-  for (const file of [resolve(here,"../player-sdk/versions.mjs"),resolve(path)]) watchFile(file,{interval:1000},schedule);
+  const files=[resolve(here,"../player-sdk/versions.mjs"),resolve(path)];
+  const {stage}=read(path);
+  if (["local","staging","production"].includes(stage)) files.push(resolve(reviews,stage+"-builders.sqlite"));
+  for (const file of files) watchFile(file,{interval:1000},schedule);
   schedule();
 } else {
-  const config=registry(read(path)), dir=resolve(store,config.mode,config.channel);
+  const input=read(path), desk=input.stage===undefined ? null : new BuilderDesk(input.stage);
+  const config=configFor(input,desk), dir=resolve(store,config.mode,config.channel);
   if (command==="status" || command==="serve") {
+    desk?.close();
     const installed=active(dir);
     if (!installed) throw Error("Release this channel first");
     const {state,target}=installed;
@@ -202,7 +224,7 @@ if (command==="watch") {
     mkdirSync(dir,{recursive:true});
     const lock=resolve(store,"running");
     writeFileSync(lock,String(process.pid),{flag:"wx"});
-    try { prepare(config,resolve(path),dir,id); }
-    finally { unlinkSync(lock); }
+    try { prepare(config,resolve(path),dir,id,desk); }
+    finally { desk?.close(); unlinkSync(lock); }
   }
 }

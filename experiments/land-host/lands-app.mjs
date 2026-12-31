@@ -3,9 +3,24 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Script } from "node:vm";
+import { requireSDK, selectCombat } from "../player-sdk/versions.mjs";
 import { signAppJwt } from "../../worker/src/character-app.js";
 import { assetFile, commitId, digest, maxDownload, unpackLand } from "../player-sdk/package.mjs";
 import { stageReview } from "./review.mjs";
+
+export const stableTag = /^v(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
+export function newer(tag, previous) {
+  const parts = value => {
+    if (!stableTag.test(value))
+      throw Error("Automatic releases require vMAJOR.MINOR.PATCH");
+    return value.slice(1).split(".").map(Number);
+  };
+  const next = parts(tag);
+  if (!previous) return true;
+  const last = parts(previous);
+  return (next[0] - last[0] || next[1] - last[1] || next[2] - last[2]) > 0;
+}
 
 const positive=value=>Number.isSafeInteger(value) && value>0;
 function check(condition,message) {
@@ -30,12 +45,18 @@ async function download(response,size) {
 }
 
 export async function inspectLand(options,request=fetch) {
-  return inspectRelease(options, request, assetFile, async (data, commit) => unpackLand(data, commit).manifest);
+  return inspectRelease(options, request, assetFile, async (data, commit) => {
+    const {manifest,script}=unpackLand(data,commit);
+    requireSDK(manifest.sdk);
+    selectCombat(manifest.primaryCombat);
+    new Script(script,{filename:"game.js"});
+    return manifest;
+  });
 }
 
 // Only operator code supplies the format and verifier. Native updates have a distinct
 // asset name and must also match the blobs at the tagged commit.
-export async function inspectRelease({appId,slug,jwt,repository,ownerId,tag,repositoryId,installationId,latest},request,filename,verify) {
+export async function inspectRelease({appId,slug,jwt,repository,ownerId,tag,repositoryId,installationId,latest,known},request,filename,verify) {
   check(positive(ownerId) && positive(appId) && typeof repository==="string" &&
     /^[a-z\d][a-z\d-]{0,38}\/[a-z\d][a-z\d._-]{0,99}$/i.test(repository),"Expected owner/repo and numeric IDs");
   check(!tag || (positive(repositoryId) && /^[a-z\d][a-z\d._-]{0,99}$/i.test(tag)),
@@ -54,6 +75,8 @@ export async function inspectRelease({appId,slug,jwt,repository,ownerId,tag,repo
         "Unexpected release asset host");
       return request(url,{redirect:"error",signal:AbortSignal.timeout(120000)});
     }
+    if (response.status===404 && latest && path===base+"/releases/latest")
+      throw Object.assign(Error("No stable release available"),{code:"NO_STABLE_RELEASE"});
     check(response.ok,"GitHub "+path+" returned "+response.status);
     return binary ? response : response.json();
   }
@@ -99,13 +122,19 @@ export async function inspectRelease({appId,slug,jwt,repository,ownerId,tag,repo
   let target=ref.object;
   if (target?.type==="tag" && commitId(target.sha)) target=(await get(base+"/git/tags/"+target.sha)).object;
   check(target?.type==="commit" && commitId(target.sha),"Expected a tag resolving to a source commit");
+  // An unchanged, previously verified package need not be downloaded on
+  // every poll. Explicit submissions and decisions always read the bytes.
+  const identity={...builder,tag,commit:target.sha,releaseId:release.id,assetId:asset.id,prerelease:release.prerelease};
+  if (known) {
+    const existing=known(identity,asset.digest.slice(7));
+    if (existing) return {existing};
+  }
   const data=await download(await get(base+"/releases/assets/"+asset.id,true),asset.size);
   const sha256=digest(data);
   check("sha256:"+sha256===asset.digest,"GitHub release asset digest mismatch");
   const manifest=await verify(data,target.sha,()=>get(base+"/git/trees/"+target.sha+"?recursive=1"));
   check(manifest.repository===repository,"Package repository does not match the installation");
-  return {data,receipt:{...builder,tag,commit:target.sha,releaseId:release.id,assetId:asset.id,
-    prerelease:release.prerelease,land:manifest.id,sha256}};
+  return {data,receipt:{...identity,land:manifest.id,sha256}};
 }
 
 export async function appCredentials() {

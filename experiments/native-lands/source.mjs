@@ -37,11 +37,14 @@ export const sourceFiles = (plan, checkout = root) =>
   Object.fromEntries(plan.paths.map(path => [path, readFileSync(join(checkout, path), "utf8")]));
 export const sourceId = (plan, files) => digest(JSON.stringify(plan.paths.map(path => [path, digest(files[path])])));
 export const pinPath = land => "experiments/native-lands/pins/" + land + ".json";
+const ownerIds = ["ownerId", "repositoryId", "appId", "installationId"];
+export const sameOwner = (owner, pin) =>
+  owner.repository === pin.repository && ownerIds.every(key => owner[key] === pin[key]);
 export function confirmedOwner(land, checkout = root) {
   const owner = JSON.parse(readFileSync(join(checkout, "experiments/native-lands/owners.json"), "utf8"))[land];
   if (!owner?.login || owner.repository?.split("/")[0] !== owner.login ||
-      ![owner.ownerId, owner.repositoryId].every(id => Number.isSafeInteger(id) && id > 0))
-    throw Error("Confirm the owner and numeric repository IDs first");
+      !ownerIds.every(key => Number.isSafeInteger(owner[key]) && owner[key] > 0))
+    throw Error("Confirm the owner, repository, App and installation IDs first");
   return owner;
 }
 
@@ -123,7 +126,9 @@ async function main() {
   if (action === "export") return seed(land, arg ? resolve(arg) : join(output, "builders", land));
   if (action !== "prepare" || !arg) throw Error("Use export <land> [directory] or prepare <land> <tag>");
   const owner = confirmedOwner(land);
-  const review = await candidate(land, { ...owner, tag: arg, ...await appCredentials() });
+  const app = await appCredentials();
+  if (owner.appId !== app.appId) throw Error("App changed since onboarding");
+  const review = await candidate(land, { ...owner, tag: arg, ...app });
   return prepare(review, join(output, "review", land, review.pin.source));
 }
 

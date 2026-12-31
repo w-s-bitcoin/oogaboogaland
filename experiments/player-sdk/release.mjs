@@ -1,8 +1,9 @@
 // Install reviewed local source without importing it in Node or running it in OBL.
 // A hosted release pins the chamber origin and runs on its own site.
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { assetName, parseSource, readSource } from "./owner-package.mjs";
 import { Script } from "node:vm";
 import { aimMarkup, aimStyles, controls, equipmentMarkup } from "./installer-assets.mjs";
 import { validLandArena } from "../../worker/src/land-wire.js";
@@ -12,8 +13,6 @@ import { landOrigin } from "./land-server.mjs";
 
 const hash=text=>"'sha256-"+createHash("sha256").update(text).digest("base64")+"'";
 const encode=text=>Buffer.from(text).toString("base64");
-const assetName=name=>/^[a-zA-Z0-9_][-a-zA-Z0-9_.]*\.[a-z0-9]+$/.test(name) &&
-  !["game.js","body.html","land.json","style.css","assets.json"].includes(name);
 const slug=value=>typeof value==="string" && value.length<=48 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
 const text=(s,max)=>typeof s==="string" && s && s===s.trim() && s.length<=max && !/[\u0000-\u001f\u007f]/.test(s);
 export function validateLand(row) {
@@ -38,35 +37,8 @@ export function validateLand(row) {
   return row;
 }
 
-// Only regular files in this directory. Asset names are single components.
-// Fetching source material belongs to the builder, never the OBL installer.
-export function readLand(dir) {
-  if (!lstatSync(dir).isDirectory()) throw new Error("Expected a land directory");
-  function read(name,max,encoding="utf8") {
-    const file=resolve(dir,name), stat=lstatSync(file);
-    if (!stat.isFile() || !stat.size || stat.size>max) throw new Error("Invalid land file: "+file);
-    return readFileSync(file,encoding);
-  }
-  return parseLand(read,existsSync(resolve(dir,"assets.json")));
-}
-
-// Local folders and GitHub release assets share one validation boundary.
-export function parseLand(read,withAssets) {
-  const manifest=validateLand(JSON.parse(read("land.json",4096))), assets=[];
-  if (withAssets) {
-    const list=JSON.parse(read("assets.json",32*1024));
-    if (!list || typeof list!=="object" || Array.isArray(list)) throw new Error("Invalid assets.json");
-    let left=128*1024*1024;
-    for (const [name,digest] of Object.entries(list)) {
-      if (!assetName(name)) throw new Error("Invalid asset name");
-      const bytes=read(name,left,null);
-      left-=bytes.length;
-      if (createHash("sha256").update(bytes).digest("hex")!==digest) throw new Error("Changed land asset: "+name);
-      assets.push({name,bytes});
-    }
-  }
-  return {manifest,assets,body:read("body.html",1024*1024),style:read("style.css",256*1024),script:read("game.js",16*1024*1024)};
-}
+export const readLand=dir=>readSource(dir,validateLand);
+export const parseLand=(read,withAssets)=>parseSource(read,withAssets,validateLand);
 
 // This is the only code that runs on direct navigation. Never parse builder
 // markup or install the game on the host origin, even if someone opens its URL.

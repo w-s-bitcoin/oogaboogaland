@@ -1,33 +1,14 @@
 // Make one data-only GitHub release asset. Only the connected package is
 // included. The operator reads it in memory without extracting arbitrary paths.
-import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { Script } from "node:vm";
 import { fileURLToPath } from "node:url";
-import { gzipSync, gunzipSync } from "node:zlib";
-import { parseLand, readLand } from "./release.mjs";
+import { gunzipSync } from "node:zlib";
+import { parseLand, validateLand } from "./release.mjs";
 
-export const assetFile="obl-land.json.gz";
-export const maxDownload=160*1024*1024;
-export const digest=bytes=>createHash("sha256").update(bytes).digest("hex");
-export const commitId=value=>typeof value==="string" && /^[a-f0-9]{40}$/.test(value);
-
-export function packLand(dir,commit) {
-  if (!commitId(commit)) throw new Error("Supply the full source commit SHA");
-  const {manifest,body,script,style,assets}=readLand(dir);
-  new Script(script,{filename:resolve(dir,"game.js")});
-  const files={"land.json":JSON.stringify(manifest),"body.html":body,"game.js":script,"style.css":style};
-  const hashes=Object.create(null);
-  for (const {name,bytes} of assets) {
-    hashes[name]=digest(bytes);
-    files[name]=bytes.toString("base64");
-  }
-  files["assets.json"]=JSON.stringify(hashes);
-  const data=gzipSync(JSON.stringify({format:1,commit,files}));
-  if (data.length>maxDownload) throw new Error("Land release exceeds the download limit");
-  return data;
-}
+import { assetFile, maxDownload, digest, commitId, packSource } from "./owner-package.mjs";
+export { assetFile, maxDownload, digest, commitId };
+export const packLand=(dir,commit)=>packSource(dir,commit,validateLand);
 
 // Builder-side handoff. The operator fetches the bytes independently from GitHub.
 export function submission(dir,tag,commit,out) {

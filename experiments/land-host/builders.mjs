@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 import { releaseDigest } from "../../worker/src/land-binding.js";
 import { reading } from "../land-ops/meter.mjs";
 import { digest } from "../player-sdk/package.mjs";
-import { appCredentials, inspectLand } from "./lands-app.mjs";
-import { reviews, reviewedLand, stageReview } from "./review.mjs";
+import { appCredentials, inspectLand, newer, stableTag } from "./lands-app.mjs";
+import { reviews, reviewKey, reviewedLand, stageReview } from "./review.mjs";
 
 const features = ["rooms", "voice", "duels", "shell", "stream"];
 const positive = n => Number.isSafeInteger(n) && n > 0;
@@ -46,10 +46,10 @@ export class BuilderDesk {
     `);
   }
   close() { this.db.close(); }
-  async inspect(pin, tag) {
+  async inspect(pin, tag, known) {
     const app = this.fixture?.app || await appCredentials();
     requireThat(!pin.appId || pin.appId === app.appId, "App changed since onboarding");
-    return inspectLand({ ...pin, ...app, tag }, this.fixture?.request);
+    return inspectLand({ ...pin, ...app, tag, latest: !!known, known }, this.fixture?.request);
   }
   // A trusted operator chooses these numeric IDs after checking the invitation.
   async enroll({ land, repository, ownerId, repositoryId, installationId }) {
@@ -65,15 +65,36 @@ export class BuilderDesk {
     requireThat(row, "Builder is not approved");
     return JSON.parse(row.pin);
   }
-  async candidate(land, tag) {
-    requireThat(typeof tag === "string" && tag, "Missing tag");
+  activeLands() {
+    return this.db.prepare("SELECT land FROM builders WHERE suspended=0 ORDER BY land").all().map(row => row.land);
+  }
+  async candidate(land, tag, known) {
+    requireThat(known || typeof tag === "string" && tag, "Missing tag");
     const pin = this.pin(land);
-    const candidate = await this.inspect(pin, tag);
+    const candidate = await this.inspect(pin, tag, known);
+    this.pin(land);
+    if (candidate.existing) return candidate;
     requireThat(candidate.receipt.land === land, "Unexpected land ID");
     if (this.stage === "production") requireThat(candidate.receipt.prerelease === false, "Use a stable release");
     if (this.stage === "local") candidate.receipt.simulated = true;
-    this.pin(land);
     return candidate;
+  }
+  // An existing tag is immutable, including a rejection or withdrawal.
+  async scan(land) {
+    const candidate = await this.candidate(land, undefined, (identity, sha256) => {
+      const { tag } = identity;
+      newer(tag);
+      const old = this.db.prepare("SELECT id,state FROM submissions WHERE land=? AND tag=?").get(land, tag);
+      if (old) {
+        const receipt = { ...identity, land, sha256 };
+        if (this.stage === "local") receipt.simulated = true;
+        requireThat(reviewKey(receipt) === old.id, "Published tag or asset changed");
+        return { land, tag, reviewId: old.id, state: old.state };
+      }
+      for (const row of this.db.prepare("SELECT tag FROM submissions WHERE land=?").iterate(land))
+        if (stableTag.test(row.tag)) requireThat(newer(tag, row.tag), "Older release requires manual review");
+    });
+    return candidate.existing || this.queue(candidate);
   }
   async submit(request) {
     const { land, tag, repository, commit, sha256 } = request;
@@ -81,6 +102,10 @@ export class BuilderDesk {
       "Unexpected submission or repository");
     const candidate = await this.candidate(land, tag);
     requireThat(candidate.receipt.commit === commit && candidate.receipt.sha256 === sha256, "Submission changed");
+    return this.queue(candidate);
+  }
+  queue(candidate) {
+    const { land, tag, sha256, commit } = candidate.receipt;
     const reviewId = stageReview(candidate, this.root);
     this.db.prepare("INSERT INTO submissions (id,land,tag,sha,source,state) VALUES (?,?,?,?,?,'pending')")
       .run(reviewId, land, tag, sha256, commit);
@@ -103,6 +128,12 @@ export class BuilderDesk {
     const policy = { allowed, slug: manifest.slug || manifest.id, arena: allowed.duels ? manifest.duelArena : null };
     this.change(id, "pending", "approved", JSON.stringify(policy));
     return this.registration(id);
+  }
+  latest(land) {
+    // Never fall back silently when the most recent approval was withdrawn.
+    const row = this.db.prepare("SELECT id FROM submissions WHERE land=? AND state IN ('approved','revoked') ORDER BY rowid DESC LIMIT 1").get(land);
+    requireThat(row, "No approved release for " + land);
+    return this.registration(row.id);
   }
   registration(id) {
     const row = this.db.prepare("SELECT * FROM submissions WHERE id=? AND state='approved'").get(id);

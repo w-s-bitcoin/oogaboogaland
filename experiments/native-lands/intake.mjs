@@ -6,21 +6,11 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { Script } from "node:vm";
 import { setTimeout as wait } from "node:timers/promises";
-import { appCredentials } from "../land-host/lands-app.mjs";
+import { appCredentials, newer } from "../land-host/lands-app.mjs";
 import { digest } from "../player-sdk/package.mjs";
-import { candidate, confirmedOwner, output, pinPath, prepare, root, spec } from "./source.mjs";
+import { candidate, confirmedOwner, output, pinPath, prepare, root, sameOwner, spec } from "./source.mjs";
 
-export function newer(tag, previous) {
-  const parts = value => {
-    if (!/^v(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/.test(value))
-      throw Error("Automatic releases require vMAJOR.MINOR.PATCH");
-    return value.slice(1).split(".").map(Number);
-  };
-  const next = parts(tag);
-  if (!previous) return true;
-  const last = parts(previous);
-  return (next[0] - last[0] || next[1] - last[1] || next[2] - last[2]) > 0;
-}
+export { newer };
 
 function syntax(review) {
   for (const path of review.changes) {
@@ -35,13 +25,15 @@ function syntax(review) {
 export async function scan(land, { checkout = root, store = output, credentials = appCredentials, request = fetch } = {}) {
   spec(land);
   const owner = confirmedOwner(land, checkout);
-  const review = await candidate(land, { ...await credentials(), repository: owner.repository,
+  const app = await credentials();
+  if (owner.appId !== app.appId) throw Error("App changed since onboarding");
+  const review = await candidate(land, { ...app, repository: owner.repository, installationId: owner.installationId,
     ownerId: owner.ownerId, repositoryId: owner.repositoryId, latest: true }, request, checkout);
   const { pin, base, changes, coordinated } = review;
   const path = join(checkout, pinPath(land));
   if (existsSync(path)) {
     const current = JSON.parse(readFileSync(path, "utf8"));
-    if (current.source !== base || current.repositoryId !== pin.repositoryId || current.ownerId !== pin.ownerId)
+    if (current.source !== base || !sameOwner(current, pin))
       throw Error("Checkout differs from the approved land");
     if (current.tag === pin.tag) {
       if (["commit", "sha256", "source", "releaseId", "assetId"].some(k => current[k] !== pin[k]))
@@ -65,11 +57,15 @@ export async function scan(land, { checkout = root, store = output, credentials 
   return { land, tag: pin.tag, status, dir, source: pin.source, changes, coordinated };
 }
 
-export async function poll(lands, options) {
+export async function poll(lands, options, inspect = scan) {
   const results = [];
   for (const land of lands) {
-    try { results.push(await scan(land, options)); }
+    try { results.push(await inspect(land, options)); }
     catch (error) {
+      if (error.code === "NO_STABLE_RELEASE") {
+        results.push({ land, status: "no stable release" });
+        continue;
+      }
       results.push({ land, status: "blocked", reason: error instanceof SyntaxError ||
         error.message.includes("://") ? "Check the release and connection" : error.message });
     }

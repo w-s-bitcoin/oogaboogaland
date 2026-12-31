@@ -10,6 +10,7 @@
     "land": "node experiments/land-host/starter.mjs",
     "land:pack": "node experiments/land-host/pack-starter.mjs",
     "land:check": "node --test experiments/land-host/starter.test.mjs experiments/land-host/check-starter.mjs",
+    "land:releases": "node experiments/land-host/releases.mjs",
     "build:offline": "node scripts/build.mjs --offline-core",
     "poker:serve": "node scripts/build.mjs && node server/poker/server.mjs",
     "poker:verify": "node server/poker/verify.mjs",

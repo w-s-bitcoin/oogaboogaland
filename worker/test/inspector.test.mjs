@@ -381,14 +381,26 @@ test("nothing in the room's code writes to a socket but Room.send, so no send go
   // a closed venue answers with and the inspector's own browser pages are not the room's.
   const others = new Set(["audience.js", "audience-media.js", "game-host.js", "closed-game.js", "inspector.js", "inspect-page.js", "inspect-shell.js", "world-watch.js"]);
   const dir = new URL("../src/", import.meta.url), raw = [];
+  // Managed lands meter recipients at the roster before forwarding through
+  // socket homes. Account for their transport separately from island totals.
+  const land = { "land-room.js": [], "land-homes.js": [], "land-operations.js": [] };
   for (const name of readdirSync(dir)) {
     if (!name.endsWith(".js") || others.has(name)) continue;
     readFileSync(new URL(name, dir), "utf8").split("\n").forEach((line, i) => {
+      if (Object.hasOwn(land, name)) {
+        for (const call of line.matchAll(/([\w.]*)\.send\(/g)) {
+          if (call[1] !== "this") land[name].push(call[1]);
+        }
+        return;
+      }
       if (/\.send\(/.test(line) && !/\broom\.send\(/.test(line) && !(name === "room.js" && /\bthis\.send\(/.test(line))) raw.push(name + ":" + (i + 1) + ": " + line.trim());
     });
   }
   assert.equal(raw.length, 1, "only Room.send itself: " + raw.join(" | "));
   assert.match(raw[0], /^room\.js:\d+: ws\.send\(data\);$/);
+  assert.deepEqual(land["land-room.js"], ["ws"], "only the roster's metered delivery");
+  assert.deepEqual(land["land-homes.js"], ["ws", "link", "link", "this.link", "this.link"], "one player delivery and private home links");
+  assert.deepEqual(land["land-operations.js"], ["super", "super"], "the shutdown notice and budgeted game traffic");
 });
 
 test("a page back from a drop says why, once a connection; a stale eviction names its kick", async () => {

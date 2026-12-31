@@ -947,13 +947,13 @@
     if (drawn && !firstPlayable && !curtain.isConnected && !inputHeld && !transition) {
       firstPlayable = true;
       mark("first-playable");
-      if (active === scenes.bifrost) BL.landHost?.playable();
       // Asking which devices there are starts the browser's audio off the main thread, so the first sound finds it running.
       navigator.mediaDevices?.enumerateDevices?.().catch(() => {});
       if (BL.visitSpot.fromChat) BL.chatCall.playable();
       if (rehearsal) pulse.rehearse(rehearsal, net.serverNow(), params.get("adjustment"));
       // Native modal dialogs paint above the curtain regardless of its z-index.
       curtain.dispatchEvent(new Event("uncovered"));
+      if (active === scenes.bifrost) BL.landHost?.playable?.(active.debug.pilot);
       if (window.BL.hud.REFUSALS[params.get("signin")]) {
         window.BL.hud.openRecipe(params.get("signin"));
         params.delete("signin");
